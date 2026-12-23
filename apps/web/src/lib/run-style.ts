@@ -46,6 +46,7 @@ export function pillsFromRunStyle(style: RunStyle | null | undefined): StylePill
  */
 export const STYLE_GROUPS: readonly { label: string; ids: readonly string[] }[] = [
   { label: 'Automatic', ids: ['match'] },
+  { label: 'Behind the speaker', ids: ['neon-room', 'colour-pop', 'cut-out-poster'] },
   { label: 'Streams and gaming', ids: ['gaming', 'reaction-stream', 'high-energy', 'viral-pace', 'comedy', 'sports-hype'] },
   { label: 'Podcasts and interviews', ids: ['podcast-premium', 'interview-cut', 'street-interview', 'hot-take', 'studio-talk'] },
   { label: 'Studio', ids: ['studio-signal', 'studio-context', 'studio-red', 'studio-ink', 'studio-pulse', 'studio-air'] },

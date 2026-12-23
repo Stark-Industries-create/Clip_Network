@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { StylePreview } from './StylePreview';
 
 /** Where the captions sit in the frame, for moving in on them. */
-const CAPTION_ORIGIN = { TOP: '50% 15%', MIDDLE: '50% 50%', BOTTOM: '50% 80%' } as const;
+const CAPTION_ORIGIN = { TOP: '50% 15%', MIDDLE: '50% 60%', BOTTOM: '50% 80%' } as const;
 
 const WITH_VIDEO: ReadonlySet<string> = new Set(STYLE_GROUPS.flatMap((group) => group.ids));
 

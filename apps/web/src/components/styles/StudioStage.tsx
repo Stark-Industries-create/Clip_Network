@@ -9,8 +9,8 @@ import { PREVIEW_ASPECTS, STUDIO_CLIP, aspectRatio, colorFilter, fontStack, type
 
 type Position = CaptionLook['position'];
 /** Where the middle of the caption block sits for each position, as a share of the frame height. */
-const POSITION_AT: Record<Position, number> = { TOP: 0.17, MIDDLE: 0.5, BOTTOM: 0.8 };
-const nearest = (at: number): Position => (at < 0.335 ? 'TOP' : at < 0.65 ? 'MIDDLE' : 'BOTTOM');
+const POSITION_AT: Record<Position, number> = { TOP: 0.17, MIDDLE: 0.6, BOTTOM: 0.8 };
+const nearest = (at: number): Position => (at < 0.385 ? 'TOP' : at < 0.7 ? 'MIDDLE' : 'BOTTOM');
 
 /** Tracks an element's size, for scaling the style's pixel sizes to the preview. */
 function useSize<T extends HTMLElement>() {

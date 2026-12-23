@@ -59,6 +59,13 @@ export interface RenderVerticalClipOptions {
    * picture before compression. Sound is built and discarded.
    */
   still?: { atSec: number; file: string } | undefined;
+  /**
+   * Make a short stretch of the finished picture without captions, graphics or sound instead of the video, for effects
+   * that need the frames themselves (depth words). The filter graph is the video's own up to the grade and zooms.
+   */
+  plate?: { atSec: number; durationSec: number; file: string } | undefined;
+  /** Finished stretches of picture (files in the output folder) that replace the picture for their time, under the captions. */
+  pictures?: readonly { file: string; atSec: number; durationSec: number }[] | undefined;
 }
 
 /** How much slower than a free server a step may run before it is stopped. */
@@ -178,6 +185,21 @@ export function stillSegments(all: ReadonlyArray<{ startSec: number; endSec: num
   };
 }
 
+/** The parts of the source up to `untilSec` on the finished timeline: what comes later is not decoded. */
+export function segmentsUntil(all: ReadonlyArray<{ startSec: number; endSec: number }>, untilSec: number, blendSec: number) {
+  const kept: { startSec: number; endSec: number }[] = [];
+  let finished = 0;
+  for (const seg of all) {
+    // A part a transition leads into is kept whole enough for the transition.
+    if (kept.length && finished >= untilSec) break;
+    const length = Math.max(0.1, seg.endSec - seg.startSec);
+    const wanted = Math.max(untilSec - finished, blendSec + 0.1);
+    kept.push({ startSec: seg.startSec, endSec: Math.min(seg.endSec, seg.startSec + wanted) });
+    finished += length - blendSec;
+  }
+  return kept;
+}
+
 export interface RenderedClipMetadata {
   outputMp4Path: string;
   durationSec: number;
@@ -236,8 +258,10 @@ export async function renderVerticalShortWithSfx(
   const filterParts: string[] = [];
   const concatInputs: string[] = [];
   const blend = opts.transition && opts.segments.length > 1 && opts.transition.durationSec > 0 ? opts.transition : null;
-  const { segments, inputSeekSec, startPtsSec } = opts.still
-    ? stillSegments(opts.segments, opts.still.atSec, blend?.durationSec ?? 0)
+  const partial = opts.still ?? opts.plate;
+  const { segments, inputSeekSec, startPtsSec } = partial
+    ? stillSegments(opts.plate ? segmentsUntil(opts.segments, opts.plate.atSec + opts.plate.durationSec + 0.2, blend?.durationSec ?? 0) : opts.segments,
+      partial.atSec, blend?.durationSec ?? 0)
     : { segments: opts.segments, inputSeekSec: 0, startPtsSec: 0 };
 
   // Preserve a delayed audio track on the same timeline as the video and caption cues.
@@ -333,7 +357,35 @@ export async function renderVerticalShortWithSfx(
   const subtitles = `,ass='${escapedAss}'`;
   const layers = opts.overlayBelowCaptions ? overlay + subtitles : subtitles + overlay;
   const grade = `[${framed}]fps=30${opts.videoFilter ? `,${opts.videoFilter},setsar=1${retime}` : ''}`;
-  if (!panels.length) filterParts.push(`${grade}${layers}[${captioned}]`);
+  if (opts.plate) {
+    const at = Math.max(0, opts.plate.atSec);
+    filterParts.push(`${grade}[vout]`, '[ac]anullsink', ...(panels.length ? ['[conversation]nullsink'] : []));
+    await run('ffmpeg', ['-y', '-v', 'error', '-protocol_whitelist', 'file', '-f', 'mov', '-enable_drefs', '0',
+      ...(inputSeekSec > 0 ? ['-ss', inputSeekSec.toFixed(3)] : []),
+      '-i', path.resolve(opts.sourceVideoPath), '-filter_complex', filterParts.join(';'), '-map', '[vout]',
+      // A few milliseconds early, so rounding never drops the first frame.
+      '-ss', Math.max(0, at - 0.005).toFixed(3), '-t', opts.plate.durationSec.toFixed(3), '-fps_mode', 'cfr', '-r', '30',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-pix_fmt', 'yuv420p', path.resolve(outDir, safeFile(opts.plate.file))],
+    { cwd: outDir, timeout: cpuStepMs(60_000), maxBuffer: 1024 * 1024 });
+    return { outputMp4Path: '', durationSec: 0, sizeBytes: 0, sfxAppliedCount: 0, captionCueCount: 0 };
+  }
+  /** Draws the replaced stretches on `input` and says which picture the captions go on. */
+  const withPictures = (input: string) => {
+    let current = input;
+    (opts.pictures ?? []).forEach((picture, idx) => {
+      const at = Math.max(0, picture.atSec);
+      filterParts.push(`movie=${safeFile(picture.file)},setpts=PTS-STARTPTS+${Math.max(0, at - 0.003).toFixed(4)}/TB[picture${idx}]`);
+      filterParts.push(`[${current}][picture${idx}]overlay=eof_action=pass:enable='between(t,${Math.max(0, at - 0.005).toFixed(3)},` +
+        `${(at + picture.durationSec - 0.02).toFixed(3)})'[pictured${idx}]`);
+      current = `pictured${idx}`;
+    });
+    return current;
+  };
+  if (!panels.length && opts.pictures?.length) {
+    filterParts.push(`${grade}[graded]`);
+    const pictured = withPictures('graded');
+    filterParts.push(`[${pictured}]null${layers}[${captioned}]`);
+  } else if (!panels.length) filterParts.push(`${grade}${layers}[${captioned}]`);
   else {
     // Composite after zoom so the insert stays locked to its animated border.
     const active = panels.map(p => `between(t,${p.atSec.toFixed(3)},${(p.atSec+p.durationSec).toFixed(3)})`).join('+');
@@ -351,7 +403,8 @@ export async function renderVerticalShortWithSfx(
         `pad=968:548:4:4:color=0xff2140,fade=in:d=0.14,fade=out:st=${(p.durationSec-0.14).toFixed(3)}:d=0.14,setpts=PTS-STARTPTS+${t}/TB[insert${i}]`);
       filterParts.push(`[deck${i}][insert${i}]overlay=56:'212+60*pow(max(0,1-(t-${t})/0.24),3)':eof_action=pass:enable='between(t,${t},${(p.atSec+p.durationSec).toFixed(3)})'[deck${i+1}]`);
     });
-    filterParts.push(`[deck${panels.length}]null${layers}[${captioned}]`);
+    const pictured = withPictures(`deck${panels.length}`);
+    filterParts.push(`[${pictured}]null${layers}[${captioned}]`);
   }
   const stickered = stickers.length ? (opts.progressBar ? 'vstickered' : 'vout') : captioned;
   if (stickers.length) filterParts.push(...stickerFilterParts(captioned, stickered, stickers));

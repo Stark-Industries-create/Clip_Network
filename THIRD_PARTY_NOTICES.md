@@ -52,6 +52,13 @@ renderer and the caption fonts (below).
   Font License 1.1.
 - Used for: the editor's caption preview, so it uses the very same font files as the export.
 
+## Person cut-out: MediaPipe selfie segmenter
+
+- Source: https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite
+  (Google MediaPipe), stored in the worker image as `/opt/clip-models/selfie_segmenter.tflite`, pinned by SHA-256.
+- Licence: Apache License 2.0, as linked from the model card.
+- Used for: standing a spoken word behind the speaker. It runs in the worker; no picture leaves the server.
+
 ## Not bundled
 
 - Background music: the CC0 music found (OpenGameArt) is mostly game chiptune, and the better-suited free

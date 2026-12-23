@@ -136,6 +136,8 @@ RUN mkdir -p /opt/clip-models \
  && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
  && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin \
  && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/yamnet.tflite https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/selfie_segmenter.tflite https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite \
+ && echo '191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b  /opt/clip-models/selfie_segmenter.tflite' | sha256sum -c - \
  && echo '4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf  /opt/clip-models/yamnet.tflite' | sha256sum -c - \
  && echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  /opt/clip-models/base.bin' | sha256sum -c - \
  && echo 'c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9  /opt/clip-models/base-q8_0.bin' | sha256sum -c - \
@@ -173,6 +175,8 @@ ENV WHISPER_SCAN_MODEL=/opt/clip-models/base-q8_0.bin
 ENV FACECAM_YUNET_MODEL=/opt/clip-models/yunet.onnx
 # Laughter, applause, cheering and screaming (AUDIO_EVENTS_ENABLED=true turns them on): YAMNet through MediaPipe.
 ENV AUDIO_EVENTS_MODEL=/opt/clip-models/yamnet.tflite
+# Cuts the speaker out so a spoken word can stand behind them (scripts/depth-words.py). Unset: styles render without it.
+ENV PERSON_MASK_MODEL=/opt/clip-models/selfie_segmenter.tflite
 ENV MPLCONFIGDIR=/tmp/matplotlib
 # Check every finished clip (black frames, silence, loudness, caption accuracy) and send problems to review.
 ENV CLIP_QA_ENABLED=true

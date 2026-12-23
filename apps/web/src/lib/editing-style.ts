@@ -133,6 +133,13 @@ export interface CaptionAccent {
   uppercase?: boolean;
 }
 
+/** Words that stand behind the speaker, and what happens to the room while one does. */
+export type DepthWordLook = 'LIGHT' | 'NEON' | 'MONO' | 'POSTER' | 'CLEAN';
+export const DEPTH_WORD_LABELS: Record<DepthWordLook, string> = {
+  LIGHT: 'Room dims, word glows', NEON: 'Neon sign on the wall', MONO: 'Room turns black and white',
+  POSTER: 'Room becomes a colour', CLEAN: 'Painted on the wall',
+};
+
 export interface EditingStyleSpec {
   captions: CaptionLook;
   audio: {
@@ -141,7 +148,7 @@ export interface EditingStyleSpec {
     pulseScore?: boolean;
   };
   color: { profile: (typeof COLOR_PROFILES)[number]; intensity: number; lut?: LutId | null; lutStrength?: number };
-  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; contextPanels?: boolean; sourceStory?: boolean; zoomRhythm?: ZoomRhythm; coldOpen?: boolean; monoPunchIns?: boolean };
+  motion: { punchIns: number; punchInZoomPct: number; removePauses?: boolean; removeFillers?: boolean; transition?: Transition; broll?: number; contextPanels?: boolean; sourceStory?: boolean; zoomRhythm?: ZoomRhythm; coldOpen?: boolean; monoPunchIns?: boolean; depthWords?: { look: DepthWordLook; limit: number; font?: string } };
   templates?: TemplateLook;
   /** Shape automatic clips are made in; 9:16 when absent. */
   format?: 'VERTICAL_9_16' | 'PORTRAIT_4_5' | 'SQUARE_1_1' | 'LANDSCAPE_16_9';

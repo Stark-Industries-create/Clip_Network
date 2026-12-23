@@ -240,7 +240,7 @@ describe('Editing styles API', () => {
 
   it('lists the built-ins and lets only admins save, default and delete styles', async () => {
     const list = await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers: owner });
-    expect(list.json().data.builtIn).toHaveLength(43);
+    expect(list.json().data.builtIn).toHaveLength(46);
     expect(list.json().data.builtIn).toContainEqual(expect.objectContaining({ id: 'builtin:studio-context' }));
     expect(list.json().data.builtIn.slice(-4).map((style: { id: string }) => style.id)).toEqual([
       'builtin:studio-red', 'builtin:studio-ink', 'builtin:studio-pulse', 'builtin:studio-air',
@@ -365,5 +365,20 @@ describe('Editing styles API', () => {
     });
     expect(await prisma.auditLog.findFirst({ where: { workspaceId, action: 'CLIP_REGENERATED' } }))
       .toMatchObject({ entityId: clipId });
+  });
+
+  it('gives every preset a feel of its own: no two share all but three of their traits', () => {
+    const traits = BUILT_IN_EDITING_STYLES.map(({ id, spec: { captions, motion, color, audio, templates } }) => ({ id, look: [
+      captions.font, captions.accent?.font, captions.animation, captions.highlightColor, captions.background, captions.position,
+      captions.uppercase, captions.wordsPerLine, color.lut ?? color.profile, audio.sfx, motion.transition, motion.zoomRhythm,
+      `${motion.depthWords?.look} ${motion.depthWords?.font}`, templates?.studio, templates?.sequence?.trigger,
+    ] }));
+    const alike = traits.flatMap((a, i) => traits.slice(i + 1)
+      .filter((b) => a.look.filter((value, trait) => value !== b.look[trait]).length < 4).map((b) => `${a.id} and ${b.id}`));
+    expect(alike).toEqual([]);
+  });
+
+  it('keeps captions large enough to read on a phone', () => {
+    expect(BUILT_IN_EDITING_STYLES.filter((style) => style.spec.captions.sizePx < 58).map((style) => style.id)).toEqual([]);
   });
 });

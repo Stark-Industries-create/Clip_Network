@@ -5,8 +5,8 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { BUILT_IN_EDITING_STYLES } from '../packages/shared/dist/index.js';
 import {
-  LUT_FILE_NAME, buildLutCube, buildStyledAss, buildTemplateAss, choosePunchIns, colorFilter, monoPunchFilter, planStoryBeats,
-  planZoomRhythm, punchInFilter, punchShotRanges, statCardsFor, zoomShotsFilter,
+  LUT_FILE_NAME, buildLutCube, buildStyledAss, buildTemplateAss, chooseDepthWords, choosePunchIns, colorFilter, monoPunchFilter, planStoryBeats,
+  planZoomRhythm, punchInFilter, punchShotRanges, statCardsFor, wordPictureAss, WORD_PICTURE_SIZE, zoomShotsFilter,
 } from '../packages/clip-engine/dist/index.js';
 
 /**
@@ -16,6 +16,7 @@ import {
  *   node scripts/style-previews.mjs <fonts folder> <footage folder> [style-id ...]
  *
  * The footage folder holds <number>.mp4 for each number in SCENES, downloaded from that video's Pexels page (portrait, 720 wide).
+ * Styles with words behind the speaker also need PERSON_MASK_MODEL and YOUTUBE_SOURCE_PYTHON as in the worker image.
  * The fonts are those of Dockerfile.api: fonts-dejavu-core, fonts-noto-core and deploy/caption-fonts.
  */
 const [fontsDir, footageArg, ...only] = process.argv.slice(2);
@@ -23,57 +24,61 @@ if (!fontsDir || !footageArg) throw new Error('Pass the folder with the caption 
 const footageDir = resolve(footageArg);
 const out = resolve('apps/web/public/media/looks');
 mkdirSync(out, { recursive: true });
-const DURATION = 5;
+/** Styles that open on a title need time for the word after it. */
+const lengthOf = ({ templates }) => templates?.hookTitle || templates?.studio ? 8 : 5;
 
 /** One stock video per style (https://www.pexels.com/video/<number>/), with sample words that fit the picture, and where in it to start. */
 const SCENES = {
   gaming: [7914826, 'No way that just worked. One hit left and we win!', ['win']],
-  'reaction-stream': [8128502, 'Wait, look at the score. That was insane!', ['insane'], 3.4],
-  'high-energy': [7722230, 'Hands up, everybody. This is the big one!', ['big']],
-  'viral-pace': [9723988, 'Ten tries. Ten falls. Then this one landed.', ['landed']],
-  comedy: [9187875, 'She said one word. We lost it for an hour.', ['lost']],
-  'sports-hype': [5586538, 'Two seconds left. He never looked at the clock.', ['never'], 7.2],
+  'reaction-stream': [8128495, 'Wait, look at the score. That was insane!', ['insane']],
+  'high-energy': [8134919, 'Turn it up. This is the biggest night of the year!', ['biggest']],
+  'viral-pace': [8628513, 'Ten tries failed. Then something magic happened.', ['magic']],
+  comedy: [18503942, 'She said one word. We were laughing for an hour.', ['laughing']],
+  'sports-hype': [33344749, 'Two seconds on the clock. Nobody thought it was possible.', ['possible']],
+  'neon-room': [7261920, 'We had no money left. Only one idea kept us alive.', ['money'], 10],
+  'colour-pop': [8626647, 'I opened the email at midnight. We won the award!', ['midnight'], 1.2],
+  'cut-out-poster': [8724452, 'Stop chasing followers. Start building trust today.', ['followers'], 2],
   match: [9384669, 'I film it all in one take. Then the edit is easy.', ['easy']],
-  'podcast-premium': [6948555, 'Nobody tells you this. The first year is the hardest.', ['hardest']],
-  'interview-cut': [6944286, 'So what changed for you? I stopped waiting for permission.', ['permission']],
-  'street-interview': [8246857, 'What would you tell your younger self? Start before you feel ready.', ['ready']],
-  'hot-take': [8628513, 'I will say it. Pineapple belongs on pizza.', ['pineapple']],
-  'studio-talk': [7600048, 'I wrote it down every day. That habit changed everything.', ['everything']],
-  'studio-signal': [10464574, 'We are live from the scene. Here is what we know.', ['live']],
-  'studio-context': [13929852, 'Read the comments first. Your next idea is in there.', ['idea']],
-  'studio-red': [8134927, 'One verse, one take. That is the version we kept.', ['version']],
-  'studio-ink': [6878736, 'Ask the question. The whole room is thinking it.', ['question']],
-  'studio-pulse': [8993487, 'Good light, clean sound. That is the whole setup.', ['light']],
-  'studio-air': [7491478, 'Slow down and listen. People tell you what they need.', ['listen']],
-  educational: [6324536, 'Step one, read the question. Step two, move the numbers.', ['numbers']],
-  'news-explainer': [7647797, 'Here is what changed this week. And why it matters.', ['matters']],
-  'money-talk': [6100901, 'Know your costs first. Then set the price.', ['price']],
-  'tech-review': [7191514, 'I used it for 30 days. The battery surprised me.', ['battery']],
-  'step-guide': [7102423, 'First, thread the beads. Next, tie the knot twice.', ['knot']],
-  'number-focus': [7413799, 'We started with 12 people. Today we serve 40 countries.', ['countries']],
+  'podcast-premium': [6944305, 'Nobody tells you this. The first year is the hardest.', ['hardest']],
+  'interview-cut': [8873210, 'So what changed for you? I stopped asking for permission.', ['permission']],
+  'street-interview': [8246857, 'What would you tell your younger self? Be fearless and start now.', ['fearless']],
+  'hot-take': [8048492, 'I will say it. Pineapple belongs on pizza.', ['pineapple']],
+  'studio-talk': [7600048, 'I wrote it down every day. Nobody asked me to do it. One small habit gave me discipline for life.', ['discipline']],
+  'studio-signal': [8246970, 'What happened next? We had the plan and we had the team. Then a complete stranger changed all of it.', ['stranger']],
+  'studio-context': [7413799, 'Read the comments first. They tell you what people want. Your next great story is waiting in there.', ['story']],
+  'studio-red': [7599934, 'One verse, one take. We tried it ten more times. The first version still gave us goosebumps that night.', ['goosebumps']],
+  'studio-ink': [6878736, 'Ask the question. Everybody else is thinking it too. That takes real courage in a quiet room.', ['courage']],
+  'studio-pulse': [8134927, 'Good light and clean sound. That is all you need to begin. The real secret is showing up daily.', ['secret']],
+  'studio-air': [7706761, 'Slow down and listen. Do not plan your answer yet. People will tell you the truth when you wait.', ['truth']],
+  educational: [6324572, 'Step one, read the question. Step two, find the pattern.', ['pattern']],
+  'news-explainer': [7643854, 'Prices moved again this week. Here is the real reason.', ['reason']],
+  'money-talk': [8688103, 'Know your costs first. Then protect your profit.', ['profit']],
+  'tech-review': [6595460, 'The battery is unbelievable for this price. It lasted 2 days.', ['unbelievable']],
+  'step-guide': [6324536, 'First, write the problem down. Next, solve the smallest part.', ['problem']],
+  'number-focus': [7413805, 'We started with 12 people. Today we serve 40 countries.', ['countries']],
   'marker-notes': [8853417, 'Write the goal at the top. Then work backwards.', ['goal']],
-  documentary: [17628468, 'They leave before sunrise. The sea decides the rest.', ['sea']],
-  cinematic: [17226190, 'The city goes quiet at two. That is when I walk.', ['quiet']],
-  'true-crime': [19157961, 'The street was empty. One light was still on.', ['light']],
-  'food-vlog': [4253139, 'Taste it before you add salt. Trust me on this.', ['salt']],
-  motivation: [19523592, 'You will not feel like it. Go anyway.', ['anyway']],
+  documentary: [8724213, 'We left before sunrise. The ocean decided the rest.', ['ocean']],
+  cinematic: [6099462, 'The city goes quiet at two. That is my favourite silence.', ['silence']],
+  'true-crime': [8724219, 'The street was empty. One light was still on. She stopped at the corner and heard footsteps behind her.', ['footsteps']],
+  'food-vlog': [10432003, 'Fresh herbs go in last. Taste it before you serve.', ['fresh'], 1.4],
+  motivation: [8042688, 'You will not feel ready. Courage comes after you start.', ['courage']],
   'fitness-coach': [6454274, 'Warm up for five minutes. Your knees will thank you.', ['knees']],
-  'calm-teacher': [6019962, 'Breathe in for four. Let the shoulders drop.', ['breathe']],
-  'clean-minimal': [8136208, 'Here is the honest answer. You need one good idea.', ['idea']],
-  'serif-accent': [6962120, 'Wear the bold color. Keep the rest simple.', ['bold']],
+  'calm-teacher': [6019962, 'Breathe in for four. Let the shoulders drop.', ['shoulders']],
+  'clean-minimal': [8136210, 'Here is the honest answer. You need one good idea.', ['honest']],
+  'serif-accent': [6962123, 'Wear the bold color. Confidence does the rest.', ['confidence']],
   'grey-reveal': [6930967, 'I thought about it all night. The answer was simple.', ['simple']],
-  handwritten: [20018950, 'Pour slowly from the side. The heart draws itself.', ['heart']],
-  'editorial-italic': [5008935, 'I never plan the colors. The first one picks the next.', ['colors']],
-  'bold-creator': [13929662, 'Three products. One honest review.', ['honest']],
-  'story-headline': [18503899, 'So I open the door. And the whole street is there.', ['door']],
+  handwritten: [10373953, 'I wrote you a letter. I never found the courage.', ['courage']],
+  'editorial-italic': [36931662, 'I never plan the colors. Beauty finds its own way.', ['beauty']],
+  'bold-creator': [8135207, 'Three products. One brutal review. Let us begin.', ['brutal']],
+  'story-headline': [8688926, 'So I open the door. The room is dark and nobody moves. Then I hear my whole family sing.', ['family']],
   'glow-keywords': [7774739, 'Close your eyes. Now listen to the bass.', ['bass']],
   'stacked-statement': [8716996, 'Say less. Mean every word of it.', ['less']],
-  'one-word': [10640539, 'Again. Until it looks easy.', ['easy']],
-  'condensed-caps': [4761422, 'Keep your guard up. Move first.', ['guard']],
+  'one-word': [8814493, 'Try again. Make it effortless.', ['effortless']],
+  'condensed-caps': [8847881, 'Know your power. Then make the first move.', ['power']],
 };
 
 /** Sample words spread evenly over the clip, one cue per sentence. */
-function speechOf(text) {
+function speechOf(text, DURATION) {
   const words = text.split(' ');
   const step = (DURATION - 0.5) / words.length;
   const cues = [];
@@ -87,13 +92,46 @@ function speechOf(text) {
 }
 
 const run = promisify(execFile);
+
+/** The words of a depth style over the graded picture: the worker's own depth-words.py, on the same plate. */
+async function depthInserts(id, work, cues, keywords, { captions, motion, templates }, punches) {
+  const DURATION = lengthOf({ templates });
+  const look = motion.depthWords;
+  const words = chooseDepthWords(cues, DURATION, { keywords, cuts: punches.flatMap((p) => [p.startSec, p.endSec]), limit: look.limit,
+    // Never at the same time as a title or a number card, as in the app.
+    avoid: [...(templates?.studio ? [...planStoryBeats(cues, DURATION, keywords).filter((beat) => beat.kind === 'PEAK'), { startSec: DURATION - 1.5, endSec: DURATION }] : []),
+      ...(DURATION > 5 ? [{ startSec: 0, endSec: templates.studio && templates.studio !== 'RED' ? 2.7 : 4.5 }] : []),
+      ...statCardsFor(templates, cues, DURATION).map((card) => ({ startSec: card.atSec, endSec: card.atSec + card.durationSec }))] });
+  await Promise.all(words.map(async ({ word, spoken, atSec, durationSec }, index) => {
+    writeFileSync(join(work, `w${index}.ass`), wordPictureAss({ word, spoken }, look.font ?? 'Anton', captions.font));
+    await run('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=black:s=${WORD_PICTURE_SIZE}`, '-vf', `ass=w${index}.ass`,
+      '-frames:v', '1', '-update', '1', `w${index}.png`], { cwd: work });
+    await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(atSec), '-i', 'plate.mp4', '-t', String(durationSec),
+      '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '4', '-crf', '12', `p${index}.mp4`], { cwd: work });
+  }));
+  writeFileSync(join(work, 'job.json'), JSON.stringify({
+    model: process.env.PERSON_MASK_MODEL, threads: 4,
+    moments: words.map(({ saidSec, atSec }, index) => ({
+      video: `p${index}.mp4`, word: `w${index}.png`, output: `d${index}.mp4`, look: look.look, color: captions.highlightColor,
+      at: Math.round((saidSec - atSec) * 30),
+      ...({ TOP: { top: 0.24, bottom: 0.64 }, MIDDLE: { bottom: 0.5 }, BOTTOM: { bottom: 0.52 } })[captions.position],
+    })),
+  }));
+  const { stdout } = await run(process.env.YOUTUBE_SOURCE_PYTHON || 'python3', [resolve('apps/api/scripts/depth-words.py'), 'job.json'],
+    { cwd: work, maxBuffer: 1 << 24 });
+  return JSON.parse(stdout).moments.flatMap((moment, index) => {
+    if (!moment.ok) console.log(`  ${id}, ${words[index].word}: ${moment.reason}`);
+    return moment.ok ? [{ file: `d${index}.mp4`, atSec: words[index].atSec + moment.start / 30 }] : [];
+  });
+}
 async function render(style) {
   const id = style.id.replace('builtin:', '');
   const scene = SCENES[id];
   if (!scene) throw new Error(`Give ${id} its own stock video and words in SCENES.`);
   const [footage, text, keywords, start = 0.5] = scene;
   const { captions, color, motion, templates } = style.spec;
-  const cues = speechOf(text);
+  const DURATION = lengthOf(style.spec);
+  const cues = speechOf(text, DURATION);
   const beats = planStoryBeats(cues, DURATION, keywords);
   const shots = planZoomRhythm(cues, DURATION, { rhythm: motion.zoomRhythm, punchZoom: motion.punchInZoomPct / 100, keywords });
   const punches = shots.length ? [] : choosePunchIns(cues, DURATION, motion, keywords);
@@ -109,19 +147,33 @@ async function render(style) {
     if (color.lut) writeFileSync(join(work, LUT_FILE_NAME), buildLutCube(color.lut, color.lutStrength ?? 100));
     // A drive letter's colon ends an option in a filter, so it is escaped.
     const fonts = resolve(fontsDir).replace(/\\/g, '/').replace(':', '\\:');
-    const filters = [
+    const picture = [
       'fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1', colorFilter(color),
       motion.monoPunchIns ? monoPunchFilter(shots.length ? punchShotRanges(shots) : punches) : null,
       shots.length ? zoomShotsFilter(shots) : punchInFilter(punches, motion.punchInZoomPct),
+    ].filter(Boolean).join(',');
+    const lettering = [
       overlay && `ass=art.ass:fontsdir='${fonts}'`, `ass=captions.ass:fontsdir='${fonts}'`, 'scale=540:960:flags=lanczos,format=yuv420p',
     ].filter(Boolean).join(',');
     const video = join(out, `${id}.mp4`);
-    await run('ffmpeg', ['-v', 'error', '-y', '-threads', '2', '-stream_loop', '-1', '-ss', String(start), '-i', join(footageDir, `${footage}.mp4`), '-t', String(DURATION), '-an', '-vf', filters,
-      '-c:v', 'libx264', '-preset', 'slow', '-crf', '30', '-r', '30', '-movflags', '+faststart', video], { cwd: work });
-    await run('ffmpeg', ['-v', 'error', '-y', '-ss', '1.6', '-i', video, '-frames:v', '1', '-q:v', '5', join(out, `${id}.jpg`)]);
+    let input = ['-stream_loop', '-1', '-ss', String(start), '-i', join(footageDir, `${footage}.mp4`)];
+    let stillAt = 1.6;
+    let graph = `[0:v]${picture},${lettering}[v]`;
+    if (motion.depthWords) {
+      await run('ffmpeg', ['-v', 'error', '-y', ...input, '-t', String(DURATION), '-an', '-vf', picture, '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '4', '-crf', '10', 'plate.mp4'], { cwd: work });
+      const inserts = await depthInserts(id, work, cues, keywords, style.spec, punches);
+      if (inserts.length) stillAt = inserts[0].atSec + 0.9;
+      input = ['-i', 'plate.mp4', ...inserts.flatMap(({ file }) => ['-i', file])];
+      graph = inserts.map(({ atSec }, i) => `[${i + 1}:v]setpts=PTS-STARTPTS+${atSec.toFixed(4)}/TB[d${i}];`
+        + `[${i ? `o${i - 1}` : '0:v'}][d${i}]overlay=eof_action=pass[o${i}];`).join('')
+        + `[${inserts.length ? `o${inserts.length - 1}` : '0:v'}]${lettering}[v]`;
+    }
+    await run('ffmpeg', ['-v', 'error', '-y', '-threads', '2', ...input, '-t', String(DURATION), '-an', '-filter_complex', graph, '-map', '[v]',
+      '-c:v', 'libx264', '-preset', 'medium', '-crf', '29', '-r', '30', '-movflags', '+faststart', video], { cwd: work });
+    await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(stillAt), '-i', video, '-frames:v', '1', '-q:v', '5', join(out, `${id}.jpg`)]);
     console.log(id, `${Math.round(statSync(video).size / 1024)} KB`);
   } finally { rmSync(work, { recursive: true, force: true }); }
 }
 
 const queue = BUILT_IN_EDITING_STYLES.filter((style) => !only.length || only.includes(style.id.replace('builtin:', '')));
-await Promise.all(Array.from({ length: 3 }, async () => { while (queue.length) await render(queue.shift()); }));
+await Promise.all(Array.from({ length: Number(process.env.PREVIEW_JOBS) || 3 }, async () => { while (queue.length) await render(queue.shift()); }));

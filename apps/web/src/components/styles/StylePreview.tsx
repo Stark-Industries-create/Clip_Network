@@ -75,7 +75,7 @@ export function StylePreview({ spec, className = '' }: { spec: EditingStyleSpec;
     outline ? `0 0 ${outline}px ${c.outlineColor}, 0 0 ${outline}px ${c.outlineColor}` : '',
     c.shadowPx ? `${c.shadowPx * scale * 2}px ${c.shadowPx * scale * 2}px 0 rgba(0,0,0,0.6)` : '',
   ].filter(Boolean).join(', ');
-  const vertical = c.position === 'TOP' ? { top: `${220 * scale}px` } : c.position === 'MIDDLE' ? { top: '50%', transform: 'translateY(-50%)' } : { bottom: `${300 * scale}px` };
+  const vertical = c.position === 'TOP' ? { top: `${220 * scale}px` } : c.position === 'MIDDLE' ? { bottom: `${740 * scale}px` } : { bottom: `${300 * scale}px` };
   const alpha = Math.round((c.backgroundOpacity / 100) * 255).toString(16).padStart(2, '0');
   // An accent always sets one word apart per page, like a star word.
   const starred = Boolean(c.starWord || c.accent);

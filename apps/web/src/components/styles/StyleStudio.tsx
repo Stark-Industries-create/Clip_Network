@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import React, { useCallback, useId, useRef, useState } from 'react';
 import {
-  AudioLines, Captions, ChevronDown, Film, Highlighter, Megaphone, MicOff, Music, Palette, Redo2, Repeat2, Scissors, Smile, Sparkles,
+  AudioLines, Captions, ChevronDown, Film, Highlighter, Layers, Megaphone, MicOff, Music, Palette, Redo2, Repeat2, Scissors, Smile, Sparkles,
   Tag, Undo2, Volume2, Wand2, ZoomIn, Clapperboard, Gauge, FileText, Hash,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -14,9 +14,9 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Tooltip } from '@/components/ui/tooltip';
 import {
-  CAPTION_ANIMATION_LABELS, CAPTION_ANIMATIONS, CAPTION_FONTS, CAPTION_POSITION_LABELS, CAPTION_POSITIONS, COLOR_PROFILE_LABELS, COLOR_PROFILES,
+  CAPTION_ANIMATION_LABELS, CAPTION_ANIMATIONS, CAPTION_FONTS, CAPTION_POSITION_LABELS, CAPTION_POSITIONS, COLOR_PROFILE_LABELS, COLOR_PROFILES, DEPTH_WORD_LABELS,
   KEY_WORD_LOOKS, keyWordLook, LUT_IDS, LUT_LABELS, NO_TEMPLATES, SFX_PROFILE_LABELS, TRANSITION_LABELS, TRANSITIONS,
-  type CaptionLook, type EditingStyleSpec, type LutId, type Transition,
+  type CaptionLook, type DepthWordLook, type EditingStyleSpec, type LutId, type Transition,
 } from '@/lib/editing-style';
 import { StudioStage } from './StudioStage';
 import type { PreviewAspect } from './studio-data';
@@ -182,6 +182,7 @@ export function StyleStudio({
   const toggle = (id: string) => () => setOpen((current) => (current === id ? null : id));
   const spec = draft.spec;
   const c = spec.captions;
+  const depth = spec.motion.depthWords;
   const templates = { ...NO_TEMPLATES, ...spec.templates };
   const sequence = templates.sequence;
 
@@ -476,6 +477,23 @@ export function StyleStudio({
               </div>
               <Toggle label="Black and white while zoomed" help="Colour returns when the zoom ends." checked={spec.motion.monoPunchIns ?? false}
                 disabled={spec.motion.punchIns === 0 && (spec.motion.zoomRhythm ?? 'OFF') === 'OFF'} onChange={(v) => setSpec('motion', { monoPunchIns: v })} />
+            </StudioRow>
+            <StudioRow icon={Layers} title="Words behind the speaker" open={open === 'depth'} onToggle={toggle('depth')}
+              summary={depth ? `Up to ${depth.limit} per clip, ${DEPTH_WORD_LABELS[depth.look].toLowerCase()}` : 'Off'} on={!!depth}
+              onSwitch={(v) => setSpec('motion', { depthWords: v ? { look: 'LIGHT', limit: 2 } : undefined })}>
+              <Field label="Look" htmlFor="depth-look">
+                <Select id="depth-look" size="sm" value={depth?.look ?? 'LIGHT'} disabled={!depth}
+                  onChange={(e) => setSpec('motion', { depthWords: { ...depth, limit: depth?.limit ?? 2, look: e.target.value as DepthWordLook } })}>
+                  {(Object.keys(DEPTH_WORD_LABELS) as DepthWordLook[]).map((look) => <option key={look} value={look}>{DEPTH_WORD_LABELS[look]}</option>)}
+                </Select>
+              </Field>
+              <Field label={`At most per clip (${depth?.limit ?? 0})`} htmlFor="depth-count">
+                <Slider id="depth-count" min={1} max={4} value={depth?.limit ?? 2} disabled={!depth}
+                  onChange={(e) => setSpec('motion', { depthWords: { ...depth, look: depth?.look ?? 'LIGHT', limit: Number(e.target.value) } })} />
+              </Field>
+              <p className="text-xs text-muted-foreground">
+                Uses the highlight colour. Works on vertical clips with one clear person; other moments stay as they are.
+              </p>
             </StudioRow>
             <StudioRow icon={Volume2} title="Sound effects" open={open === 'sfx'} onToggle={toggle('sfx')} summary={SFX_PROFILE_LABELS[spec.audio.sfx]}
               on={spec.audio.sfx !== 'OFF'} onSwitch={(v) => setSpec('audio', { sfx: v ? 'SUBTLE' : 'OFF' })}>

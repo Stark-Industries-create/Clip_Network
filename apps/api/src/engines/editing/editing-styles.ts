@@ -108,6 +108,7 @@ const RULES: readonly { pattern: RegExp; patch: EditingStylePatch; says: string 
   { pattern: /\b(vivid|vibrant|saturated|colou?rful)\b/, patch: { color: { profile: 'VIVID', intensity: 60 } }, says: 'Vivid colours' },
   { pattern: /\b(black and white|black & white|b&w|monochrome|greyscale|grayscale) (punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?)\b|\b(punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?) (in |go |turn |turns )?(black and white|black & white|b&w|monochrome|greyscale|grayscale)\b|\b(black and white|black & white|b&w|monochrome|greyscale|grayscale) (while|when) (punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?)/,
     patch: { motion: { monoPunchIns: true } }, says: 'Black and white while zoomed in' },
+  { pattern: /\b(words?|text|captions?|titles?)\b[^.]*\bbehind (me|him|her|them|the (speaker|person|guest|host|subject|creator))\b/, patch: { motion: { depthWords: { look: 'LIGHT', limit: 3 } } }, says: 'Strong words behind the speaker' },
   { pattern: /(?<!\b(punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?) (in |go |turn |turns )?)\b(black and white|black & white|b&w|monochrome|greyscale|grayscale)\b(?! (punch[- ]?ins?|zooms?|zoomed( in)?|zooming( in)?)| (while|when) )/, patch: { color: { profile: 'MONO', intensity: 100 } }, says: 'Black and white' },
   { pattern: /\b(film look|cinematic|movie look)\b/, patch: { color: { profile: 'FILM', intensity: 70 } }, says: 'Film look' },
   { pattern: /\b(brighter|too dark|exposure)\b/, patch: { color: { profile: 'NATURAL', intensity: 70 } }, says: 'Automatic exposure' },
@@ -178,7 +179,9 @@ color: { profile: one of ${COLOR_PROFILES.join(' | ')}, intensity: 0-100, lut: o
 motion: { punchIns: 0-4, punchInZoomPct: 105-130, removeFillers: boolean, removePauses: boolean,
   coldOpen: boolean (only when the person asks to open with the best line repeated; the clip then plays in order),
   zoomRhythm: OFF | STEADY | FAST (framing cuts between zooms on every phrase; FAST is the short-form clip-channel pace),
-  monoPunchIns: boolean (the picture turns black and white while punched in on an emphatic line) }
+  monoPunchIns: boolean (the picture turns black and white while punched in on an emphatic line),
+  depthWords: { look: LIGHT | NEON | MONO | POSTER | CLEAN, limit: 1-4 } (strong spoken words stand behind the person; LIGHT dims the room and the
+    word glows, MONO turns the room black and white, POSTER turns the room into the highlight colour, NEON makes the word a neon sign, CLEAN paints it on the wall) }
 format: one of ${OUTPUT_FORMATS.join(' | ')} (the clip's shape; only when the person asks for one)
 Change only what the person asked for. If the request asks for something not listed (music, B-roll, logos,
 transitions), leave it out and do not mention it in changes.`;

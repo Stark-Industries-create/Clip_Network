@@ -1,4 +1,5 @@
 import { BUNDLED_CAPTION_FONTS, recordingLanguage } from '@clip-network/shared';
+import { depthPictures, depthWordsModel } from './depth-words.js';
 import { motionInsert } from './motion.js';
 import { signalTitle, signalSound, signalInserts } from './signal.js';
 import { studioSamples } from './studio-audio.js';
@@ -15,12 +16,12 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, choosePunchIns, colorFilter, LUT_FILE_NAME,
+  alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, chooseDepthWords, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, withScriptFonts, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
   redPodcastShots, redPodcastSound, contextSound, planSequence, sequenceShots, sequenceSound, monoPunchFilter, punchShotRanges,
   chooseStickers, STICKER_CODES, atHeight, BOTTOM_CAPTION_MARGIN_V, isLandscape, refitAss, wideSceneHeight, VERTICAL_FRAME, type FrameSize, type EditCheck, type EditTimeline, type OverlayText, type RetentionRisk, type SfxCue, type SoundEvent, type StatCard, type StickerOverlay, type TimedSpeechCue, type TimeRange,
-  cpuStepMs,
+  cpuStepMs, type RenderVerticalClipOptions,
 } from '@clip-network/clip-engine';
 import {
   CreateCreatorRequestSchema, CropBoxSchema, frameSizeOf, type CaptionStyleId, type OutputFormat, type CropBox, type EditingStyleSpec, type LayoutMode, type SfxPresetId, type TextBox,
@@ -398,15 +399,15 @@ export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey
 }
 
 /**
- * Moves captions off the faces. Bottom captions sit on the seam of the split or below a wide picture; middle
- * captions, which would land on the faces of a wide picture, move below it too. Top captions already sit above it.
+ * Moves captions off the faces. Bottom and middle captions sit on the seam of the split; over a wide picture,
+ * where middle ones would land on the faces, both move below it. Top captions already sit above it.
  */
 export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'letterboxed' | 'speakerShots' | 'frame' | 'wideScale'>) {
   const bottom = !scene.look || scene.look.captions.position === 'BOTTOM';
   const middle = scene.look?.captions.position === 'MIDDLE';
   // A captions file kept from an earlier render may be written for another frame.
   const fitted = refitAss(ass, scene.frame ?? VERTICAL_FRAME);
-  return withScriptFonts(scene.split && bottom ? placeCaptionsAtSeam(fitted, scene.frame)
+  return withScriptFonts(scene.split && (bottom || middle) ? placeCaptionsAtSeam(fitted, scene.frame)
     : scene.letterboxed && (bottom || middle)
       ? placeCaptionsOutsideScene(fitted, scene.speakerShots, scene.frame, { wideScale: scene.wideScale ?? 1, realign: middle })
       : fitted);
@@ -1022,7 +1023,7 @@ async function bundledSfxSamples(directory: string, own: Partial<Record<SfxPrese
 const STICKER_PX = 170;
 /** Sticker tops (9:16 frame): below top and middle captions, above bottom ones (which end 480 px up), clear of faces. */
 function stickerTop(position: 'TOP' | 'MIDDLE' | 'BOTTOM', frame: FrameSize) {
-  return atHeight(position === 'TOP' ? 430 : position === 'MIDDLE' ? 1070 : 1130, frame);
+  return atHeight(position === 'TOP' ? 430 : position === 'MIDDLE' ? 1210 : 1130, frame);
 }
 
 /** A sticker on the clip's frame: which emoji, when (finished timeline) and where. */
@@ -1599,7 +1600,7 @@ export async function produceClipMedia(
     : null;
   // The grade's LUT file sits next to the captions file; FFmpeg runs in this folder.
   if (look?.color.lut) await writeFile(join(directory, LUT_FILE_NAME), buildLutCube(look.color.lut, look.color.lutStrength ?? 100));
-  await renderVerticalShortWithSfx({
+  const render: RenderVerticalClipOptions = {
     sourceVideoPath: source,
     outputMp4Path: output,
     segments: sourceSegments(timeline, segment.startSec),
@@ -1629,7 +1630,54 @@ export async function produceClipMedia(
     progressBar: look?.templates?.progressBar
       ? { position: look.templates.progressBar, color: look.captions.highlightColor, durationSec: finalDuration } : null,
     ...(overrides.still && stillAt !== null ? { still: { atSec: stillAt, file: overrides.still.file } } : {}),
-  });
+  };
+  // Depth words: the strongest words stand behind the speaker. Only over a picture one person fills, and never at the
+  // same time as something else on screen. A failure leaves the clip as it is.
+  const depth = look?.motion.depthWords;
+  const maskModel = depthWordsModel();
+  if (depth && maskModel && timeline.finishedCues && !overrides.still && !split && !facecamCrop
+    && clip.contentType !== 'GAMEPLAY' && frame.width === 1080 && frame.height === 1920) {
+    const closeUpRanges = render.speakerShots ? speakerShots.map((shot) => ({ startSec: shot.start, endSec: shot.end })) : [];
+    const moments = chooseDepthWords(timeline.finishedCues, finalDuration, {
+      // One spare: each try costs a short render, and production has four cores.
+      keywords, peak, limit: depth.limit + 1,
+      cuts: [...(cut ? joins : []), ...zoomShots.map((shot) => shot.startSec), ...punchIns.flatMap((p) => [p.startSec, p.endSec]),
+        ...closeUpRanges.flatMap((range) => [range.startSec, range.endSec])].filter((at) => at > 0),
+      avoid: [...cutaways, ...[...statCards, ...stickers].map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
+        ...sequence, ...panels.map((p) => ({ startSec: p.atSec, endSec: p.atSec + p.durationSec })),
+        ...(look.templates?.hookTitle || look.templates?.studio ? [{ startSec: 0, endSec: 4.5 }] : []),
+        // Studio looks put a graphic over the peak line.
+        ...(look.templates?.studio ? timeline.beats.filter((beat) => beat.kind === 'PEAK') : []),
+        ...(look.templates?.endCard || look.templates?.studio ? [{ startSec: finalDuration - 3, endSec: finalDuration }] : [])],
+      // Between close-ups a letterboxed clip is a strip between blurred bands: no room to stand a word in.
+      within: letterboxed ? closeUpRanges : null,
+    });
+    try {
+      const { pictures, reasons } = await depthPictures(directory, moments, {
+        look: depth.look, limit: depth.limit, color: look.captions.highlightColor, face: depth.font ?? 'Anton', scriptFont: look.captions.font, model: maskModel,
+        // Clear of the captions, wherever the style has them.
+        ...{ TOP: { top: 0.24, bottom: 0.64 }, MIDDLE: { top: 0.075, bottom: 0.5 }, BOTTOM: { top: 0.075, bottom: 0.52 } }[look.captions.position],
+        plate: (plate) => renderVerticalShortWithSfx({ ...render, plate }),
+      });
+      if (pictures.length) {
+        render.pictures = pictures;
+        // A soft hit as each word lands.
+        if (render.enableSfx && render.sfxCues) {
+          render.sfxCues = [...render.sfxCues, ...pictures.filter((p) => !render.sfxCues!.some((cue) => Math.abs(cue.atSec - p.atSec) < 0.4))
+            .map((p) => ({ preset: 'BOOM' as const, atSec: Number(p.atSec.toFixed(3)), gainDb: -14 }))];
+        }
+        notes.push(`Placed ${pictures.map((p) => p.word).join(', ')} behind the speaker.`);
+      } else {
+        notes.push('No word fitted behind the speaker in this clip.');
+        if (reasons.length) console.info(`[depth-words] clip=${clip.id} none: ${reasons.join('; ')}`);
+      }
+    } catch (error) {
+      warnOnce('Depth words', error);
+      notes.push('Could not place words behind the speaker. Kept the clip as it is.');
+    }
+    step('depth');
+  }
+  await renderVerticalShortWithSfx(render);
   if (overrides.still) {
     step('render');
     return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes, editReview, retentionRisk, ...(styleFormat ? { format: styleFormat } : {}) };

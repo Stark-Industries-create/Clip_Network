@@ -3,6 +3,7 @@ export * from './caption-engine.js';
 export * from './script-fonts.js';
 export * from './stream-pipeline.js';
 export * from './styled-edit.js';
+export * from './depth-words.js';
 export * from './layouts.js';
 export * from './luts.js';
 export * from './edit-plan.js';

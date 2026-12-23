@@ -134,7 +134,7 @@ export function EditStylePanel({ clip, backdropUrl, busyElsewhere, onQueued }: {
                     style={{ transform: `scale(${zoom})`, transformOrigin: '50% 30%', filter: colorFilter(style.spec.color) || undefined }} />
                 )}
                 <div className={cn('absolute inset-x-1',
-                  style.spec.captions.position === 'TOP' ? 'top-[12%]' : style.spec.captions.position === 'MIDDLE' ? 'top-1/2 -translate-y-1/2' : 'bottom-[15%]')}>
+                  style.spec.captions.position === 'TOP' ? 'top-[12%]' : style.spec.captions.position === 'MIDDLE' ? 'bottom-[38%]' : 'bottom-[15%]')}>
                   <CaptionPreview key={style.id} captions={style.spec.captions} scale={PREVIEW_WIDTH / 1080} />
                 </div>
               </div>

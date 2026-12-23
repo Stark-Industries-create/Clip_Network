@@ -35,7 +35,7 @@ function fmtTime(sec: number) {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(total % 100).padStart(2, '0')}`;
 }
 
-const STOP_WORDS = new Set(('the a an and or but so to of in on at for with from by is are was were be been it its this that these those ' +
+export const STOP_WORDS = new Set(('the a an and or but so to of in on at for with from by is are was were be been it its this that these those ' +
   'i you he she we they me him her us them my your our their what which who when where why how not no yes just really very ' +
   'about into over then than there here have has had do does did can could would should will shall may might must going ' +
   'gonna like yeah okay well also because some any all more most other such only own same too everything something anything ' +
@@ -66,7 +66,7 @@ export function isStopWord(word: string) {
   return STOP_WORDS.has(bare(word));
 }
 
-function bare(word: string) {
+export function bare(word: string) {
   return word.toLowerCase().replace(/\u2019/g, "'").replace(/[^\p{L}\p{N}']/gu, '');
 }
 
@@ -104,7 +104,8 @@ export function symbolFor(word: string) {
 
 const POSITION = {
   BOTTOM: { alignment: 2, marginV: BOTTOM_CAPTION_MARGIN_V },
-  MIDDLE: { alignment: 5, marginV: 0 },
+  // Chest height: the exact middle of a close-up is the speaker's mouth.
+  MIDDLE: { alignment: 2, marginV: 740 },
   TOP: { alignment: 8, marginV: 220 },
 } as const;
 
