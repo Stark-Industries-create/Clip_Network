@@ -586,6 +586,23 @@ function sectionBlockedRetryMs() {
   return Number.isFinite(value) && value >= 0 ? value : YOUTUBE_RETRY_AFTER_BLOCK_MS;
 }
 
+/**
+ * How long yt-dlp may take for one section. Five minutes was too short on a server short of CPU: a clip failed exactly
+ * at that limit, after its connection had broken.
+ */
+export const SECTION_DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
+
+/**
+ * How ffmpeg reads the remote section: reconnect instead of failing on a dropped connection. From YouTube, one that
+ * sends nothing for 30 s (rw_timeout, in microseconds) counts as dropped too: a frozen connection otherwise waits until
+ * the time limit above, and with it ffmpeg asks again from the byte it reached. A slow one that still sends is not cut.
+ * Not for Twitch and Kick: they are HLS, where ffmpeg skips the rest of a timed-out segment and reports success, so the
+ * clip would silently miss a piece.
+ */
+export function sectionInputArgs(youtube: boolean) {
+  return `-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5${youtube ? ' -rw_timeout 30000000' : ''}`;
+}
+
 /** A section of a published recording (not a live broadcast). Returns where source.mp4 starts. */
 async function downloadPublishedSection(url: string, fromSec: number, toSec: number, directory: string, youtube: boolean): Promise<number> {
   try {
@@ -604,8 +621,7 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
   const ytDlp = (access: string[]) => promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
     '--no-progress', ...access,
-    // ffmpeg reads the remote section itself here: reconnect instead of failing on a dropped connection.
-    '--downloader-args', 'ffmpeg_i:-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5',
+    '--downloader-args', `ffmpeg_i:${sectionInputArgs(youtube)}`,
     // No --force-keyframes-at-cuts: it re-encodes the whole section (29 s of 34 s on Twitch, 95 s on YouTube).
     // A stream copy starts on the same timeline within one frame, and the render re-encodes anyway.
     '--download-sections', `*${fromSec.toFixed(2)}-${toSec.toFixed(2)}`,
@@ -614,7 +630,7 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
     // Twitch and Kick only offer HLS, so those fall through to the original choices.
     '-f', SECTION_FORMAT,
     '--merge-output-format', 'mp4', '-o', 'section.%(ext)s', url,
-  ], { cwd: directory, timeout: 300_000, maxBuffer: 1024 * 1024 });
+  ], { cwd: directory, timeout: SECTION_DOWNLOAD_TIMEOUT_MS, maxBuffer: 1024 * 1024 });
   const access = youtube ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : [];
   try {
     await ytDlp(access);
