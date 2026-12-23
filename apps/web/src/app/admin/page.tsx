@@ -3,16 +3,18 @@
 import React, { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, BarChart3, CheckCircle2, CircleAlert, Users } from 'lucide-react';
-import { Area, AreaChart, Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Globe } from '@/components/admin/console/Globe';
 import { EventFeed, LocationNote, toPulses, type GlobeData } from '@/components/admin/console/live';
 import {
   AdminPage, CHART, ChartKey, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Panel, RefreshControl, Section,
-  Segmented, StatStrip, Td, Th, queryString, toStats, useAdminData,
+  Segmented, Td, Th, queryString, useAdminData,
 } from '@/components/admin/console/kit';
 import {
-  dayLabel, formatDuration, formatMoney, formatMoneyList, formatNumber, formatUsd, percentChange,
+  dayLabel, formatDuration, formatNumber, percentChange,
 } from '@/components/admin/console/format';
+import { TrendArea } from '@/components/admin/console/figures';
+import { OverviewKpis, WithTrend, type Kpis } from '@/components/admin/console/kpis';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import { planLabel } from '@/components/admin/admin-labels';
 import { cn } from '@/lib/utils';
@@ -60,7 +62,7 @@ const plural = (n: number, one: string, many: string) => `${formatNumber(n)} ${n
  * Things staff should act on, from the overview figures. Failed jobs count what is failed right now, not the
  * period's failures: a job that was retried and went through no longer needs anyone, so the item clears.
  */
-function attentionItems(data: Overview, failedNow: number | null) {
+function attentionItems(data: Overview, failedNow: number | null, recordings: Kpis['service']['recordings'] | null) {
   const items: Array<{ text: string; href: string; tone: 'danger' | 'warning' }> = [];
   const { revenue, queue, support } = data;
   if (revenue.pastDueWorkspaces) items.push({ text: `${plural(revenue.pastDueWorkspaces, 'workspace has', 'workspaces have')} an overdue payment`, href: '/admin/subscriptions', tone: 'danger' });
@@ -68,6 +70,7 @@ function attentionItems(data: Overview, failedNow: number | null) {
   if (support.urgent) items.push({ text: `${plural(support.urgent, 'urgent support request is', 'urgent support requests are')} open`, href: '/admin/support', tone: 'danger' });
   if (queue.workers === 0 && queue.waiting > 0) items.push({ text: `No workers are running and ${plural(queue.waiting, 'job is', 'jobs are')} waiting`, href: '/admin/health', tone: 'danger' });
   if ((queue.oldestWaitSec ?? 0) >= 900) items.push({ text: `The oldest job has waited ${formatDuration(queue.oldestWaitSec)}`, href: '/admin/operations', tone: 'warning' });
+  if (recordings?.trend === 'GROWING') items.push({ text: `Recordings arrive faster than they are checked: ${formatNumber(recordings.found24h)} found and ${formatNumber(recordings.checked24h)} checked in 24 hours`, href: '/admin/analytics?view=service', tone: 'warning' });
   if (failedNow) items.push({ text: `${plural(failedNow, 'job has', 'jobs have')} failed and not been tried again`, href: '/admin/operations?state=FAILED', tone: 'warning' });
   if (support.open && !support.urgent) items.push({ text: `${plural(support.open, 'support request is', 'support requests are')} open`, href: '/admin/support', tone: 'warning' });
   return items;
@@ -80,9 +83,8 @@ function OverviewLoading() {
   return (
     <>
       <Section title="Needs attention"><LoadingPanel rows={2} /></Section>
-      <Section title="This period">
-        <LoadingSheet count={4} />
-      </Section>
+      <Section title="Business"><LoadingSheet count={4} /></Section>
+      <Section title="Service"><LoadingSheet count={4} /></Section>
       <Section title="Workspaces to watch"><LoadingPanel rows={3} /></Section>
       <Section title="Activity">
         <div className={ACTIVITY_GRID}><LoadingPanel rows={8} /><LoadingPanel rows={8} /></div>
@@ -94,6 +96,7 @@ function OverviewLoading() {
 export default function AdminOverviewPage() {
   const [days, setDays] = useState(30);
   const overview = useAdminData<Overview>(`/api/v1/admin/console/overview${queryString({ days })}`, { refreshMs: 60_000 });
+  const kpis = useAdminData<Kpis>(`/api/v1/admin/console/kpis${queryString({ days })}`, { refreshMs: 120_000 });
   const globe = useAdminData<GlobeData>('/api/v1/admin/console/globe?hours=24', { refreshMs: 30_000 });
   const watch = useAdminData<Watch>('/api/v1/admin/control-center');
   const failedNow = useAdminData<FailedNow>('/api/v1/admin/jobs?state=FAILED', { refreshMs: 60_000 });
@@ -106,14 +109,13 @@ export default function AdminOverviewPage() {
       actions={(
         <>
           <Segmented label="Period" value={days} options={RANGES} onChange={setDays} />
-          <RefreshControl updatedAt={overview.updatedAt} refreshing={overview.refreshing} onRefresh={() => { void overview.reload(); void globe.reload(); void failedNow.reload(); }} />
+          <RefreshControl updatedAt={overview.updatedAt} refreshing={overview.refreshing} onRefresh={() => { void overview.reload(); void kpis.reload(); void globe.reload(); void failedNow.reload(); }} />
         </>
       )}
     >
       <DataBoundary state={overview} loading={<OverviewLoading />}>
         {(data) => {
-          const attention = attentionItems(data, failedNow.data?.counts.FAILED ?? null);
-          const hasMoneyOrSignups = data.series.some((p) => p.revenueCents !== 0 || p.signups > 0);
+          const attention = attentionItems(data, failedNow.data?.counts.FAILED ?? null, kpis.data?.service.recordings ?? null);
           const hasClips = data.series.some((p) => p.clips > 0 || p.failed > 0);
           return (
             <>
@@ -140,19 +142,22 @@ export default function AdminOverviewPage() {
                 </Frame>
               </Section>
 
-              <Section title="This period">
-                <StatStrip
-                  stats={toStats([
-                    { label: 'Monthly recurring revenue', value: formatUsd(data.revenue.mrrUsd), note: `${plural(data.revenue.payingWorkspaces, 'workspace', 'workspaces')} paying · ${formatMoneyList(data.revenue.collected)} collected`, href: '/admin/subscriptions' },
-                    { label: 'Sign-ups', value: formatNumber(data.signups.current), change: percentChange(data.signups.current, data.signups.previous), note: `${formatNumber(data.activeUsers.last24h)} people signed in today`, href: '/admin/users' },
-                    { label: 'Clips made', value: formatNumber(data.clips.rendered), change: percentChange(data.clips.rendered, data.clips.renderedBefore), note: `${formatNumber(data.failures.clips)} failed`, href: '/admin/operations' },
-                    {
-                      label: 'Waiting work', value: formatNumber(data.queue.waiting), tone: data.queue.workers === 0 && data.queue.waiting ? 'danger' : 'default',
-                      note: data.queue.waiting ? `Oldest ${formatDuration(data.queue.oldestWaitSec)}` : 'Nothing is waiting', href: '/admin/health',
-                    },
-                  ])}
-                />
-              </Section>
+              <DataBoundary
+                state={kpis}
+                loading={(
+                  <>
+                    <Section title="Business"><LoadingSheet count={4} /></Section>
+                    <Section title="Service"><LoadingSheet count={4} /></Section>
+                  </>
+                )}
+              >
+                {(k) => (
+                  <OverviewKpis
+                    kpis={k}
+                    signups={{ label: 'Sign-ups', value: <WithTrend value={formatNumber(data.signups.current)} points={data.series.map((p) => p.signups)} label="Sign-ups per day" />, change: percentChange(data.signups.current, data.signups.previous), note: `· ${formatNumber(data.signups.totalUsers)} people in all`, href: '/admin/users' }}
+                  />
+                )}
+              </DataBoundary>
 
               {/* Shown only when there is someone to watch: an empty list needs no section of its own. */}
               {overview.status === 'ready' && (!watch.data || watch.data.watchlist.length > 0) && (
@@ -193,40 +198,27 @@ export default function AdminOverviewPage() {
               >
                 <div className={ACTIVITY_GRID}>
                   <div className="min-w-0 space-y-6">
-                    <Panel as="h3" title="Revenue and sign-ups" meta="per day · US dollar payments">
-                      {hasMoneyOrSignups ? (
-                        <>
-                          <ChartKey items={[{ label: 'Revenue', color: CHART.good }, { label: 'Sign-ups', color: CHART.ink }]} />
-                          <div className="h-64 px-2 pb-2 pt-3">
-                            <ResponsiveContainer width="100%" height="100%">
-                              <ComposedChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
-                                <CartesianGrid stroke={CHART.grid} vertical={false} />
-                                <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval="preserveStartEnd" minTickGap={32} tickLine={false} axisLine={false} />
-                                {/* At least $0 to $10, so days without payments don't stretch the axis to fractions of a cent. */}
-                                <YAxis yAxisId="money" domain={[0, (max: number) => Math.max(max, 1000)]} allowDecimals={false} tickFormatter={(v: number) => formatMoney(v)} tick={CHART.axis} width={56} tickLine={false} axisLine={false} />
-                                <YAxis yAxisId="people" orientation="right" allowDecimals={false} tick={CHART.axis} width={32} tickLine={false} axisLine={false} />
-                                <Tooltip
-                                  {...CHART.tooltip}
-                                  labelFormatter={(label) => dayLabel(String(label))}
-                                  formatter={(value, name) => (name === 'Revenue' ? [formatMoney(Number(value)), name] : [formatNumber(Number(value)), name])}
-                                />
-                                <Bar yAxisId="money" dataKey="revenueCents" name="Revenue" fill={CHART.good} fillOpacity={0.7} radius={[2, 2, 0, 0]} maxBarSize={22} />
-                                <Line yAxisId="people" dataKey="signups" name="Sign-ups" stroke={CHART.ink} strokeWidth={1.5} dot={false} type="monotone" />
-                              </ComposedChart>
-                            </ResponsiveContainer>
-                          </div>
-                        </>
-                      ) : (
-                        <EmptyState
-                          compact
-                          icon={BarChart3}
-                          title="No payments or sign-ups in this period"
-                          description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Dodo Payments is not connected yet, so no real payments arrive.'}
-                          action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
-                          className="m-4"
-                        />
-                      )}
-                    </Panel>
+                    <div className="grid gap-6 md:grid-cols-2">
+                      <Panel as="h3" title="Money collected" meta="US dollar payments, adding up">
+                        {data.series.some((p) => p.revenueCents !== 0) ? (
+                          <TrendArea data={data.series} field="revenueCents" name="Collected" money running color={CHART.good} height={200} />
+                        ) : (
+                          <EmptyState
+                            compact
+                            icon={BarChart3}
+                            title="No payments in this period"
+                            description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Dodo Payments is not connected yet, so no real payments arrive.'}
+                            action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
+                            className="m-4"
+                          />
+                        )}
+                      </Panel>
+                      <Panel as="h3" title="Sign-ups" meta="per day">
+                        {data.series.some((p) => p.signups > 0) ? (
+                          <TrendArea data={data.series} field="signups" name="Sign-ups" height={200} />
+                        ) : <EmptyState compact icon={BarChart3} title="No sign-ups in this period" description="Try a longer period." className="m-4" />}
+                      </Panel>
+                    </div>
 
                     <Panel as="h3" title="Clips made and failed" meta="per day">
                       {hasClips ? (
@@ -234,13 +226,13 @@ export default function AdminOverviewPage() {
                           <ChartKey items={[{ label: 'Made', color: CHART.ink }, { label: 'Failed', color: CHART.bad }]} />
                           <div className="h-52 px-2 pb-2 pt-3">
                             <ResponsiveContainer width="100%" height="100%">
-                              <AreaChart data={data.series} margin={{ top: 4, right: 8, bottom: 0, left: 0 }}>
+                              <AreaChart data={data.series} margin={{ top: 4, right: 28, bottom: 0, left: 0 }}>
                                 <CartesianGrid stroke={CHART.grid} vertical={false} />
                                 <XAxis dataKey="date" tickFormatter={dayLabel} tick={CHART.axis} interval="preserveStartEnd" minTickGap={32} tickLine={false} axisLine={false} />
                                 <YAxis allowDecimals={false} tick={CHART.axis} width={40} tickLine={false} axisLine={false} />
                                 <Tooltip {...CHART.tooltip} labelFormatter={(label) => dayLabel(String(label))} />
-                                <Area dataKey="clips" name="Made" stroke={CHART.ink} fill={CHART.ink} fillOpacity={0.08} strokeWidth={1.5} type="monotone" />
-                                <Area dataKey="failed" name="Failed" stroke={CHART.bad} fill={CHART.bad} fillOpacity={0.12} strokeWidth={1.5} type="monotone" />
+                                <Area isAnimationActive={false} dataKey="clips" name="Made" stroke={CHART.ink} fill={CHART.ink} fillOpacity={0.08} strokeWidth={1.5} type="linear" />
+                                <Area isAnimationActive={false} dataKey="failed" name="Failed" stroke={CHART.bad} fill={CHART.bad} fillOpacity={0.12} strokeWidth={1.5} type="linear" />
                               </AreaChart>
                             </ResponsiveContainer>
                           </div>

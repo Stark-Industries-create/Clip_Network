@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Activity, Building2, CreditCard, Gauge, LifeBuoy, SearchX, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, statusTone, type StatusTone } from '@/components/ui/status-badge';
@@ -104,8 +105,15 @@ function UsageBar({ used, limit, wide = false }: { used: number; limit: number; 
   );
 }
 
+// useSearchParams needs a Suspense boundary so the page can still be prerendered.
 export default function AdminWorkspacesPage() {
-  const [q, setQ] = useState('');
+  return <Suspense fallback={null}><Workspaces /></Suspense>;
+}
+
+function Workspaces() {
+  // A workspace named on Analytics links here with its name already in the search box.
+  const params = useSearchParams();
+  const [q, setQ] = useState(params.get('q') ?? '');
   const [plan, setPlan] = useState('');
   const [status, setStatus] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);

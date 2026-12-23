@@ -189,8 +189,8 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
 
       <StatStrip
         stats={toStats([
-          { label: 'Monthly recurring revenue', value: formatUsd(summary.mrrUsd), note: 'at plan prices, paid-up workspaces' },
-          { label: 'Paying workspaces', value: formatNumber(summary.active), note: 'on a paid plan and paid up' },
+          { label: 'Value of paid plans', value: formatUsd(summary.mrrUsd), note: 'a month at list price, given plans included' },
+          { label: 'Paying workspaces', value: formatNumber(summary.active), note: 'on a paid plan, given plans included' },
           {
             label: 'Payment overdue',
             value: formatNumber(summary.pastDue),

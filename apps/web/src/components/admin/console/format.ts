@@ -65,6 +65,7 @@ export function timeAgo(value: string | number | Date | null | undefined, now = 
   if (seconds < 45) return 'just now';
   if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
   if (seconds < 86_400) return `${Math.round(seconds / 3600)} h ago`;
+  if (seconds < 86_400 * 1.5) return '1 day ago';
   if (seconds < 86_400 * 14) return `${Math.round(seconds / 86_400)} days ago`;
   return formatDate(value);
 }

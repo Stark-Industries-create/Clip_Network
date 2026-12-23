@@ -27,6 +27,7 @@ const CONSOLE_ROUTES: Array<{ method: 'GET' | 'POST'; url: string }> = [
   { method: 'GET', url: '/api/v1/admin/console/workspaces/somewhere' },
   { method: 'GET', url: '/api/v1/admin/console/billing' },
   { method: 'GET', url: '/api/v1/admin/console/analytics' },
+  { method: 'GET', url: '/api/v1/admin/console/kpis' },
   { method: 'GET', url: '/api/v1/admin/console/audit' },
   { method: 'GET', url: '/api/v1/admin/console/health' },
 ];
@@ -241,6 +242,20 @@ describe('Admin console API', () => {
     expect(data.plans.find((p: { tier: string }) => p.tier === 'PRO')).toMatchObject({ workspaces: 1, active: 1, mrrUsd: 99 });
     expect(data.signupCountries).toEqual([{ code: 'DE', count: 1 }]);
     expect(data.revenueByPlan).toEqual([{ tier: 'PRO', cents: 15_800 }]);
+  });
+
+  it('key figures: billed revenue apart from granted plans, and no rate where nothing was measured', async () => {
+    // The workspaces test above linked a subscription to the PRO workspace; the STARTER one is past due.
+    const data = await get('/api/v1/admin/console/kpis?days=7');
+    expect(data.range.days).toBe(7);
+    expect(data.revenue).toMatchObject({ billedMrrUsd: 99, arrUsd: 1188, customers: 1, grantedPlans: 0, arpaUsd: 99, paidSharePct: 33.3, churnPct: 0, paymentSuccessPct: 75, failedPayments: 1 });
+    expect(data.engagement).toMatchObject({ active7d: 0, active30d: 0, stickinessPct: null, totalWorkspaces: 3 });
+    expect(data.engagement.series).toHaveLength(8);
+    expect(data.activation).toMatchObject({ eligible: 0, pct: null });
+    expect(data.service.clips).toMatchObject({ made: 0, failed: 0, successPct: null });
+    expect(data.service.firstClip).toMatchObject({ median: null, samples: 0 });
+    expect(data.service.recordings).toMatchObject({ waiting: 0, trend: 'CLEAR' });
+    expect(JSON.stringify(data)).not.toContain('sub_secret');
   });
 
   it('audit log: filters by action and admin actions, searches, and pages with a cursor', async () => {

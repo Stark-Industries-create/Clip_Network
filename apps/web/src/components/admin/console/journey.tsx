@@ -2,8 +2,9 @@
 
 import React from 'react';
 import { UserPlus } from 'lucide-react';
-import { CHART, DataTable, EmptyState, Frame, Section, Td, Th } from './kit';
-import { NOT_APPLICABLE, formatNumber } from './format';
+import { FunnelFigure } from './figures';
+import { DataTable, EmptyState, Frame, Panel, Section, Td, Th } from './kit';
+import { formatNumber } from './format';
 
 // The waitlist-to-paying report (apps/api/src/services/journey-funnel.ts), shown on admin Analytics and Email.
 export interface JourneyStep { step: string; count: number }
@@ -11,39 +12,6 @@ export interface Journey {
   waitlist: JourneyStep[];
   accounts: JourneyStep[];
   bySource: Array<{ source: string; joined: number; accounts: number; activated: number; paid: number }>;
-}
-
-function StepTable({ label, unit, steps }: { label: string; unit: string; steps: JourneyStep[] }) {
-  const base = steps[0]?.count ?? 0;
-  return (
-    <DataTable label={label}>
-      <thead>
-        <tr>
-          <Th>Step</Th>
-          <Th align="right">{unit}</Th>
-          <Th align="right">Of first step</Th>
-          <Th><span className="sr-only">Share</span></Th>
-        </tr>
-      </thead>
-      <tbody className="divide-y divide-border">
-        {steps.map((row) => {
-          const pct = base ? Math.round((row.count / base) * 100) : 0;
-          return (
-            <tr key={row.step}>
-              <Td className="font-medium">{row.step}</Td>
-              <Td align="right" className="font-mono text-[13px]">{formatNumber(row.count)}</Td>
-              <Td align="right" className="font-mono text-[13px]">{base ? `${pct}%` : NOT_APPLICABLE}</Td>
-              <Td className="w-2/5">
-                <span aria-hidden className="block h-1.5 overflow-hidden rounded-full bg-secondary">
-                  <span className="block h-full rounded-full" style={{ width: `${Math.max(row.count > 0 ? 2 : 0, pct)}%`, background: CHART.soft }} />
-                </span>
-              </Td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </DataTable>
-  );
 }
 
 /**
@@ -61,8 +29,10 @@ export function JourneyPanel({ journey, period }: { journey: Journey | undefined
         </Frame>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <Frame><StepTable label="Waitlist funnel" unit="People" steps={journey.waitlist} /></Frame>
-          <Frame><StepTable label="Account funnel" unit="Accounts" steps={journey.accounts} /></Frame>
+          <Panel as="h3" title="Waitlist" meta="People, and the share of the first step">{journey.waitlist[0]?.count ? <FunnelFigure label="Waitlist funnel" steps={journey.waitlist} /> : (
+            <EmptyState compact className="m-4" icon={UserPlus} title="Nobody joined the waitlist" description="People who sign up directly are under Accounts." />
+          )}</Panel>
+          <Panel as="h3" title="Accounts" meta="Accounts, and the share of the first step"><FunnelFigure label="Account funnel" steps={journey.accounts} /></Panel>
           <div className="min-w-0 xl:col-span-2">
             <Frame>
               <DataTable label="By first page">

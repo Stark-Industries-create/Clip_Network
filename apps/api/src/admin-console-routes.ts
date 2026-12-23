@@ -13,6 +13,7 @@ import { hostname } from 'node:os';
 import { geoSourceStatus } from './services/geo-country.js';
 import { computeJourney } from './services/journey-funnel.js';
 import { groupCancelReasons } from './services/cancel-reasons.js';
+import { loadKpis } from './services/saas-kpis.js';
 import { countPerDay, globeTimeline, type GlobeEvent } from './admin-globe.js';
 
 /**
@@ -522,6 +523,14 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         payments: { items: payments, total: paymentTotal, page, pageSize },
       },
     };
+  });
+
+  // -----------------------------------------------------------------------------------------------------------
+  // Key figures: revenue health, customer activity and service quality (services/saas-kpis.ts).
+  app.get('/api/v1/admin/console/kpis', async (request, reply) => {
+    const ctx = await requireSuperAdmin(prisma, request, reply);
+    if (!ctx) return;
+    return { success: true, data: await loadKpis(prisma, rangeDays((request.query as { days?: string }).days)) };
   });
 
   // -----------------------------------------------------------------------------------------------------------

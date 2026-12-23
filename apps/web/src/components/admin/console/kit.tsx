@@ -515,7 +515,7 @@ export function BarList({ rows, label, color = CHART.soft, onSelect, selected }:
   return (
     <ul aria-label={label} className="divide-y divide-border">
       {rows.map((row) => (
-        <li key={row.key} className={cn('grid grid-cols-[minmax(0,10rem)_1fr_auto] items-center gap-3 px-4 py-2 text-sm', selected === row.key && 'bg-secondary/60')}>
+        <li key={row.key} className={cn('grid grid-cols-[minmax(0,13rem)_minmax(3rem,1fr)_auto] items-center gap-3 px-4 py-2 text-sm', selected === row.key && 'bg-secondary/60')}>
           {onSelect ? (
             <button
               type="button"
