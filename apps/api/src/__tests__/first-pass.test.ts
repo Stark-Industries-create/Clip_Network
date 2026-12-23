@@ -12,7 +12,7 @@ import { SAAS_PLANS } from '@clip-network/shared';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest } from '../engines/editing/recording-analysis.js';
 import { analyzeSource, readySources } from '../engines/editing/source-automation.js';
-import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName, withoutMadeOverlaps } from '../engines/editing/first-pass.js';
+import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName, refinesNeeded, withoutMadeOverlaps } from '../engines/editing/first-pass.js';
 
 const RUNS = { numRuns: 300 };
 
@@ -191,6 +191,15 @@ describe('quick first pass on captioned recordings', () => {
     // Short recordings finish soon anyway, and a second pass is never a first pass.
     expect(captionFirstPassRefines(2, true)).toBeNull();
     expect(captionFirstPassRefines(7, false)).toBeNull();
+  });
+
+  it('refines one moment more than the clips the plan makes, never more than the recording has room for', () => {
+    // 68 minutes: 14 clip slots. Free makes 3 clips of a recording on its own.
+    expect(refinesNeeded(42, 14, 3)).toBe(4);
+    expect(refinesNeeded(42, 14, null)).toBe(15);
+    // A short recording has fewer slots than the plan's clips; a quiet one fewer moments.
+    expect(refinesNeeded(9, 2, 3)).toBe(3);
+    expect(refinesNeeded(1, 14, 3)).toBe(1);
   });
 
   it('keeps a refined moment under its span and model, so the second pass can reuse it', () => {

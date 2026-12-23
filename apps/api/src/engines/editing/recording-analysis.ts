@@ -10,7 +10,7 @@ import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/s
 import { UnreadableMediaError } from './media-errors.js';
 import { AUTO_CLIP_LENGTHS, longestClipSec, spokenLanguageList, type ClipLengths } from '@clip-network/shared';
 import { timeCaptionWords } from './caption-alignment.js';
-import { classifySegment, clipSlots, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
+import { classifySegment, clipsAllowedThisRun, clipSlots, padToPauses, realtimeFactor, selectHighlight, selectHighlights, type SelectedHighlight } from './source-automation.js';
 import { detectSpokenLanguage, diarizeCues, readSilences, snapWordsToPauses, transcribeSpeech, whisperProcessPlan } from './speech-timing.js';
 import { runPool } from '../../services/run-pool.js';
 import { extendForContext, shiftCue, spokenText, trimFillerEdges, withFlow } from './clip-context.js';
@@ -18,7 +18,7 @@ import { readRecordingSignals } from './youtube-source.js';
 import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudioSource } from './fast-audio.js';
 import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
-import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName } from './first-pass.js';
+import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName, refinesNeeded } from './first-pass.js';
 import { replaySlices, type ReplaySlice } from './viewer-interest.js';
 import { shareableMedia, shareScan, type ScanPlan } from './shared-scan.js';
 import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-events.js';
@@ -1132,7 +1132,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // candidates are worth it (about one more than the clips the recording will get); the others keep their
       // coarse edges. Their precise transcripts are made in parallel, several whisper processes at once (one
       // after another this took 369 s for 23 candidates on a 20-minute part); deciding the edges stays in order.
-      const fullRefines = Math.min(candidates.length, clipSlots(durationSec) + 1);
+      const fullRefines = refinesNeeded(candidates.length, clipSlots(durationSec), request.planTier ? clipsAllowedThisRun(request.planTier, null, 0) : null);
       // A quick first pass where refining is most of the work: only the strongest moment now (first-pass.ts).
       const quickRefines = refines && !partialRuns ? captionFirstPassRefines(fullRefines, request.firstPass === true) : null;
       const refineCount = quickRefines ?? fullRefines;

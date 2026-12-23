@@ -57,6 +57,16 @@ export function captionFirstPassRefines(fullRefines: number, firstPass: boolean)
   return firstPass && fullRefines >= 3 ? 1 : null;
 }
 
+/**
+ * How many moments an analysis refines with whisper: one more than the clips the recording will get. That is the
+ * recording's clip slots, or `clipsMade` when the plan makes fewer on its own (Free: 3; null for no cap). A 68-minute
+ * talk refined 14 moments for 3 clips, and refining was 92 % of its 18.5 minutes of analysis. Every other moment is
+ * still found and offered; it keeps the edges its captions gave it, as moments past the slots always did. Pure.
+ */
+export function refinesNeeded(candidates: number, slots: number, clipsMade: number | null) {
+  return Math.min(candidates, Math.min(slots, clipsMade ?? slots) + 1);
+}
+
 /** Where a refined moment's precise words are kept between passes: by its audio span and the model that heard it. Pure. */
 export function refinedCacheName(fromSec: number, toSec: number, model: string) {
   return `refined/${Math.round(fromSec * 1000)}-${Math.round(toSec * 1000)}-${model.replace(/[^\w.-]/g, '_')}.json`;
