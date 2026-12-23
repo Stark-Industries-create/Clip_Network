@@ -63,6 +63,15 @@ def refine(mask, grey, radius=9, eps=6e-4):
     return box(a), box(mean_p - a * mean_i)
 
 
+def lifted(frame):
+    """A dark picture with its shadows opened, for the segmenter only: it loses black clothes against a black room."""
+    mean = float(cv2.resize(frame, (32, 32), interpolation=cv2.INTER_AREA).mean()) / 255
+    gamma = float(np.clip(np.log(0.42) / np.log(np.clip(mean, 0.01, 0.99)), 0.45, 1))
+    if gamma > 0.97:
+        return frame
+    return cv2.LUT(frame, (255 * (np.arange(256) / 255) ** gamma).astype(np.uint8))
+
+
 class Cutter:
     def __init__(self, model):
         import mediapipe as mp
@@ -82,6 +91,7 @@ class Cutter:
 
     def mask(self, frame):
         """The whole picture for what is a person, its upper square again for a sharper head and shoulders."""
+        frame = lifted(frame)
         height, width = frame.shape[:2]
         whole = cv2.resize(self.square(frame), (MASK_WIDTH, round(MASK_WIDTH * height / width)))
         rows = min(whole.shape[0], round(MASK_WIDTH * 1.1))

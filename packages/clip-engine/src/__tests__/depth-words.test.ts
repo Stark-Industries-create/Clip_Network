@@ -54,6 +54,12 @@ describe('chooseDepthWords', () => {
     expect(chooseDepthWords(speech('What the f**k!', 1), 6)).toEqual([]);
   });
 
+  it('never stands a filler word there unless the creator named it', () => {
+    const cues = speech('It is kind of like what happens.');
+    expect(chooseDepthWords(cues, 8)).toEqual([]);
+    expect(chooseDepthWords(cues, 8, { keywords: ['kind'] })[0]!.word).toBe('KIND');
+  });
+
   it('stands a word in any script', () => {
     expect(chooseDepthWords(speech('यह हिम्मत है।'), 6)[0]!.word).toBe('हिम्मत');
   });

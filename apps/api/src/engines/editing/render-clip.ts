@@ -471,8 +471,9 @@ function cleanShot(raw: FramingShot): FramingShot {
   return ordered && points.length >= 2 ? { ...shot, path: points } : shot;
 }
 
-/** Cache version of speaker framing results: v2 adds `extent`, so older results are worked out again once. */
-export const FRAMING_CACHE_VERSION = 'v2';
+/** Cache version of speaker framing results: v3 frames a still face at its place in the current camera angle, so older
+ * results are worked out again once. */
+export const FRAMING_CACHE_VERSION = 'v3';
 
 /** Whether a look follows one speaker at a time (`--solo`), which has its own cached framing (`solo-`). */
 export function soloFraming(look: EditingStyleSpec | null | undefined) {
@@ -1770,7 +1771,7 @@ export async function produceClipMedia(
       : parts.length > 1 ? `Removed ${parts.length - 1} pause${parts.length === 2 ? '' : 's'} (${seconds} s).` : `Trimmed ${seconds} s.`);
   }
   const resolved: VersionTiming = {
-    speech: sourceCues, sound: soundParts, transitionSec, parts, cutaways, plan: buildEditPlan(parts, beats, timeline.coldOpen),
+    speech: sourceCues, sound: soundParts, transitionSec: timeline.segments.length > 1 ? blendSec : transitionSec, parts, cutaways, plan: buildEditPlan(parts, beats, timeline.coldOpen),
     ...(timeline.coldOpen ? { coldOpen: timeline.coldOpen } : {}),
   };
   return { style, objectKey, thumbnailKey, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos, notes, editReview, retentionRisk, timing: resolved, ...(styleFormat ? { format: styleFormat } : {}) };

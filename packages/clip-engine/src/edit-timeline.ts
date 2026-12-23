@@ -119,6 +119,37 @@ const total = (ranges: readonly TimeRange[]) => ranges.reduce((sum, range) => su
 const round = (value: number) => Math.round(value * 1000) / 1000;
 
 /**
+ * Kept parts long enough for the transition on both sides: ffmpeg's xfade waits forever for picture a shorter part does
+ * not have, holding every frame meanwhile. A short part without a word goes; one with a word is joined to the nearer
+ * neighbour by keeping the gap between them. Null when an editor's cut is in that gap: then only straight cuts work.
+ */
+export function partsForBlend(parts: readonly TimeRange[], blendSec: number, speech: readonly TimedSpeechCue[] | null,
+  cuts: readonly TimeRange[] = []): TimeRange[] | null {
+  const kept = parts.map((part) => ({ ...part }));
+  if (blendSec <= 0) return kept;
+  const needed = blendSec * 2 + 0.05;
+  const words = speech?.flatMap((cue) => timedWords(cue)) ?? null;
+  while (kept.length > 1) {
+    const index = kept.findIndex((part) => part.endSec - part.startSec < needed);
+    if (index < 0) break;
+    const part = kept[index]!;
+    if (words && !words.some((word) => Math.min(word.endSec, part.endSec) - Math.max(word.startSec, part.startSec) > 0.03)) {
+      kept.splice(index, 1);
+      continue;
+    }
+    // The gap before part `at` closes when that part joins the one ahead of it.
+    const gaps = [index, index + 1].filter((at) => at > 0 && at < kept.length)
+      .map((at) => ({ at, startSec: kept[at - 1]!.endSec, endSec: kept[at]!.startSec }))
+      .filter((gap) => !cuts.some((cut) => cut.startSec < gap.endSec - 0.001 && gap.startSec < cut.endSec - 0.001))
+      .sort((a, b) => (a.endSec - a.startSec) - (b.endSec - b.startSec));
+    if (!gaps.length) return null;
+    const { at } = gaps[0]!;
+    kept.splice(at - 1, 2, { startSec: kept[at - 1]!.startSec, endSec: kept[at]!.endSec });
+  }
+  return kept;
+}
+
+/**
  * Plans the edit in the order the render applies it: pauses, the editor's cuts, filler words, then the trim to
  * the first and last word (with a zoom rhythm). Returns null when the editor's cuts leave nothing.
  */
@@ -155,8 +186,11 @@ export function planEditTimeline(input: EditTimelineInput): EditTimeline | null 
       trimmedSec = round(removed);
     }
   }
+  const blendable = partsForBlend(parts, input.transitionSec ?? 0, speech, input.cuts ?? []);
+  const transitionSec = blendable ? input.transitionSec ?? 0 : 0;
+  parts = blendable ?? parts;
   const trimmed = parts.length > 1 || parts[0]!.startSec > 0.001 || parts[0]!.endSec < durationSec - 0.001;
-  const bodyBlend = parts.length > 1 ? input.transitionSec ?? 0 : 0;
+  const bodyBlend = parts.length > 1 ? transitionSec : 0;
   const kept = parts;
   const bodyCues = cues && trimmed ? remapCues(cues, kept, bodyBlend) : cues;
   const bodyDuration = trimmed ? editedDuration(parts, bodyBlend) : durationSec;
@@ -166,7 +200,7 @@ export function planEditTimeline(input: EditTimelineInput): EditTimeline | null 
     ? planColdOpen({ parts: kept, blendSec: bodyBlend, bodyCues, beats: bodyBeats, bodyDurationSec: bodyDuration })?.parts ?? null
     : null;
   const cut = trimmed || teaser !== null;
-  const order = finishedOrder(kept, teaser, input.transitionSec ?? 0);
+  const order = finishedOrder(kept, teaser, transitionSec);
   const shiftBeat = (beat: StoryBeat) => ({ ...beat, startSec: round(beat.startSec + order.bodyOffsetSec), endSec: round(beat.endSec + order.bodyOffsetSec) });
   return {
     parts, coldOpen: teaser, segments: order.segments, bodyOffsetSec: order.bodyOffsetSec,

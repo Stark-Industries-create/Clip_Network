@@ -18,12 +18,12 @@ const LEAD_SEC = 0.12;
 const GAP_SEC = 4.5;
 const FPS = 30;
 
-/** Words that pass as content but say little on their own, so they only stand there when nothing better was said. */
+/** Words that pass as content but say little on their own, so they only stand there when the creator named them as a topic. */
 const WEAK_WORDS = new Set(('good great nice thing things stuff people person kind sort part lots want wants need needs think thinks thought know knows knew ' +
   'said says tell told talk talking come comes came coming make makes made making take takes took give gives gave get gets getting goes went gone ' +
   'look looks looking feel feels put puts first last past next back down around through after before while again still even much many maybe actually ' +
   'basically literally probably definitely different whole little another someone somebody anyone everyone everybody guys right mean means time times ' +
-  'happen happens happened super hugely left being doing having called keep keeps kept find found start started trying tried work works used using were weren').split(' '));
+  'happen happens happened super hugely left take takes took taken being doing having called keep keeps kept find found start started trying tried work works used using were weren').split(' '));
 
 /** What stands on the wall: the word as said, without the punctuation around it. */
 function wallText(word: string) {
@@ -54,6 +54,7 @@ export function chooseDepthWords(cues: readonly TimedSpeechCue[], durationSec: n
       const text = wallText(spoken.text);
       const word = text.toLocaleUpperCase();
       const letters = [...word].length;
+      if (WEAK_WORDS.has(plain) && !topics.has(plain)) return;
       const number = /\d/.test(plain);
       // A masked swear word (f**k) is not one to put on a wall.
       if (!plain || STOP_WORDS.has(plain) || spoken.text.includes('*') || letters > 11 || (letters < 4 && !number)) return;
@@ -69,7 +70,7 @@ export function chooseDepthWords(cues: readonly TimedSpeechCue[], durationSec: n
       if (avoid.some((range) => range.startSec < endSec && range.endSec > atSec)) return;
       if (within && !within.some((range) => range.startSec <= atSec + 0.02 && range.endSec >= endSec - 0.02)) return;
       const last = index === words.length - 1 || SENTENCE_END.test(spoken.text);
-      const score = (WEAK_WORDS.has(plain) ? -5 : 0) + (number ? 4 : 0) + (topics.has(plain) ? 4 : 0) + Math.min(letters, 8) / 2 + (last ? 2 : 0)
+      const score = (number ? 4 : 0) + (topics.has(plain) ? 4 : 0) + Math.min(letters, 8) / 2 + (last ? 2 : 0)
         + (/!["')\]]?$/.test(spoken.text) ? 1 : 0)
         + (peak && spoken.startSec >= peak.startSec - 0.05 && spoken.startSec < peak.endSec ? 4 : 0)
         // The first seconds decide whether someone keeps watching.

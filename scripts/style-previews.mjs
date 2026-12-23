@@ -45,11 +45,11 @@ const SCENES = {
   'hot-take': [8048492, 'I will say it. Pineapple belongs on pizza.', ['pineapple']],
   'studio-talk': [7600048, 'I wrote it down every day. Nobody asked me to do it. One small habit gave me discipline for life.', ['discipline']],
   'studio-signal': [8246970, 'What happened next? We had the plan and we had the team. Then a complete stranger changed all of it.', ['stranger']],
-  'studio-context': [7413799, 'Read the comments first. They tell you what people want. Your next great story is waiting in there.', ['story']],
+  'studio-context': [8873211, 'Read the comments first. They tell you what people want. Your next great story is waiting in there.', ['story']],
   'studio-red': [7599934, 'One verse, one take. We tried it ten more times. The first version still gave us goosebumps that night.', ['goosebumps']],
-  'studio-ink': [6878736, 'Ask the question. Everybody else is thinking it too. That takes real courage in a quiet room.', ['courage']],
-  'studio-pulse': [8134927, 'Good light and clean sound. That is all you need to begin. The real secret is showing up daily.', ['secret']],
-  'studio-air': [7706761, 'Slow down and listen. Do not plan your answer yet. People will tell you the truth when you wait.', ['truth']],
+  'studio-ink': [6878736, 'Ask the question. Everybody is thinking it. It needs real courage in a very quiet room.', ['courage']],
+  'studio-pulse': [8134927, 'Good light and clean sound. The real secret is showing up. That is all you need to begin.', ['secret']],
+  'studio-air': [7706761, 'Slow down and listen. People tell you the truth when you wait. Do not plan your answer yet.', ['truth']],
   educational: [6324572, 'Step one, read the question. Step two, find the pattern.', ['pattern']],
   'news-explainer': [7643854, 'Prices moved again this week. Here is the real reason.', ['reason']],
   'money-talk': [8688103, 'Know your costs first. Then protect your profit.', ['profit']],
@@ -67,7 +67,7 @@ const SCENES = {
   'clean-minimal': [8136210, 'Here is the honest answer. You need one good idea.', ['honest']],
   'serif-accent': [6962123, 'Wear the bold color. Confidence does the rest.', ['confidence']],
   'grey-reveal': [6930967, 'I thought about it all night. The answer was simple.', ['simple']],
-  handwritten: [10373953, 'I wrote you a letter. I never found the courage.', ['courage']],
+  handwritten: [7191514, 'She wrote me a letter. I never found the courage.', ['letter'], 1.2],
   'editorial-italic': [36931662, 'I never plan the colors. Beauty finds its own way.', ['beauty']],
   'bold-creator': [8135207, 'Three products. One brutal review. Let us begin.', ['brutal']],
   'story-headline': [8688926, 'So I open the door. The room is dark and nobody moves. Then I hear my whole family sing.', ['family']],
@@ -99,7 +99,7 @@ async function depthInserts(id, work, cues, keywords, { captions, motion, templa
   const look = motion.depthWords;
   const words = chooseDepthWords(cues, DURATION, { keywords, cuts: punches.flatMap((p) => [p.startSec, p.endSec]), limit: look.limit,
     // Never at the same time as a title or a number card, as in the app.
-    avoid: [...(templates?.studio ? [...planStoryBeats(cues, DURATION, keywords).filter((beat) => beat.kind === 'PEAK'), { startSec: DURATION - 1.5, endSec: DURATION }] : []),
+    avoid: [...(templates?.studio && templates.studio !== 'RED' ? [{ startSec: DURATION - 1.5, endSec: DURATION }] : []),
       ...(DURATION > 5 ? [{ startSec: 0, endSec: templates.studio && templates.studio !== 'RED' ? 2.7 : 4.5 }] : []),
       ...statCardsFor(templates, cues, DURATION).map((card) => ({ startSec: card.atSec, endSec: card.atSec + card.durationSec }))] });
   await Promise.all(words.map(async ({ word, spoken, atSec, durationSec }, index) => {

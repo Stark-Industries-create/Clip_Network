@@ -363,6 +363,10 @@ def follow_paths(observations, shots):
             part = track[a:b]
             smooth += [float(np.mean(part[max(0, j-half):j+half+1])) for j in range(len(part))]
         if max(smooth)-min(smooth) < FOLLOW_MIN_TRAVEL:
+            # Still, but not where the voice was matched: another camera angle. Frame where the face is.
+            settled = float(np.median(smooth))
+            if abs(settled-shot["center"]) > FOLLOW_MIN_TRAVEL:
+                shot["center"] = round(settled, 3)
             continue
         step = max(1, RATE//FOLLOW_POINTS_PER_SEC)
         picks = sorted(set(range(0, len(smooth), step)) | {j for jump in jumps for j in (jump-1, jump) if 0 <= j < len(smooth)})

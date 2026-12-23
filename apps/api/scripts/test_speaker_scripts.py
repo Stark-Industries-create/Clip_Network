@@ -96,6 +96,13 @@ class SpeakerFramingTest(unittest.TestCase):
         first_after = min(t for t, _ in path if t >= 3.0)
         self.assertLessEqual(first_after - last_before, 1 / rate + 0.01)
 
+    def test_a_still_face_at_another_angle_is_framed_where_it_is(self):
+        # The voice was matched to a face at 0.73 in the wide shot; this part shows the same person still at 0.52.
+        rows = [(0.1, {0.52: 5.0}, {0.52: 0.52}) for _ in range(4 * framing.RATE)]
+        shot = framing.follow_paths(rows, [{"start": 0, "end": 4, "center": 0.73}])[0]
+        self.assertAlmostEqual(shot["center"], 0.52, places=2)
+        self.assertNotIn("path", shot)
+
 
 class DiarizeClusteringTest(unittest.TestCase):
     def test_two_voices_split_and_one_voice_stays_whole(self):
