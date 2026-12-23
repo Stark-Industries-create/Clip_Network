@@ -89,9 +89,9 @@ ARG TWEMOJI_FASTLY=https://fastly.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/
 ARG TWEMOJI_GITHUB=https://raw.githubusercontent.com/jdecked/twemoji/v17.0.3/assets/svg
 RUN mkdir -p /opt/clip-emoji /tmp/clip-emoji \
  && for code in 1f525 1f4b0 2764 1f3c6 26a1 2600 1f602 1f631 1f92f 1f480 1f440 1f4af 1f680 1f389 1f914 2705; do \
-      curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI/$code.svg" \
-      || curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI_FASTLY/$code.svg" \
-      || curl -fsSL --retry 3 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI_GITHUB/$code.svg" || exit 1; \
+      curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI/$code.svg" \
+      || curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI_FASTLY/$code.svg" \
+      || curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o "/tmp/clip-emoji/$code.svg" "$TWEMOJI_GITHUB/$code.svg" || exit 1; \
     done \
  && echo '4fa646a4dbc10513ddeb70561789483638faf456e15186f4eb7291c5c455cbb6  /tmp/clip-emoji/1f525.svg' | sha256sum -c - \
  && echo '100ecea07468a02c810a78e200b9e7e874d508e859d3106aa19260bebc46c88b  /tmp/clip-emoji/1f4b0.svg' | sha256sum -c - \
@@ -131,11 +131,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl python3 py
  && /opt/clip-python/bin/pip install --no-cache-dir 'absl-py==2.5.1' 'flatbuffers==26.12.11' 'certifi==2026.11.20' 'matplotlib==3.11.2'
 COPY --from=whisper /build/out/bin/whisper-cli /usr/local/bin/whisper-cli
 RUN mkdir -p /opt/clip-models \
- && curl -fsSL --retry 3 -o /opt/clip-models/base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
- && curl -fsSL --retry 3 -o /opt/clip-models/base-q8_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin \
- && curl -fsSL --retry 3 -o /opt/clip-models/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
- && curl -fsSL --retry 3 -o /opt/clip-models/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin \
- && curl -fsSL --retry 3 -o /opt/clip-models/yamnet.tflite https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/base-q8_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q8_0.bin \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/yunet.onnx https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/vad.bin https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-models/yamnet.tflite https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite \
  && echo '4d8b4a53282dc83ef04e3e7dbc4fbc98082e34e44ed798e16c3a0cdd4c584faf  /opt/clip-models/yamnet.tflite' | sha256sum -c - \
  && echo '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe  /opt/clip-models/base.bin' | sha256sum -c - \
  && echo 'c577b9a86e7e048a0b7eada054f4dd79a56bbfa911fbdacf900ac5b567cbb7d9  /opt/clip-models/base-q8_0.bin' | sha256sum -c - \
@@ -145,12 +145,12 @@ RUN mkdir -p /opt/clip-models \
 # Kenney sound effects (CC0). Every file is pinned by SHA-256; a changed file fails the build.
 ARG KENNEY=https://raw.githubusercontent.com/ETdoFresh/kenney.nl/45df48c4d45f8716216b1a9e22df0b69cd9f5932
 RUN mkdir -p /opt/clip-sfx \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/POP.ogg "$KENNEY/kenney_interfacesounds/Audio/drop_002.ogg" \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/BOOM.ogg "$KENNEY/kenney_impactsounds/Audio/impactPunch_heavy_000.ogg" \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/CHIME.ogg "$KENNEY/kenney_interfacesounds/Audio/confirmation_001.ogg" \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/WHOOSH.ogg "$KENNEY/kenney_casinoaudio/Audio/cardSlide1.ogg" \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/CASH.ogg "$KENNEY/kenney_casinoaudio/Audio/chipsCollide1.ogg" \
- && curl -fsSL --retry 3 -o /opt/clip-sfx/SWIPE.ogg "$KENNEY/kenney_interfacesounds/Audio/maximize_006.ogg" \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-sfx/POP.ogg "$KENNEY/kenney_interfacesounds/Audio/drop_002.ogg" \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-sfx/BOOM.ogg "$KENNEY/kenney_impactsounds/Audio/impactPunch_heavy_000.ogg" \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-sfx/CHIME.ogg "$KENNEY/kenney_interfacesounds/Audio/confirmation_001.ogg" \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-sfx/WHOOSH.ogg "$KENNEY/kenney_casinoaudio/Audio/cardSlide1.ogg" \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-sfx/CASH.ogg "$KENNEY/kenney_casinoaudio/Audio/chipsCollide1.ogg" \
+ && curl -fsSL --retry 6 --retry-all-errors --retry-max-time 300 -o /opt/clip-sfx/SWIPE.ogg "$KENNEY/kenney_interfacesounds/Audio/maximize_006.ogg" \
  && echo '4ac4d1cef7e936965cbf795852ca2020300b9e2ba7daa59f2bf4f1f7bf416218  /opt/clip-sfx/POP.ogg' | sha256sum -c - \
  && echo 'b33a8f14068aec24ec69ba85e5e87fdc41228975f6a1a3e44a6e7d6fc3d9f8d8  /opt/clip-sfx/BOOM.ogg' | sha256sum -c - \
  && echo '063564703b6094d70718a3e787a55cc9141611e4ecd6b6637f8828f79b4a8c3a  /opt/clip-sfx/CHIME.ogg' | sha256sum -c - \
