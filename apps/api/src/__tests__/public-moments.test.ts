@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
-import { PUBLIC_MOMENTS_PER_DAY, PUBLIC_MOMENTS_SHOWN, publicMoments, registerPublicMomentRoutes } from '../public-moments-routes.js';
+import { PUBLIC_MOMENTS_PER_DAY, PUBLIC_MOMENTS_PER_HOUR, PUBLIC_MOMENTS_SHOWN, publicMoments, registerPublicMomentRoutes } from '../public-moments-routes.js';
 
 /** json3 captions: varied spoken sentences five seconds apart, each word 0.3 s. */
 const SENTENCES = ['Wait what just happened there?', 'No way he actually hit that shot!', 'That was the craziest play of the whole night.',
@@ -66,5 +66,23 @@ describe('public moment finder', () => {
     }
     const over = await ask(app, 'https://www.youtube.com/watch?v=DDDDDDDDDDD', '198.51.100.9');
     expect(over.statusCode).toBe(429);
+  });
+
+  it('stops downloading for everyone once the hourly total is reached, whoever asks', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T10:00:00Z') });
+    try {
+      const fetchCaptions = vi.fn(async () => null);
+      const app = server(fetchCaptions);
+      const id = (i: number) => `EEEEEEEE${String(i).padStart(3, '0')}`;
+      for (let i = 0; i < PUBLIC_MOMENTS_PER_HOUR; i += 1) {
+        expect((await ask(app, `https://www.youtube.com/watch?v=${id(i)}`, `192.0.2.${i}`)).statusCode).toBe(200);
+      }
+      const over = await ask(app, `https://www.youtube.com/watch?v=${id(900)}`, '192.0.2.200');
+      expect(over.statusCode).toBe(503);
+      expect(over.json().errorCode).toBe('BUSY');
+      expect(fetchCaptions).toHaveBeenCalledTimes(PUBLIC_MOMENTS_PER_HOUR);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

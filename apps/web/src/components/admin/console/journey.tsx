@@ -4,11 +4,13 @@ import React from 'react';
 import { UserPlus } from 'lucide-react';
 import { FunnelFigure } from './figures';
 import { DataTable, EmptyState, Frame, Panel, Section, Td, Th } from './kit';
-import { formatNumber } from './format';
+import { formatDate, formatNumber } from './format';
 
 // The waitlist-to-paying report (apps/api/src/services/journey-funnel.ts), shown on admin Analytics and Email.
 export interface JourneyStep { step: string; count: number }
 export interface Journey {
+  /** Public pages before an account; null until the first visit is counted. */
+  site: { since: string; steps: JourneyStep[] } | null;
   waitlist: JourneyStep[];
   accounts: JourneyStep[];
   bySource: Array<{ source: string; joined: number; accounts: number; activated: number; paid: number }>;
@@ -20,19 +22,23 @@ export interface Journey {
  */
 export function JourneyPanel({ journey, period }: { journey: Journey | undefined; period: string }) {
   if (!journey) return null;
-  const empty = (journey.waitlist[0]?.count ?? 0) === 0 && (journey.accounts[0]?.count ?? 0) === 0;
+  const waitlist = (journey.waitlist[0]?.count ?? 0) > 0;
+  const empty = !journey.site && !waitlist && (journey.accounts[0]?.count ?? 0) === 0;
   return (
-    <Section title="Funnel" description={`Waitlist and accounts started · ${period.toLowerCase()} · recent sign-ups may still be on their way`}>
+    <Section title="Funnel" description={`From first visit to paying · ${period.toLowerCase()} · recent sign-ups may still be on their way`}>
       {empty ? (
         <Frame>
           <EmptyState compact className="m-4" icon={UserPlus} title="No one joined or signed up in this period" description="Each step from the waitlist to paying shows here once people arrive." />
         </Frame>
       ) : (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-          <Panel as="h3" title="Waitlist" meta="People, and the share of the first step">{journey.waitlist[0]?.count ? <FunnelFigure label="Waitlist funnel" steps={journey.waitlist} /> : (
-            <EmptyState compact className="m-4" icon={UserPlus} title="Nobody joined the waitlist" description="People who sign up directly are under Accounts." />
-          )}</Panel>
+          <Panel as="h3" title="Public site" meta={journey.site ? `Visits since ${formatDate(journey.site.since)}, one per browser session` : 'Visits'}>
+            {journey.site ? <FunnelFigure label="Public site funnel" steps={journey.site.steps} /> : (
+              <EmptyState compact className="m-4" icon={UserPlus} title="No visits counted yet" description="Visits, pasted links and opened sign-ups show here from the next visitor on." />
+            )}
+          </Panel>
           <Panel as="h3" title="Accounts" meta="Accounts, and the share of the first step"><FunnelFigure label="Account funnel" steps={journey.accounts} /></Panel>
+          {waitlist && <Panel as="h3" title="Waitlist" meta="People, and the share of the first step" className="xl:col-span-2"><FunnelFigure label="Waitlist funnel" steps={journey.waitlist} /></Panel>}
           <div className="min-w-0 xl:col-span-2">
             <Frame>
               <DataTable label="By first page">

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { ArrowRight, Menu, Moon, Sun, X } from 'lucide-react';
@@ -8,7 +8,8 @@ import { BrandMark } from '@/components/brand/BrandMark';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { BrandLogo, type Brand } from '@/components/home/BrandLogo';
-import { hrefFor } from '@/lib/hosts';
+import { hrefFor, isSitePath } from '@/lib/hosts';
+import { countSiteStep } from '@/lib/site-steps';
 import { useWaitlistMode } from '@/components/auth/WaitlistForm';
 
 const NAV_LINKS = [
@@ -20,8 +21,10 @@ const NAV_LINKS = [
 
 export function PublicNavbar() {
   const pathname = usePathname();
-  const { user, theme, toggleTheme } = useAuth();
+  const { booting, user, theme, toggleTheme } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  // A visit is a public page opened by someone who is not signed in.
+  useEffect(() => { if (!booting && !user && isSitePath(pathname)) countSiteStep('SITE_VISITED'); }, [booting, user, pathname]);
   // While the waitlist is on it is the only way in, so the header says the same thing as the page's own button.
   const beta = useWaitlistMode() === true;
   const startLabel = beta ? 'Join the beta' : 'Start free';

@@ -12,6 +12,29 @@
  * definitions are tested without a database (journey-funnel.test.ts).
  */
 
+/** What visitors do on the public pages before they have an account (public-steps-routes.ts), in order. */
+export const SITE_STEPS = ['SITE_VISITED', 'LINK_PASTED', 'MOMENTS_SHOWN', 'SIGNUP_OPENED'] as const;
+export type SiteStep = (typeof SITE_STEPS)[number];
+
+/**
+ * The public site part of the path. Accounts are only those created since counting began, so a period that started
+ * before then does not show more accounts than visits. Null when nothing was counted in the period.
+ */
+export function siteJourney(counts: Partial<Record<SiteStep, number>>, since: Date | null, accountsSince: number): SiteJourney | null {
+  if (!since) return null;
+  const of = (step: SiteStep) => counts[step] ?? 0;
+  return {
+    since: since.toISOString(),
+    steps: [
+      { step: 'Visited the site', count: of('SITE_VISITED') },
+      { step: 'Pasted a link', count: of('LINK_PASTED') },
+      { step: 'Saw their moments', count: of('MOMENTS_SHOWN') },
+      { step: 'Opened sign-up', count: of('SIGNUP_OPENED') },
+      { step: 'Created an account', count: accountsSince },
+    ],
+  };
+}
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
@@ -30,6 +53,7 @@ export interface JourneyInput {
 
 export interface JourneyStep { step: string; count: number }
 export interface JourneySourceRow { source: string; joined: number; accounts: number; activated: number; paid: number }
+export interface SiteJourney { since: string; steps: JourneyStep[] }
 export interface JourneyReport {
   waitlist: JourneyStep[];
   accounts: JourneyStep[];

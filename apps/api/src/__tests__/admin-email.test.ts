@@ -155,6 +155,15 @@ describe('Admin email API', () => {
     expect(data.marketing.journey.waitlist.length).toBeGreaterThan(0);
   });
 
+  it('puts counted site visits in the funnel, with only the accounts created since counting began', async () => {
+    const site = async () => (await app.inject({ method: 'GET', url: '/api/v1/admin/email', headers: admin })).json().data.marketing.journey.site;
+    expect(await site()).toBeNull();
+    for (const step of ['SITE_VISITED', 'SITE_VISITED', 'LINK_PASTED']) {
+      expect((await app.inject({ method: 'POST', url: '/api/v1/public/steps', payload: { step, page: '/' } })).statusCode).toBe(200);
+    }
+    expect((await site()).steps.map((row: { count: number }) => row.count)).toEqual([2, 1, 0, 0, 0]);
+  });
+
   it('renders every template with the real words and sends a test only to the admin', async () => {
     for (const template of EMAIL_TEMPLATES) {
       const res = await app.inject({ method: 'GET', url: `/api/v1/admin/email/templates/${template.id}`, headers: admin });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeJourney, sourceLabel } from './journey-funnel.js';
+import { computeJourney, siteJourney, sourceLabel } from './journey-funnel.js';
 
 const t0 = new Date('2026-12-01T00:00:00Z');
 const at = (hours: number) => new Date(t0.getTime() + hours * 3_600_000);
@@ -36,5 +36,17 @@ describe('computeJourney', () => {
     expect(sourceLabel('/guides/x/?a=1')).toBe('/guides/x');
     expect(sourceLabel('/')).toBe('/');
     expect(sourceLabel(null)).toBe('Unknown');
+  });
+});
+
+describe('siteJourney', () => {
+  it('lists the public steps in order, with zero for a step nobody reached', () => {
+    const report = siteJourney({ SITE_VISITED: 40, LINK_PASTED: 8, SIGNUP_OPENED: 5 }, t0, 3);
+    expect(report?.steps.map((s) => s.count)).toEqual([40, 8, 0, 5, 3]);
+    expect(report?.since).toBe(t0.toISOString());
+  });
+
+  it('is null when nothing was counted, instead of a funnel of zeros', () => {
+    expect(siteJourney({}, null, 0)).toBeNull();
   });
 });

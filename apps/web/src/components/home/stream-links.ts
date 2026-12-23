@@ -60,3 +60,24 @@ function hasRecordingId(url: URL, host: string): boolean {
   if (parts[0] === 'live') return /^[\w-]{6,}$/.test(parts[1] ?? '');
   return false;
 }
+
+/** The id of the one YouTube video a link names, or null for a channel, a Short or another site. */
+export function youTubeVideoId(raw: string): string | null {
+  const url = toUrl(raw);
+  if (!url) return null;
+  const host = url.hostname.toLowerCase().replace(/^(www\.|m\.)/, '');
+  const parts = url.pathname.split('/').filter(Boolean);
+  const id = host === 'youtu.be' ? parts[0]
+    : host !== 'youtube.com' ? null
+      : parts[0] === 'watch' ? url.searchParams.get('v') : parts[0] === 'live' ? parts[1] : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+/** Seconds as a video time: 65 is "1:05", 3725 is "1:02:05". */
+export function formatClock(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
+}

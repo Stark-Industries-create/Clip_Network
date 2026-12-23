@@ -76,6 +76,7 @@ import { registerAccountExportRoutes } from './account-export-routes.js';
 import { registerClientErrorRoutes } from './client-error-routes.js';
 import { registerWaitlistRoutes, signupAllowed, WAITLIST_CLOSED_MESSAGE } from './waitlist-routes.js';
 import { registerPublicMomentRoutes } from './public-moments-routes.js';
+import { registerPublicStepRoutes } from './public-steps-routes.js';
 import { registerShareRoutes } from './share-routes.js';
 import { reportError } from './services/error-monitor.js';
 import { cancelAccountDeletion, ensureOwnWorkspace } from './services/data-deletion.js';
@@ -1045,6 +1046,7 @@ export function buildServer(prisma: PrismaClient, options: {
   });
   registerShareRoutes(app, prisma, { logAudit });
   registerPublicMomentRoutes(app, prisma);
+  registerPublicStepRoutes(app, prisma);
   registerEditingStyleRoutes(app, prisma, { logAudit });
   registerMediaRoutes(app, prisma, { logAudit });
   registerEditorRoutes(app, prisma, { logAudit });

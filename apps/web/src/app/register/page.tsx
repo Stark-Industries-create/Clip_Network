@@ -17,6 +17,7 @@ import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidP
 import { PosterTitle } from '@/components/brand/Poster';
 import { useWaitlistMode, WaitlistForm } from '@/components/auth/WaitlistForm';
 import { hrefFor } from '@/lib/hosts';
+import { countSiteStep } from '@/lib/site-steps';
 import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 import { Alert } from '@/components/ui/alert';
 
@@ -35,6 +36,7 @@ export default function RegisterPage() {
   const [pendingLink, setPendingLink] = useState<string | null>(null);
   useEffect(() => {
     setHydrated(true);
+    countSiteStep('SIGNUP_OPENED');
     capturePendingLinkFromUrl();
     try { setPendingLink(window.sessionStorage.getItem(PENDING_LINK_KEY)); } catch { /* storage blocked */ }
     const params = new URLSearchParams(window.location.search);

@@ -3,7 +3,7 @@ import { PublicFooter, PublicNavbar } from '@/components/layout/PublicChrome';
 import { ClosingBand, FaqList, PageHero, SectionHead } from '@/components/layout/PublicSections';
 import { Blocks, Breadcrumbs, Related } from '@/components/layout/SeoPageViews';
 import { JsonLd } from '@/components/seo/JsonLd';
-import { MomentFinder } from '@/components/site/MomentFinder';
+import { PasteForm } from '@/components/home/PasteBox';
 import { hrefFor } from '@/lib/hosts';
 import { breadcrumbJsonLd, type Block } from '@/lib/seo-content';
 import { docTitle, faqPageJsonLd, SITE_NAME, siteUrl } from '@/lib/site-content';
@@ -84,8 +84,8 @@ export default function MomentFinderPage() {
           Paste a YouTube stream or video and see its three strongest moments, with timestamps. No sign-up.
         </PageHero>
         <Breadcrumbs trail={trail} />
-        <section aria-label="Moment finder" className="px-4 pt-10 sm:px-6">
-          <MomentFinder />
+        <section aria-label="Moment finder" className="flex justify-center px-4 pt-10 sm:px-6">
+          <PasteForm finder />
         </section>
         <div className="pt-16">
           <Blocks blocks={BLOCKS} />

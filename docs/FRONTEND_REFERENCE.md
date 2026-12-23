@@ -243,6 +243,8 @@ spend [57% of viewing time above the fold](https://www.nngroup.com/articles/scro
   quiet line about the free tier, then four finished clips (`ClipReel`) that start above the fold.
 - **Order:** hero, how it works (`SignalFlow` on the light band), approval (`ApprovalFigure`), who it is for, plans
   (`PlanCards`), questions, closing band. One idea per section, one heading each.
+- **Value before sign-up:** a pasted YouTube video answers in place with up to three real moments (`MomentPreview`).
+  Sign-up stays one click away while it reads, and anything it cannot read still carries the link on to sign-up.
 - **One action everywhere:** every public page's `ClosingBand` and every search page's hero is the same `PasteBox`.
   A pasted link is kept and shown back on the sign-up page.
 - **Waitlist:** pages are drawn as open. The email form replaces the paste box only when the API says the waitlist is on.

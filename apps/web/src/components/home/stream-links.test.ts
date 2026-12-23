@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLIP_LINK_MESSAGE, UNSUPPORTED_LINK_MESSAGE, streamLinkProblem } from './stream-links';
+import { CLIP_LINK_MESSAGE, UNSUPPORTED_LINK_MESSAGE, formatClock, streamLinkProblem, youTubeVideoId } from './stream-links';
 
 describe('stream link check', () => {
   it('accepts channels and full replays', () => {
@@ -20,5 +20,25 @@ describe('stream link check', () => {
     for (const link of ['clips.twitch.tv/FunnyClip', 'twitch.tv/kaicenat/clip/FunnyClip', 'kick.com/xqc/clips/abc', 'youtube.com/shorts/abc123']) {
       expect(streamLinkProblem(link), link).toBe(CLIP_LINK_MESSAGE);
     }
+  });
+});
+
+describe('youTubeVideoId', () => {
+  it('reads the id of a single video', () => {
+    for (const link of ['https://www.youtube.com/watch?v=arj7oStGLkU&t=12s', 'youtu.be/arj7oStGLkU?si=x', 'm.youtube.com/live/arj7oStGLkU']) {
+      expect(youTubeVideoId(link), link).toBe('arj7oStGLkU');
+    }
+  });
+
+  it('is null for channels, Shorts, other sites and ids that are not ids', () => {
+    for (const link of ['youtube.com/@mkbhd', 'youtube.com/shorts/arj7oStGLkU', 'twitch.tv/videos/2345678901', 'youtube.com/watch?v=../../x', '']) {
+      expect(youTubeVideoId(link), link).toBeNull();
+    }
+  });
+});
+
+describe('formatClock', () => {
+  it('writes seconds as a video time', () => {
+    expect([0, 65.9, 3725].map(formatClock)).toEqual(['0:00', '1:05', '1:02:05']);
   });
 });

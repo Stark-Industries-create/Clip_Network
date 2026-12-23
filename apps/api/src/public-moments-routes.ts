@@ -14,6 +14,12 @@ import { SharedRateLimiter } from './services/rate-limit.js';
 export const PUBLIC_MOMENTS_SHOWN = 3;
 /** Checks per address per day. Each one runs one caption download; nothing is transcribed. */
 export const PUBLIC_MOMENTS_PER_DAY = 5;
+/**
+ * Caption downloads per hour across all visitors. They leave from the same address as customers' own downloads, so
+ * a busy day on the public pages must not get that address limited by YouTube.
+ */
+export const PUBLIC_MOMENTS_PER_HOUR = 60;
+const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** Answers kept per video so a link shared around does not download its captions again. */
 const CACHE_MS = 6 * 3_600_000;
@@ -46,6 +52,7 @@ export function registerPublicMomentRoutes(app: FastifyInstance, prisma: PrismaC
   fetchCaptions?: (videoUrl: string) => Promise<unknown | null>;
 } = {}) {
   const limiter = new SharedRateLimiter(prisma, 'public-moments', PUBLIC_MOMENTS_PER_DAY, DAY_MS);
+  const everyone = new SharedRateLimiter(prisma, 'public-moments-all', PUBLIC_MOMENTS_PER_HOUR, HOUR_MS);
   const cache = new Map<string, { at: number; answer: PublicMomentsAnswer }>();
   let running = 0;
   const fetchCaptions = deps.fetchCaptions ?? downloadCaptions;
@@ -69,7 +76,7 @@ export function registerPublicMomentRoutes(app: FastifyInstance, prisma: PrismaC
         error: `That is today's ${PUBLIC_MOMENTS_PER_DAY} free checks. Sign up free to find moments in every stream.`,
       });
     }
-    if (running >= MAX_RUNNING) {
+    if (running >= MAX_RUNNING || !(await everyone.check('all')).allowed) {
       return reply.status(503).send({ success: false, errorCode: 'BUSY', error: 'Many people are checking streams right now. Try again in a minute.' });
     }
     running += 1;

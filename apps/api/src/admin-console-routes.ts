@@ -11,7 +11,7 @@ import { releaseHeldPosts } from './engines/distribution/publish-clip.js';
 import { routeStatsSinceSec, routeSummary } from './services/route-stats.js';
 import { hostname } from 'node:os';
 import { geoSourceStatus } from './services/geo-country.js';
-import { computeJourney } from './services/journey-funnel.js';
+import { computeJourney, siteJourney, SITE_STEPS, type SiteStep } from './services/journey-funnel.js';
 import { groupCancelReasons } from './services/cancel-reasons.js';
 import { loadKpis } from './services/saas-kpis.js';
 import { countPerDay, globeTimeline, type GlobeEvent } from './admin-globe.js';
@@ -779,7 +779,10 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
 
 /** Rows for computeJourney (services/journey-funnel.ts): waitlist entries and accounts created since `from`. */
 export async function journeyReport(prisma: PrismaClient, from: Date) {
-  const [entries, users] = await Promise.all([
+  const siteWhere = { eventName: { in: [...SITE_STEPS] }, createdAt: { gte: from } };
+  const [siteCounts, firstStep, entries, users] = await Promise.all([
+    prisma.conversionEvent.groupBy({ by: ['eventName'], where: siteWhere, _count: { _all: true } }),
+    prisma.conversionEvent.findFirst({ where: siteWhere, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
     prisma.waitlistEntry.findMany({ where: { createdAt: { gte: from } }, select: { email: true, source: true, createdAt: true, confirmedAt: true, approvedAt: true }, take: 100_000 }),
     prisma.user.findMany({
       where: { createdAt: { gte: from } }, take: 100_000,
@@ -803,7 +806,12 @@ export async function journeyReport(prisma: PrismaClient, from: Date) {
     where: { id: { in: chunk }, planTier: { not: 'FREE' }, subscriptionStatus: { not: 'CANCELLED' } }, select: { id: true },
   }));
   const of = (name: string) => events.filter((e) => e.eventName === name && e.workspaceId).map((e) => ({ workspaceId: e.workspaceId!, at: e.createdAt }));
-  return computeJourney({
+  const site = siteJourney(
+    Object.fromEntries(siteCounts.map((row) => [row.eventName, row._count._all])) as Partial<Record<SiteStep, number>>,
+    firstStep?.createdAt ?? null,
+    firstStep ? users.filter((u) => u.createdAt >= firstStep.createdAt).length : 0,
+  );
+  const report = computeJourney({
     entries,
     registeredEmails: new Set(registered.map((u) => u.email.toLowerCase())),
     users: users.map((u) => ({ email: u.email, createdAt: u.createdAt, source: u.signupSource, workspaceId: u.memberships[0]?.workspaceId ?? null })),
@@ -813,4 +821,5 @@ export async function journeyReport(prisma: PrismaClient, from: Date) {
     checkouts: of('CHECKOUT_STARTED'),
     paidWorkspaceIds: new Set([...paying.map((w) => w.id), ...of('SUBSCRIPTION_ACTIVATED').map((e) => e.workspaceId)]),
   });
+  return { site, ...report };
 }
