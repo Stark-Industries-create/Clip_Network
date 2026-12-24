@@ -52,6 +52,15 @@ export function cleanPath(value: unknown): string | null {
   return /^\/(?!\/)[\w\-./?=&%#]*$/.test(path) && !path.includes('..') ? path : null;
 }
 
+/** A page of the app (starting with /) or a secure https:// link to another site; anything else is refused. */
+export function cleanLink(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const link = value.trim();
+  if (!/^https:\/\/\S+$/i.test(link)) return cleanPath(link);
+  // A name before the host (https://clipnetwork.io@other.site) makes a link look like it goes somewhere else.
+  return link.length <= 200 && URL.canParse(link) && !new URL(link).username ? link : null;
+}
+
 interface MessageInput { message: string; actionLabel: string | null; actionPath: string | null; audience: Audience; goal: Goal }
 
 /** Checks a message from the admin form; the error is a sentence for staff. */
@@ -64,8 +73,8 @@ export function parseMessage(body: unknown): { ok: true; value: MessageInput } |
   const rawPath = typeof b['actionPath'] === 'string' ? b['actionPath'].trim() : '';
   if (label.length > LABEL_MAX) return { ok: false, error: `Keep the button to ${LABEL_MAX} characters.` };
   if (Boolean(label) !== Boolean(rawPath)) return { ok: false, error: 'A button needs both its words and the page it opens.' };
-  const actionPath = rawPath ? cleanPath(rawPath) : null;
-  if (rawPath && !actionPath) return { ok: false, error: 'The button must open a page of the app, starting with /, for example /settings/billing.' };
+  const actionPath = rawPath ? cleanLink(rawPath) : null;
+  if (rawPath && !actionPath) return { ok: false, error: 'The button must open a page of the app, starting with /, for example /settings/billing, or a secure https:// link.' };
   const audience = (AUDIENCES as readonly string[]).includes(b['audience'] as string) ? b['audience'] as Audience : null;
   if (!audience) return { ok: false, error: 'Choose who sees the message.' };
   const goal = (GOALS as readonly string[]).includes(b['goal'] as string) ? b['goal'] as Goal : null;

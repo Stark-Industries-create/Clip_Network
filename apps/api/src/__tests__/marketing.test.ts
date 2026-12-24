@@ -71,7 +71,9 @@ describe('In-app messages and the referral card', () => {
   it('checks the message form', () => {
     expect(parseMessage({ message: ' ', audience: 'EVERYONE', goal: 'CLICK' })).toEqual({ ok: false, error: 'Write the message.' });
     expect(parseMessage({ message: 'Hi', actionLabel: 'Go', audience: 'EVERYONE', goal: 'CLICK' }).ok).toBe(false);
-    expect(parseMessage({ message: 'Hi', actionLabel: 'Go', actionPath: 'https://evil.test', audience: 'EVERYONE', goal: 'CLICK' }).ok).toBe(false);
+    const linkTo = (actionPath: string) => parseMessage({ message: 'Join us', actionLabel: 'Join now', actionPath, audience: 'EVERYONE', goal: 'CLICK' }).ok;
+    expect(linkTo('https://discord.gg/example')).toBe(true);
+    for (const link of ['http://discord.gg/example', 'javascript:alert(1)', '//discord.gg/example', 'https://', 'https://clipnetwork.io@other.test/', `https://a.test/${'x'.repeat(200)}`]) expect(linkTo(link)).toBe(false);
     expect(parseMessage({ message: 'Hi', audience: 'EVERYONE', goal: 'UPGRADE' }).ok).toBe(false);
     expect(parseMessage({ message: 'Hi', audience: 'SOMEONE', goal: 'CLICK' }).ok).toBe(false);
     expect(parseMessage({ message: 'x'.repeat(161), audience: 'EVERYONE', goal: 'CLICK' }).ok).toBe(false);

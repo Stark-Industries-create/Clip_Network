@@ -75,7 +75,7 @@ function NoticeBar({ message, action, onClose }: {
       <p className="min-w-0 flex-1 basis-3/4 text-pretty sm:basis-0">{message}</p>
       {action && (
         <Button asChild size="sm" variant="secondary" className="order-last shrink-0 sm:order-none">
-          <Link href={action.href} onClick={action.onClick}>{action.label}</Link>
+          <Link href={action.href} onClick={action.onClick} {...(/^https:/i.test(action.href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>{action.label}</Link>
         </Button>
       )}
       <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close this message" className="h-8 w-8 shrink-0 text-muted-foreground">

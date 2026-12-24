@@ -153,7 +153,7 @@ function Composer({ reach, onSaved }: { reach: Record<Audience, number>; onSaved
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="msg-path">Opens</Label>
-                <Input id="msg-path" value={actionPath} onChange={(e) => setActionPath(e.target.value)} placeholder="/settings/billing" className="font-mono" />
+                <Input id="msg-path" value={actionPath} onChange={(e) => setActionPath(e.target.value)} placeholder="/settings/billing or https://…" className="font-mono" />
               </div>
             </div>
             <div className="space-y-1.5">
