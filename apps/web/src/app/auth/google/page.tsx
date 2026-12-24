@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { BrandLoader } from '@/components/brand/BrandMark';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { TwoFactorStep } from '@/components/auth/TwoFactorStep';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
@@ -69,7 +70,7 @@ export default function GoogleCallbackPage() {
             <Link href="/login" className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground">Back to log in</Link>
           </>
         ) : (
-          <p role="status" className="text-sm text-muted-foreground">Signing you in with Google…</p>
+          <BrandLoader label="Signing you in with Google…" />
         )}
       </div>
     </main>

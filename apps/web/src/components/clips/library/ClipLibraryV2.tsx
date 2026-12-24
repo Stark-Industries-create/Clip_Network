@@ -348,7 +348,7 @@ export function ClipLibraryV2() {
   }, [actions.stop, selection.clear, selection.range, selection.toggle]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // On phones the header grows a row for the page actions, so the filter bar sticks under its real height.
-  // On a hard load the shell shows "Loading workspace..." with no header until sign-in is known, so this waits for
+  // On a hard load the shell shows its loading logo with no header until sign-in is known, so this waits for
   // the shell to be ready (the same test AppShell uses) and looks for the header again then.
   const [headerH, setHeaderH] = useState(56);
   const shellReady = !booting && Boolean(user && workspace);

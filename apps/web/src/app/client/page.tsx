@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Check, LogOut, MessageSquare, Play, X } from 'lucide-react';
+import { BrandLoader } from '@/components/brand/BrandMark';
 import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
@@ -85,7 +86,7 @@ export default function ClientReviewPage() {
   if (booting || !user || workspaceRole !== 'CLIENT') {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background text-foreground">
-        <span className="text-xs text-muted-foreground">Loading your clips…</span>
+        <BrandLoader label="Loading your clips…" />
       </div>
     );
   }

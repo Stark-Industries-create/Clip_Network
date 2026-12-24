@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { ArrowLeft, FileText, Loader2, Redo2, RotateCcw, SlidersHorizontal, Undo2, X } from 'lucide-react';
+import { BrandLoader } from '@/components/brand/BrandMark';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
@@ -670,7 +671,7 @@ export default function ClipEditorPage() {
   }, [captions, previewFailed, landscape, closeUp, pair, layerTime]);
 
   if (state === 'loading') {
-    return <div className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground"><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Preparing the editor…</div>;
+    return <div className="flex h-screen items-center justify-center bg-background"><BrandLoader label="Opening the editor…" /></div>;
   }
   if (state === 'error' || !data || !clip) {
     return (

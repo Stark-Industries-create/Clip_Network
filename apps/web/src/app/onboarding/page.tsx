@@ -141,7 +141,7 @@ export default function OnboardingPage() {
       <div className="flex min-h-screen items-center justify-center bg-background p-4 text-foreground">
         <div className="w-full max-w-xl space-y-6 rounded-lg border border-border bg-card p-6 sm:p-8">
           <div className="flex items-center gap-2.5">
-            <BrandMark size={28} />
+            <BrandMark size={28} motion="once" />
             <span className="font-display text-sm font-semibold">Clip Network</span>
           </div>
           <div>
@@ -245,7 +245,7 @@ export default function OnboardingPage() {
       <div className="w-full max-w-xl space-y-6 rounded-lg border border-border bg-card p-6 sm:p-8">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <BrandMark size={28} />
+            <BrandMark size={28} motion="once" />
             <span className="font-display text-sm font-semibold">Set up {workspace.name}</span>
           </div>
           <span className="text-xs text-muted-foreground">Step {step} of 2</span>

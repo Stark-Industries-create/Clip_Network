@@ -9,7 +9,7 @@ export function AuthFrame({ children }: { children: React.ReactNode }) {
     <div className="flex min-h-screen flex-col bg-background text-foreground">
       <header className="flex items-center justify-between px-5 py-5 sm:px-10">
         <Link href={hrefFor('/')} className="flex items-center gap-2.5 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <BrandMark size={32} />
+          <BrandMark size={32} motion="once" />
           <span className="font-display text-base font-semibold">Clip Network</span>
         </Link>
       </header>

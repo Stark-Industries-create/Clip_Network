@@ -33,7 +33,7 @@ export function PublicNavbar() {
     <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-4 sm:px-6">
         <Link href={hrefFor('/')} className="flex items-center gap-2.5">
-          <BrandMark size={32} />
+          <BrandMark size={32} motion="hover" />
           <span className="font-display text-[15px] font-semibold tracking-tight">
             Clip Network
           </span>
@@ -188,7 +188,7 @@ export function PublicFooter() {
         <div className="grid gap-10 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-8">
           <div className="md:col-span-3 lg:col-span-2 space-y-3">
             <Link href={hrefFor('/')} className="flex items-center gap-2.5">
-              <BrandMark size={28} />
+              <BrandMark size={28} motion="hover" />
               <span className="font-display text-sm font-semibold">Clip Network</span>
             </Link>
             <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">

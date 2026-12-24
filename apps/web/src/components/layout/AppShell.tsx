@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { usePathname, useRouter } from 'next/navigation';
 import { Menu, Plus, X } from 'lucide-react';
+import { BrandLoader } from '@/components/brand/BrandMark';
 import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/input';
 import { PipelineIndicator } from '@/components/PipelineStatus';
@@ -126,7 +127,7 @@ export function AppShell({
   if (booting || !user || !workspace || workspaceRole === 'CLIENT') {
     return (
       <div className="min-h-screen bg-background text-foreground flex items-center justify-center">
-        <span className="text-xs text-muted-foreground">Loading workspace...</span>
+        <BrandLoader label="Opening your workspace…" />
       </div>
     );
   }

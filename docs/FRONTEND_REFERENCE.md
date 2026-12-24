@@ -337,6 +337,9 @@ rules still hold: no glow, no confetti, no big-number walls; lime marks only "no
 - **Toasts** slide in, carry an icon for their tone, and drain a 2px bar (lime for success) while they stay.
 - **Motion:** `animate-tally-rise`, `-toast-in`, `-toast-drain`, `-segment-fill`, `-wrap-sweep`, `-stamp-in` in
   `globals.css`, all 180-900ms, all off under `prefers-reduced-motion`.
+- **Moving logo:** `BrandMark` takes `motion`: `once` on log-in, sign-up and first setup, `hover` on the public header
+  and footer, `loop` only inside `BrandLoader`, which every full-screen wait uses. The signed-in rail stays still: it is
+  passed all day. No logo video on pages.
 - Evidence: screenshots and `report.json` in `.playwright-mcp/momentum/` (not committed).
 
 ## 14. Premium polish for the signed-in app (2026-12-11)

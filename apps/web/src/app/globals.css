@@ -649,8 +649,43 @@ input[type='range'].cn-scrub::-moz-range-thumb {
   animation: cn-appear 200ms ease-out;
 }
 
+/* A quick load ends before this shows, so nothing flashes. */
+.cn-appear-late {
+  animation-delay: 150ms;
+  animation-fill-mode: backwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .cn-appear { animation: none; }
+}
+
+/*
+ * The logo's four pieces: laid out in a row like clips cut from one recording, then joined into the mark
+ * (components/brand/BrandMark.tsx). Each piece carries its own place in the row.
+ */
+@keyframes cn-mark-join {
+  from { transform: translate(var(--cut-x), var(--cut-y)) scale(0.75, 0.4); }
+}
+@keyframes cn-mark-cut {
+  40% { transform: translate(var(--cut-x), var(--cut-y)) scale(0.75, 0.4); }
+}
+@keyframes cn-mark-loop {
+  0%, 10%, 100% { transform: translate(var(--cut-x), var(--cut-y)) scale(0.75, 0.4); }
+  42%, 74% { transform: none; }
+}
+.cn-mark path {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cn-mark-once path { animation: cn-mark-join 620ms cubic-bezier(0.3, 1.35, 0.5, 1) 120ms backwards; }
+  .cn-mark-loop path { animation: cn-mark-loop 1.9s cubic-bezier(0.6, 0, 0.2, 1) infinite backwards; }
+  .cn-mark path:nth-child(2) { animation-delay: 170ms; }
+  .cn-mark path:nth-child(3) { animation-delay: 270ms; }
+  .cn-mark path:nth-child(4) { animation-delay: 220ms; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  a:hover .cn-mark-hover path { animation: cn-mark-cut 620ms cubic-bezier(0.4, 0, 0.2, 1); }
 }
 
 /*
