@@ -16,6 +16,7 @@ import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
 import { checkoutHref, takePendingPlan, upgradeHref } from '@/lib/upgrade';
 import { cn } from '@/lib/utils';
+import { CHANNEL_RIGHTS_NOTE } from '@/lib/upload-recording';
 import { PosterTitle } from '@/components/brand/Poster';
 import { Checkbox } from '@/components/ui/checkbox';
 
@@ -274,6 +275,7 @@ export default function OnboardingPage() {
               <p id="ob-link-hint" className={cn('text-xs', linkHint ? 'text-destructive' : 'text-muted-foreground')}>
                 {linkHint ?? (parsed?.kind === 'channel' ? `${humanize(parsed.platform)} channel: ${parsed.handle}` : 'Twitch, YouTube or Kick.')}
               </p>
+              {parsed?.kind === 'channel' && <p className="text-xs text-muted-foreground">{CHANNEL_RIGHTS_NOTE}</p>}
               {parsed?.kind === 'recording' && (
                 <Button size="sm" variant="outline" onClick={() => setVariant('replay')}>Clip this replay instead</Button>
               )}

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
-import { isFileLink } from '@/lib/upload-recording';
+import { CHANNEL_RIGHTS_NOTE, isFileLink } from '@/lib/upload-recording';
 import { StyleLine, StylePicker } from '@/components/styles/StylePicker';
 import { DEFAULT_PILLS, creatorDefaultsFromPills, pillsForStyle, runStyleFromPills, type StylePills } from '@/lib/run-style';
 import type { EditingStyle } from '@/lib/editing-style';
@@ -234,6 +234,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false, compact = fa
               : parseChannelLink(link.trim()).kind === 'channel' ? 'Add channel' : 'Get clips'}
           </Button>
         </form>
+        {!error && parseChannelLink(link.trim()).kind === 'channel' && <p className="mt-2 px-1 text-xs text-muted-foreground">{CHANNEL_RIGHTS_NOTE}</p>}
         {error && (
           <p id="hero-paste-error" role="alert" className="mt-2 px-1 text-xs text-destructive">
             {error}

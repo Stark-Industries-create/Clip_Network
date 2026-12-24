@@ -13,6 +13,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { parseChannelLink } from '@/lib/channel-link';
 import { upgradeHref } from '@/lib/upgrade';
+import { CHANNEL_RIGHTS_NOTE } from '@/lib/upload-recording';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
@@ -237,6 +238,7 @@ export default function CreatorsPage() {
                   </div>
                 </div>
               </details>
+              <p className="text-xs text-muted-foreground">{CHANNEL_RIGHTS_NOTE}</p>
               <div className="flex justify-end gap-2">
                 <Button type="button" variant="ghost" onClick={() => setShowAdd(false)}>Cancel</Button>
                 <Button type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add creator'}</Button>

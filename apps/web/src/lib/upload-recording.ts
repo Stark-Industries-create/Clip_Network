@@ -75,6 +75,9 @@ export async function importFromLink(link: string, token: string, style?: import
 /** Shown beside every upload control: uploading confirms it (the server logs RIGHTS_CONFIRMED). */
 export const UPLOAD_RIGHTS_NOTE = 'By uploading, you confirm you own the video or have permission to clip and repost it.';
 
+/** Shown where a channel is added: its new recordings are clipped without another question. */
+export const CHANNEL_RIGHTS_NOTE = 'By adding a channel, you confirm it is yours or you have permission to clip and repost its videos.';
+
 /**
  * Uploads one video and queues it for clipping: nothing else is asked. Resolves with the recording's id (its progress
  * and clips show on /replays/<id>), or throws an Error whose message can be shown as is.
