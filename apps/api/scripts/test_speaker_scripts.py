@@ -196,5 +196,44 @@ class FillTests(unittest.TestCase):
         self.assertEqual(framing.find_cuts(np.full(50, 25.0), np.full(50, 30.0), 25), [])
 
 
+class Webcam(unittest.TestCase):
+    """A face is (x, y, width, height) in shares of the frame, one list per sample."""
+
+    def stills(self, box=None, table=False):
+        rows = []
+        noise = np.random.default_rng(1)
+        for _ in range(12):
+            still = noise.integers(60, 70, (360, 640)).astype(np.uint8)
+            if box:
+                x, y = box
+                still[:y, :x] = 140
+            if table:
+                still[80:, :] = 140
+            rows.append(still)
+        return rows
+
+    def test_a_low_still_face_at_the_side_is_a_webcam(self):
+        found = framing.find_webcam([[(0.88, 0.62, 0.07, 0.18)]]*60, self.stills(), 16/9)
+        self.assertAlmostEqual(found["x"]+found["width"], 1920, delta=2)
+        self.assertAlmostEqual(found["width"]/found["height"], 1080/768, delta=0.02)
+
+    def test_a_high_face_needs_a_box(self):
+        face = [[(0.10, 0.07, 0.04, 0.09)]]*60
+        self.assertIsNone(framing.find_webcam(face, self.stills(), 16/9))
+        self.assertIsNone(framing.find_webcam(face, self.stills(table=True), 16/9))
+        found = framing.find_webcam(face, self.stills(box=(141, 83)), 16/9)
+        self.assertLessEqual(found["x"]+found["width"], 141*3)
+        self.assertLessEqual(found["y"]+found["height"], 83*3)
+
+    def test_people_talking_are_not_webcams(self):
+        podcast = [[(0.22, 0.25, 0.08, 0.17), (0.7, 0.27, 0.08, 0.17)]]*60
+        self.assertIsNone(framing.find_webcam(podcast, self.stills(), 16/9))
+        self.assertTrue(framing.shows_people(podcast))
+        passing = [[(0.9, 0.7, 0.07, 0.18)]]*20+[[]]*40
+        self.assertIsNone(framing.find_webcam(passing, self.stills(), 16/9))
+        self.assertFalse(framing.shows_people(passing))
+        self.assertFalse(framing.shows_people([]))
+
+
 if __name__ == "__main__":
     unittest.main()

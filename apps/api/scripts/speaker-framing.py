@@ -13,12 +13,14 @@ loudness and mouth motion.
 The rest of the clip is framed by who is in the picture (fill_shots), so a wide shot is not a strip between
 blurred bands: one person or a close group fills the frame, two people far apart are stacked.
 
-Prints {"shots": [{"start", "end", "center", "path"?, "with"?, "cut"?}], "faces": [left, right] or [], "extent": [left, right] or null}
+Prints {"shots": [{"start", "end", "center", "path"?, "with"?, "cut"?}], "faces": [left, right] or [], "extent": [left, right] or null,
+"webcam": {"x", "y", "width", "height"} or null, "people": true or false}
 ("path" is a smoothed [[time, centre], ...] follow of a face that moves during the shot; "with" is the second
 person of a stacked shot, right of "center"; "cut" means the recording itself cuts there); "faces" are the two people
 who speak longest (when voices are matched to faces), else the only two faces seen for most of the clip.
 The two-speaker split layout uses them. "extent" is where the outermost faces sit, so an enlarged wide shot keeps
-everyone in.
+everyone in. "webcam" is a streamer's camera laid over a game or a screen, in pixels of the picture fitted to
+1920x1080; "people" says whether people are what the picture shows, whatever the sound suggested.
 """
 import json
 import subprocess
@@ -69,6 +71,22 @@ GROUP_TRAVEL = 0.08
 # both halves) and while neither walks out of their half.
 STACK_GAP = 0.26
 STACK_TRAVEL = 0.16
+# A streamer's webcam: one small face that stays in its place at a side of the picture, low down (a filmed person's
+# face is never there for long), or high up inside a box whose edges never move. Shares of the frame.
+WEBCAM_SEEN = 0.5
+WEBCAM_SIDE = 0.31
+WEBCAM_LOW = 0.58
+WEBCAM_HIGH = 0.3
+WEBCAM_FACE = 0.12
+WEBCAM_REACH = 0.1
+# The still edges of a webcam box: the least step in brightness (of 255), the share of the edge that has it, and how
+# much of it may go on past the corner (a door frame or a table goes on, a box ends).
+BOX_STEP = 5
+BOX_SOLID = 0.6
+BOX_PAST = 0.5
+# People are what the picture shows when a face at least this wide is seen in this share of samples.
+PEOPLE_FACE = 0.045
+PEOPLE_SEEN = 0.4
 
 
 def camera_cuts(source, start, end):
@@ -98,7 +116,7 @@ def find_cuts(change, level, fps):
     return cuts
 
 
-def observe(model, source, start, end, edges=None, sizes=None):
+def observe(model, source, start, end, edges=None, sizes=None, boxes=None, stills=None):
     import cv2
 
     pcm = subprocess.check_output([
@@ -131,6 +149,11 @@ def observe(model, source, start, end, edges=None, sizes=None):
         faces = detector.detect(image)[1]
         current, motion, centers, widths = {}, {}, {}, {}
         lefts, rights = [], []
+        if boxes is not None:
+            boxes.append([tuple(float(v) for v in (f[0]/DETECT_WIDTH, f[1]/image.shape[0], f[2]/DETECT_WIDTH, f[3]/image.shape[0]))
+                          for f in ([] if faces is None else faces) if f[2] >= MIN_FACE*DETECT_WIDTH])
+        if stills is not None and frame_index % RATE == 0:
+            stills.append(cv2.resize(cv2.cvtColor(image, cv2.COLOR_BGR2GRAY), (640, 360), interpolation=cv2.INTER_AREA))
         for face in ([] if faces is None else faces):
             x, y, w, h = face[:4]
             if w < MIN_FACE*DETECT_WIDTH:
@@ -580,6 +603,92 @@ def people_extent(edges):
     return [round(float(np.percentile([e[0] for e in edges], 10)), 3), round(float(np.percentile([e[1] for e in edges], 90)), 3)]
 
 
+def steady_side_face(boxes):
+    """The face that keeps its place at a side of the picture: its median (x, y, width, height), or None."""
+    tracks = []
+    for index, found in enumerate(boxes):
+        for x, y, w, h in found:
+            cx, cy = x+w/2, y+h/2
+            if WEBCAM_SIDE < cx < 1-WEBCAM_SIDE or w > WEBCAM_FACE:
+                continue
+            near = [t for t in tracks if t[-1][0] != index
+                    and abs(np.median([p[1] for p in t])-cx) <= WEBCAM_REACH and abs(np.median([p[2] for p in t])-cy) <= WEBCAM_REACH]
+            if near:
+                max(near, key=len).append((index, cx, cy, w, h))
+            else:
+                tracks.append([(index, cx, cy, w, h)])
+    tracks = [t for t in tracks if len(t) >= WEBCAM_SEEN*len(boxes)]
+    placed = [tuple(float(np.median([p[i] for p in t])) for i in range(1, 5)) for t in tracks]
+    # The one nearest a corner: a reaction stream also shows the faces of the video being watched.
+    return max(placed, key=lambda f: abs(f[0]-0.5)*2+abs(f[1]-0.5)*2, default=None)
+
+
+def webcam_box(face, stills):
+    """The still edges round a webcam on its inner side and above or below it: (inner x, inner y), each None when the
+    webcam has no such edge (a cut-out streamer)."""
+    if len(stills) < 3:
+        return None, None
+    frames = np.stack([still.astype(np.float32) for still in stills])
+    height, width = frames.shape[1:]
+    across = np.abs(np.median(np.diff(frames, axis=2), axis=0))
+    down = np.abs(np.median(np.diff(frames, axis=1), axis=0))
+    cx, cy, w, h = face[0]*width, face[1]*height, face[2]*width, face[3]*height
+    left, top = cx < width/2, cy < height/2
+
+    def edge(grid, near, far, start, end, past):
+        """The strongest straight line between two offsets that runs from start to end and stops soon after."""
+        best = None
+        for at in range(int(max(0, near)), int(min(grid.shape[1], far))):
+            line = grid[:, max(0, at-1):at+2].max(axis=1)
+            solid = float((line[start:end] >= BOX_STEP).mean()) if end > start else 0.0
+            beyond = float((line[past] >= BOX_STEP).mean()) if past.stop > past.start else 0.0
+            if solid >= BOX_SOLID and beyond <= BOX_PAST*solid and (best is None or solid > best[0]):
+                best = (solid, at)
+        return best and best[1]
+
+    rows = (int(max(0, cy-0.6*h)), int(min(height, cy+0.6*h)))
+    beyond_rows = slice(int(min(height, cy+3.2*h)), int(min(height, cy+5.2*h))) if top else slice(int(max(0, cy-5.2*h)), int(max(0, cy-3.2*h)))
+    x = edge(across, cx+0.6*w, cx+4*w, *rows, beyond_rows) if left else edge(across, cx-4*w, cx-0.6*w, *rows, beyond_rows)
+    columns = (int(max(0, cx-0.8*w)), int(min(width, cx+0.8*w)))
+    beyond_columns = slice(int(min(width, cx+4.2*w)), int(min(width, cx+6.2*w))) if left else slice(int(max(0, cx-6.2*w)), int(max(0, cx-4.2*w)))
+    y = edge(down.T, cy+0.6*h, cy+3*h, *columns, beyond_columns) if top else edge(down.T, cy-3*h, cy-0.6*h, *columns, beyond_columns)
+    return None if x is None else (x+1)/width, None if y is None else (y+1)/height
+
+
+def find_webcam(boxes, stills, aspect):
+    """The streamer's webcam in the picture, cut to the shape of its panel in the split, or None."""
+    face = steady_side_face(boxes)
+    if face is None or not (face[1] >= WEBCAM_LOW or face[1] <= WEBCAM_HIGH):
+        return None
+    inner_x, inner_y = webcam_box(face, stills)
+    # High up, only a box tells a webcam from somebody standing at the side of a wide shot.
+    if face[1] <= WEBCAM_HIGH and (inner_x is None or inner_y is None):
+        return None
+    wide, high = (1920, round(1920/aspect)) if aspect >= 16/9 else (round(1080*aspect), 1080)
+    cx, cy, fw, fh = face[0]*wide, face[1]*high, face[2]*wide, face[3]*high
+    left, right, top, bottom = 0.0, float(wide), 0.0, float(high)
+    if inner_x is not None:
+        left, right = (left, inner_x*wide-2) if face[0] < 0.5 else (inner_x*wide+2, right)
+    if inner_y is not None:
+        top, bottom = (top, inner_y*high-2) if face[1] < 0.5 else (inner_y*high+2, bottom)
+    shape = 1080/768
+    # A cut-out streamer has the game round them, so less is kept beside them than inside a box.
+    room = (3.4, 2.6) if inner_x is None and inner_y is None else (4.2, 3.6)
+    width = min(640, max(260, fw*room[0], fh*room[1]), right-left, (bottom-top)*shape)
+    height = width/shape
+    if width < 1.5*fw or height < 1.2*fh:
+        return None
+    x = min(right-width, max(left, cx-width/2))+(1920-wide)/2
+    y = min(bottom-height, max(top, cy-height*0.44))+(1080-high)/2
+    return {"x": int(x), "y": int(y), "width": int(width)//2*2, "height": int(height)//2*2}
+
+
+def shows_people(boxes):
+    """Whether people are what the picture shows: a face of some size in a good share of the samples."""
+    large = sum(1 for found in boxes if any(w >= PEOPLE_FACE for _, _, w, _ in found))
+    return bool(boxes) and large >= PEOPLE_SEEN*len(boxes)
+
+
 def solo_shots(observations):
     """Use sustained single-camera faces. End a crop on angle changes or two-shots."""
     result, run = [], []
@@ -596,11 +705,14 @@ def solo_shots(observations):
 
 
 def analyze(model, source, start, end, turns=None, solo=False):
-    edges, sizes = [], []
-    observations = observe(model, source, start, end, edges, sizes)
+    edges, sizes, boxes, stills = [], [], [], []
+    observations = observe(model, source, start, end, edges, sizes, boxes, stills)
     extent = people_extent(edges)
+    webcam = find_webcam(boxes, stills, sizes[0][1] if sizes else 16/9)
+    # A webcam is not the picture: what it is laid over is.
+    seen = {"webcam": webcam, "people": webcam is None and shows_people(boxes)}
     if solo:
-        return {"shots": solo_shots(observations), "faces": steady_faces(observations), "extent": extent}
+        return {"shots": solo_shots(observations), "faces": steady_faces(observations), "extent": extent, **seen}
     faces, shots = steady_faces(observations), None
     if turns:
         mapping = match_voices(observations, turns)
@@ -611,7 +723,7 @@ def analyze(model, source, start, end, turns=None, solo=False):
         shots = motion_intervals(observations)
     cuts = camera_cuts(source, start, end)
     shots = fill_shots(observations, sizes, shots, cuts, end-start)
-    return {"shots": follow_paths(observations, shots, cuts, sizes), "faces": faces, "extent": extent}
+    return {"shots": follow_paths(observations, shots, cuts, sizes), "faces": faces, "extent": extent, **seen}
 
 
 if __name__ == "__main__":

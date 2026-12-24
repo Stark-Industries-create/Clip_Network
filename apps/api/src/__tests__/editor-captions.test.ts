@@ -29,6 +29,7 @@ function renderReference(input: EditorCaptionInput) {
     (input.clip.layout !== 'CENTER_CROP_9_16' || input.clip.automationSourceKey !== null);
   const bottom = !input.look || input.look.captions.position === 'BOTTOM';
   const place = (ass: string) => (split && bottom ? placeCaptionsAtSeam(ass)
+    : input.facecam && !input.cropped && bottom ? placeCaptionsAtSeam(ass, undefined, { marginV: 760 })
     : letterboxed && bottom ? placeCaptionsOutsideScene(ass, speakerShots) : ass);
   return place(captionAss(input.cues!, input.look, input.clip.captionStyle as never, input.keywords, input.stickers));
 }

@@ -76,6 +76,23 @@ function fakeTx(state: { title: string; sourceTitle: string; siblings: string[];
   return { tx: tx as unknown as Prisma.TransactionClient, updates };
 }
 
+describe('lines that make no title', () => {
+  it('never titles a clip with swearing, and leaves it to the recording when nothing else was said', () => {
+    expect(speechTitle('What the fuck is this place? We found a bunker under the old hotel.')).toBe('We found a bunker under the old hotel');
+    expect(speechTitle('Holy fucking hell, look at that thing.')).toBeNull();
+    expect(speechTitle('What the [ __ ] is this place doing here?')).toBeNull();
+  });
+
+  it('passes over supporters read out and lines that finish an earlier one', () => {
+    expect(speechTitle('Thank you for the 16 months, FalseKing! I am moving to Japan next week.')).toBe('I am moving to Japan next week');
+    expect(speechTitle('Because Marlon mocks him in Atlanta. The whole house caught fire in Atlanta.')).toBe('The whole house caught fire in Atlanta');
+  });
+
+  it('keeps two speakers apart', () => {
+    expect(speechTitle('Smoking this is what I do - Appreciate that')).toBe('Smoking this is what I do');
+  });
+});
+
 describe('retitleFromSpeech', () => {
   const clip = { id: 'c1', sourceVideoId: 'v1' };
 

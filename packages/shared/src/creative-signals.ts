@@ -191,7 +191,14 @@ export function ruleReason(signals: Pick<CreativeSignals, 'hookType' | 'loudPeak
   return `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`;
 }
 
-/** A reaction grade (0-100) for a rule pick from its loud audio peaks; undefined when the audio was not measured. */
-export function ruleReactionScore(loudPeaks: number | undefined) {
-  return loudPeaks === undefined ? undefined : Math.min(95, 35 + 20 * loudPeaks);
+/**
+ * A reaction grade (0-100) for a rule pick from its loud audio peaks; undefined when the audio was not measured.
+ * `usualPeaks` is how many a stretch this long has on average in its recording: as loud as usual grades 65, three
+ * times as loud 80. A count alone gave nearly every clip of a loud stream the top grade.
+ */
+export function ruleReactionScore(loudPeaks: number | undefined, usualPeaks?: number) {
+  if (loudPeaks === undefined) return undefined;
+  if (!usualPeaks || !(usualPeaks > 0)) return Math.min(95, 35 + 20 * loudPeaks);
+  const times = loudPeaks / usualPeaks;
+  return Math.round(35 + 60 * (times / (times + 1)));
 }

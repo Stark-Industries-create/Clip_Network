@@ -13,8 +13,8 @@ import { cachedCutJson } from './editor-assets.js';
 import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
-  captionFrame, clipCaptionAss, cropOf, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, shotsOnTimeline, soloFraming, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
-  type CaptionScene, type PlacedSticker,
+  captionFrame, clipCaptionAss, cropOf, framedByPicture, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, shotsOnTimeline, soloFraming, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
+  type CaptionScene, type PlacedSticker, type WebcamBox,
 } from './render-clip.js';
 
 /**
@@ -107,7 +107,7 @@ export interface EditorCaptionInput {
   cropped: boolean;
   facecam: boolean;
   /** The framing script's cached answer, when framing ran for this clip (on the same timeline as `cues`). */
-  framing: { shots: { start: number; end: number; center: number; with?: number }[]; faces: number[]; extent?: readonly [number, number] | null } | null;
+  framing: { shots: { start: number; end: number; center: number; with?: number }[]; faces: number[]; extent?: readonly [number, number] | null; webcam?: WebcamBox; people?: boolean } | null;
   /** Length of the finished clip when pauses are removed (the timeline `cues` are on); the cut's length otherwise. */
   finishedSec?: number;
   /** Size of the finished picture; 1080x1920 when absent. */
@@ -124,10 +124,10 @@ export function editorCaptionScene(input: EditorCaptionInput): CaptionScene {
   const { clip, framing } = input;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   const speakerFaces = framing?.faces ?? [];
-  const { split, letterboxed } = captionFrame(clip, { cropped: input.cropped, facecam: input.facecam, speakerFaces: speakerFaces.length }, input.frame);
+  const { split, facecamSplit, letterboxed } = captionFrame(clip, { cropped: input.cropped, facecam: input.facecam, speakerFaces: speakerFaces.length }, input.frame);
   return {
     look: input.look, captionStyle: clip.captionStyle as CaptionStyleId, keywords: input.keywords, stickers: input.stickers,
-    split, letterboxed, frame: input.frame,
+    split, facecamSplit, letterboxed, frame: input.frame,
     // The split shows both faces all the time, so it never cuts to one of them.
     speakerShots: framing && !(twoSpeaker && speakerFaces.length === 2) ? framing.shots : [],
     wideScale: reframeWideScale({
@@ -185,7 +185,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   let exact = true;
   // A new length is a new cut of the recording, as a version with a new trim renders it.
   const retrimmed = draft.trim !== undefined && (draft.trim.startSec !== original.startSec || draft.trim.endSec !== original.endSec);
-  const clip: ClipJob = {
+  let clip: ClipJob = {
     ...original,
     ...(retrimmed ? { startSec: draft.trim!.startSec, endSec: draft.trim!.endSec, durationSec: Math.round((draft.trim!.endSec - draft.trim!.startSec) * 1000) / 1000 } : {}),
     ...(draft.layout ? { layout: draft.layout } : {}),
@@ -201,10 +201,11 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     ? CreateCreatorRequestSchema.shape.facecamCrop.parse(JSON.parse(creator.facecamCropJson)) : undefined;
   const wide = clip.framingMode === 'WIDE';
   const facecamLayout = clip.layout === 'SPLIT_FACECAM_BOTTOM' || clip.layout === 'PIP_FACECAM';
-  const inferFacecam = facecamLayout && !wide && (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
+  const inferFacecam = facecamLayout && !wide && !clip.automationSourceKey;
   // As in the render: the creator's saved facecam box only applies to their automatic gameplay clips.
   const useConfigured = configuredCrop !== undefined && (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
-  const facecam = !cropBox && (useConfigured || inferFacecam);
+  let facecam = !cropBox && (useConfigured || inferFacecam);
+  let facecamBox = useConfigured ? configuredCrop : undefined;
   if (!cropBox && !useConfigured && inferFacecam) {
     exact = false;
     notes.push('The facecam is found while exporting, so the caption position may differ.');
@@ -227,8 +228,8 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   // Manual framing replaces speaker framing, as in the render.
   const manual = reframe?.points.length && !cropBox && !facecam ? manualShot(reframe.points, Math.round((clip.endSec - clip.startSec) * 1000) / 1000) : null;
-  const framingRuns = !manual && Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecam;
-  const steady = !cropBox && wideRetryCrops(clip, { framedOtherwise: Boolean(facecam || manual || twoSpeaker), frame });
+  const framingRuns = !manual && Boolean(clip.automationSourceKey || twoSpeaker) && !wide && !cropBox && (!facecam || Boolean(clip.automationSourceKey));
+  const looksAgain = wide && Boolean(clip.automationSourceKey) && !cropBox && !manual;
   let people: readonly [number, number] | null | undefined;
   if (!sourceCues && storage && clip.automationSourceKey) {
     sourceCues = await cachedCutJson<TimedSpeechCue[]>(storage, clip, 'captions');
@@ -265,18 +266,35 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
       }
     }
     // A wide retry looks for the people too, only to centre its steady crop.
-    if (steady) {
+    if (looksAgain) {
       const cached = await cachedCutJson<{ stdout: string }>(storage, clip, 'framing', '', soloFraming(look));
-      if (cached) people = parseSpeakerFraming(cached.stdout).extent;
+      if (cached) {
+        const seen = parseSpeakerFraming(cached.stdout);
+        people = seen.extent;
+        clip = { ...clip, contentType: framedByPicture(clip, seen).contentType };
+        // Gameplay keeps its wide picture, enlarged as far as the people in it allow.
+        if (clip.contentType === 'GAMEPLAY') framing = { shots: [], faces: [], ...(seen.extent !== undefined ? { extent: seen.extent } : {}) };
+      }
     }
   }
+  // As in the render: what the picture shows decides, and the creator's own facecam box is more exact than one found.
+  if (clip.automationSourceKey && !twoSpeaker && !cropBox && !manual) {
+    const seen = framedByPicture(clip, framing);
+    clip = { ...clip, contentType: seen.contentType };
+    facecamBox = clip.contentType === 'GAMEPLAY' ? configuredCrop ?? seen.webcam : undefined;
+    facecam = facecamBox !== undefined;
+    if (framing && clip.contentType === 'GAMEPLAY') framing = { ...framing, shots: [], faces: [] };
+    if (facecam) framing = null;
+  }
+  const framingKnown = !framingRuns || framing !== null || facecam;
+  const steady = !cropBox && wideRetryCrops(clip, { framedOtherwise: Boolean(facecam || manual || twoSpeaker), frame });
   if (!cues && clip.automationSourceKey) {
     exact = false;
     notes.push('Word timings are made when the clip is exported, so these captions are spread over the clip.');
   }
   if (framing) framing = { ...framing, shots: shotsForFrame(framing.shots, frame) };
   if (manual) framing = { shots: [manual], faces: [] };
-  if (framingRuns && !framing) {
+  if (!framingKnown) {
     exact = false;
     notes.push('Speaker framing is worked out when the clip is exported, so the caption position may differ.');
   }
@@ -327,7 +345,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const timedFraming = framing && parts ? { ...framing, shots: shotsOnTimeline(framing.shots, timeline) } : framing;
   if (timeline.coldOpen) notes.push('Playing from the start shows the cold open first: a repeat of the peak line, then the clip in order.');
   // Framing that is not known yet either follows a speaker or fills the frame; the whole picture is never shown.
-  const fills = (framingRuns && !twoSpeaker && !framing?.shots.length) || steady || reframeFillsFrame({
+  const fills = (framingRuns && !twoSpeaker && clip.contentType !== 'GAMEPLAY' && !framing?.shots.length) || steady || reframeFillsFrame({
     rhythm, contentType: clip.contentType, frame,
     framedOtherwise: Boolean(cropBox || facecam || manual || twoSpeaker || (framing && framing.shots.length)),
   });
@@ -372,7 +390,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
       ? { scale: captionScene.wideScale ?? 1, focusX: wideFocusX(captionScene.wideScale ?? 1, framing?.extent) } : null,
     scene: previewScene({
       landscape: frame.width > frame.height, cropBox,
-      facecam: !cropBox && useConfigured && facecamLayout ? configuredCrop : null, pip: clip.layout === 'PIP_FACECAM',
+      facecam: !cropBox && facecam && facecamBox && facecamLayout ? facecamBox : null, pip: clip.layout === 'PIP_FACECAM',
       split: captionScene.split, faces: framing?.faces ?? [], // A facecam that is only found while exporting is not known yet: the whole picture, never an empty frame.
       letterboxed: captionScene.letterboxed || (facecam && facecamLayout), fills,
       wideScale: captionScene.wideScale ?? 1, people: people ?? framing?.extent, steady,

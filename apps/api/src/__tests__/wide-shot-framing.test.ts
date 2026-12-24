@@ -1,15 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import { speakerTrackingFilterParts, VERTICAL_FRAME, wideSceneHeight, zoomShotsFilter } from '@clip-network/clip-engine';
 import { shotsForFrame } from '@clip-network/shared';
-import { closeShotGaps, parseSpeakerFraming, placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, wideFocusX, stickersForScene, WIDE_PICTURE_ZOOM, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
+import { closeShotGaps, framedByPicture, parseSpeakerFraming, placeCaptionsOutsideScene, reframeWideScale, REFRAME_WIDE_SCALE, wideFocusX, stickersForScene, WIDE_PICTURE_ZOOM, wideCaptionMarginV, zoomsForScene } from '../engines/editing/render-clip.js';
 
 const talk = { rhythm: 'FAST', contentType: 'CONVERSATION', frame: VERTICAL_FRAME, letterboxed: true, pip: false, people: [0.3, 0.7] as const };
 const dialogue = (start: string, end: string, text = 'HELLO') => `Dialogue: 0,${start},${end},Default,,0,0,0,,${text}`;
 
 describe('wide shots in a reframing style', () => {
-  it('shows a talk clip\'s wide picture larger, but not gameplay, picture-in-picture or plain styles', () => {
+  it('shows a talk clip\'s wide picture larger, and gameplay in any style, but not picture-in-picture or plain styles', () => {
     expect(reframeWideScale(talk)).toBe(REFRAME_WIDE_SCALE);
-    expect(reframeWideScale({ ...talk, contentType: 'GAMEPLAY' })).toBe(1);
+    expect(reframeWideScale({ ...talk, contentType: 'GAMEPLAY', rhythm: 'OFF' })).toBe(REFRAME_WIDE_SCALE);
+    // A webcam near the edge that was not split off stays in the picture.
+    expect(reframeWideScale({ ...talk, contentType: 'GAMEPLAY', people: [0.02, 0.1] })).toBe(REFRAME_WIDE_SCALE);
+    expect(reframeWideScale({ ...talk, contentType: 'GAMEPLAY', people: undefined })).toBe(1);
     expect(reframeWideScale({ ...talk, pip: true })).toBe(1);
     expect(reframeWideScale({ ...talk, rhythm: 'OFF' })).toBe(1);
     expect(reframeWideScale({ ...talk, letterboxed: false })).toBe(1);
@@ -116,5 +119,31 @@ describe('wide shots in a reframing style', () => {
     expect(filter).toContain('+0.050*gte(it,0)*lt(it,2)');
     // A filled frame has no bands: every zoom stays.
     expect(zoomsForScene({ zoomShots, punchIns }, { ...scene, letterboxed: false })).toEqual({ zoomShots, punchIns });
+  });
+});
+
+describe('what the picture shows decides the framing', () => {
+  const webcam = { x: 0, y: 760, width: 400, height: 284 };
+  const split = { contentType: 'CONVERSATION', layout: 'SPLIT_FACECAM_BOTTOM' };
+
+  it('splits a streamer off the game they talk over, though it sounds like a conversation', () => {
+    expect(framedByPicture(split, { webcam, people: false })).toEqual({ contentType: 'GAMEPLAY', webcam });
+    // A wide retry keeps the whole picture, and a layout without a facecam panel follows the speaker as before.
+    expect(framedByPicture({ ...split, framingMode: 'WIDE' }, { webcam })).toEqual({ contentType: 'GAMEPLAY', webcam: undefined });
+    expect(framedByPicture({ ...split, layout: 'CENTER_CROP_9_16' }, { webcam })).toEqual({ contentType: 'CONVERSATION', webcam: undefined });
+  });
+
+  it('frames a loud vlog like talk, and keeps a game a game', () => {
+    const loud = { ...split, contentType: 'GAMEPLAY' };
+    expect(framedByPicture(loud, { people: true }).contentType).toBe('CONVERSATION');
+    expect(framedByPicture(loud, { people: false }).contentType).toBe('GAMEPLAY');
+    expect(framedByPicture(loud, null).contentType).toBe('GAMEPLAY');
+    expect(framedByPicture(split, { people: true }).contentType).toBe('CONVERSATION');
+  });
+
+  it('reads the webcam and the people from speaker framing, and drops a broken box', () => {
+    expect(parseSpeakerFraming(JSON.stringify({ shots: [], faces: [], webcam, people: false }))).toMatchObject({ webcam, people: false });
+    expect(parseSpeakerFraming('{"shots":[],"faces":[],"webcam":null,"people":true}')).not.toHaveProperty('webcam');
+    expect(parseSpeakerFraming('{"shots":[],"faces":[],"webcam":{"x":-5,"y":0,"width":0,"height":3}}')).not.toHaveProperty('webcam');
   });
 });

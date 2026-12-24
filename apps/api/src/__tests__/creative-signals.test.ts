@@ -153,5 +153,9 @@ describe('rule-picked moments', () => {
     expect(ruleReactionScore(0)).toBe(35);
     expect(ruleReactionScore(2)).toBe(75);
     expect(ruleReactionScore(9)).toBe(95);
+    // Measured against its own recording: the same three peaks are ordinary in a loud stream, a lot in a quiet talk.
+    expect(ruleReactionScore(3, 3)).toBe(65);
+    expect(ruleReactionScore(3, 0.1)).toBe(93);
+    expect(ruleReactionScore(0, 3)).toBe(35);
   });
 });

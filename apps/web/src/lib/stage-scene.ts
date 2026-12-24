@@ -87,7 +87,10 @@ export function stagePlan(scene: PreviewScene, closeUp: number | null, source: S
     }
     const top: Rect = { x: 0, y: 0, width: frame.width, height: Math.round((frame.height * 1152) / 1920) };
     const bottom: Rect = { x: 0, y: top.height, width: frame.width, height: frame.height - top.height };
-    return { backdrop: top, pieces: [{ src: whole, dst: fit(source, top) }, { src: cover(area, bottom, source), dst: bottom }], border: null, seam: null };
+    // As the render (SPLIT_SCENE_SCALE): the middle of the scene, one and a half times as large as fitted.
+    const height = Math.min(top.height, (frame.width * 9 * 1.5) / 16);
+    const game: Rect = { x: 0, y: (top.height - height) / 2, width: frame.width, height };
+    return { backdrop: top, pieces: [{ src: cover(whole, game, source), dst: game }, { src: cover(area, bottom, source), dst: bottom }], border: null, seam: null };
   }
   // The wide picture, enlarged by its scale with the sides cut at its focus.
   const scale = Math.max(1, scene.scale);

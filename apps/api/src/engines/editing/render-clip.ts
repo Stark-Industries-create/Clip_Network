@@ -252,8 +252,9 @@ export const REFRAME_WIDE_SCALE = 1.25;
 
 /**
  * The wide picture's scale for a clip: a style that reframes on every phrase shows a talk or IRL clip's wide shots
- * larger, so they are not a third of the frame between blurred bands. Gameplay keeps its whole picture (the HUD sits
- * at the edges), and picture-in-picture and landscape frames have their own layouts. Shared with the editor preview.
+ * larger, so they are not a third of the frame between blurred bands. So is an automatic clip of a game or a screen
+ * with no webcam to split off, in any style; only a tenth of each side goes, as its HUD sits at the edges.
+ * Picture-in-picture and landscape frames have their own layouts. Shared with the editor preview.
  */
 export function reframeWideScale(input: {
   rhythm: string | undefined; contentType: string; frame: FrameSize; letterboxed: boolean; pip: boolean;
@@ -261,9 +262,8 @@ export function reframeWideScale(input: {
    *  undefined when there is no framing to go by. */
   people?: readonly [number, number] | null | undefined;
 }) {
-  const reframes = input.letterboxed && !input.pip && Boolean(input.rhythm && input.rhythm !== 'OFF')
-    && input.contentType !== 'GAMEPLAY' && !isLandscape(input.frame);
-  if (!reframes) return 1;
+  if (!input.letterboxed || input.pip || isLandscape(input.frame)) return 1;
+  if (input.contentType !== 'GAMEPLAY' && !(input.rhythm && input.rhythm !== 'OFF')) return 1;
   // Nobody known to be on screen yet: enlarging could cut someone at the edge, so the whole picture stays.
   if (input.people === undefined) return 1;
   if (input.people === null) return REFRAME_WIDE_SCALE;
@@ -359,14 +359,16 @@ export function placeCaptionsOutsideScene(ass: string, shots: readonly SceneShot
 
 /** Bottom of a bottom-aligned caption in the two-speaker split: it straddles the seam between the faces. */
 const SEAM_CAPTION_MARGIN_V = 880;
+/** The same over a facecam split, whose lower panel is 768 of 1920 high: the caption sits just above the streamer's face. */
+const FACECAM_CAPTION_MARGIN_V = 760;
 
-/** In the two-speaker split, bottom captions sit on the seam so they cover neither face. */
-export function placeCaptionsAtSeam(ass: string, frame: FrameSize = VERTICAL_FRAME) {
-  const marginV = atHeight(SEAM_CAPTION_MARGIN_V, frame);
+/** In a split, bottom captions sit on the seam so they cover no face; `realign` brings middle ones down to a margin. */
+export function placeCaptionsAtSeam(ass: string, frame: FrameSize = VERTICAL_FRAME, options: { marginV?: number; realign?: boolean } = {}) {
+  const marginV = atHeight(options.marginV ?? SEAM_CAPTION_MARGIN_V, frame);
   return ass.split(NEWLINE).map((line) => {
-    const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),/.exec(line);
+    const match = /^Dialogue: (\d+),([^,]+),([^,]+),([^,]*),([^,]*),(\d+),(\d+),(\d+),([^,]*),/.exec(line);
     if (!match) return line;
-    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${marginV},`);
+    return line.replace(match[0], `Dialogue: ${match[1]},${match[2]},${match[3]},${match[4]},${match[5]},${match[6]},${match[7]},${marginV},${match[9]},${options.realign ? '{\\an2}' : ''}`);
   }).join(NEWLINE);
 }
 
@@ -379,6 +381,8 @@ export interface CaptionScene {
   stickers: boolean;
   /** The two-speaker split with both faces found: bottom captions sit on the seam. */
   split: boolean;
+  /** The game above and the facecam below: bottom and middle captions sit just above the facecam. */
+  facecamSplit?: boolean | undefined;
   /** The 16:9 scene is letterboxed in the wide shot: bottom captions move below it. */
   letterboxed: boolean;
   /** Speaker close-ups and stacked pairs (clip seconds); a caption during a close-up keeps the style's position. */
@@ -395,25 +399,27 @@ export interface CaptionScene {
  */
 export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey'>,
   framing: { cropped: boolean; facecam: boolean; speakerFaces: number }, frame: FrameSize = VERTICAL_FRAME) {
-  if (isLandscape(frame)) return { split: false, letterboxed: false };
+  if (isLandscape(frame)) return { split: false, facecamSplit: false, letterboxed: false };
   const split = clip.layout === 'TWO_SPEAKER_SPLIT' && framing.speakerFaces === 2;
   // Picture-in-picture shows the whole scene with the facecam above it, so captions go below the scene too.
   const pip = clip.layout === 'PIP_FACECAM' && framing.facecam && !framing.cropped;
   const letterboxed = pip || (!framing.cropped && !framing.facecam && !split &&
     (clip.layout !== 'CENTER_CROP_9_16' || clip.automationSourceKey !== null));
-  return { split, letterboxed };
+  return { split, facecamSplit: clip.layout === 'SPLIT_FACECAM_BOTTOM' && framing.facecam && !framing.cropped, letterboxed };
 }
 
 /**
  * Moves captions off the faces. Bottom and middle captions sit on the seam of the split; over a wide picture,
  * where middle ones would land on the faces, both move below it. Top captions already sit above it.
  */
-export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'letterboxed' | 'speakerShots' | 'frame' | 'wideScale'>) {
+export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'facecamSplit' | 'letterboxed' | 'speakerShots' | 'frame' | 'wideScale'>) {
   const bottom = !scene.look || scene.look.captions.position === 'BOTTOM';
   const middle = scene.look?.captions.position === 'MIDDLE';
   // A captions file kept from an earlier render may be written for another frame.
   const fitted = refitAss(ass, scene.frame ?? VERTICAL_FRAME);
   return withScriptFonts(scene.split && (bottom || middle) ? placeCaptionsAtSeam(fitted, scene.frame)
+    : scene.facecamSplit && (bottom || middle)
+      ? placeCaptionsAtSeam(fitted, scene.frame, { marginV: FACECAM_CAPTION_MARGIN_V, realign: middle })
     : scene.letterboxed && (bottom || middle)
       ? placeCaptionsOutsideScene(fitted, scene.speakerShots, scene.frame, { wideScale: scene.wideScale ?? 1, realign: middle })
       : fitted);
@@ -478,28 +484,58 @@ function cleanShot(raw: FramingShot): FramingShot {
   return ordered && points.length >= 2 ? { ...shot, path: points } : shot;
 }
 
-/** Cache version of speaker framing results: v4 frames everyone in the picture (fill_shots) and moves with the
- * recording's own cuts, so older results are worked out again once. */
-export const FRAMING_CACHE_VERSION = 'v4';
+/** Cache version of speaker framing results: v5 also says whether the picture is people or a streamer's webcam over
+ * something else, so older results are worked out again once. */
+export const FRAMING_CACHE_VERSION = 'v5';
 
 /** Whether a look follows one speaker at a time (`--solo`), which has its own cached framing (`solo-`). */
 export function soloFraming(look: EditingStyleSpec | null | undefined) {
   return !!look?.motion.sourceStory && look.templates?.studio === 'RED';
 }
 
-export function parseSpeakerFraming(stdout: string): {
+export interface WebcamBox { x: number; y: number; width: number; height: number }
+
+export interface SpeakerFraming {
   shots: FramingShot[]; faces: number[]; extent?: readonly [number, number] | null;
-} {
+  /** The streamer's camera laid over a game or a screen, in pixels of the picture fitted to 1920x1080. */
+  webcam?: WebcamBox;
+  /** Whether people are what the picture shows; absent from results made before it was measured. */
+  people?: boolean;
+}
+
+/**
+ * What the picture shows decides the framing, not the kind the sound suggested: a streamer talking over a game sounds
+ * like a conversation, and a loud vlog like a game. A webcam laid over something else is split off (`webcam`, when the
+ * clip's layout has a place for it and it is not a wide retry) and the rest is framed as gameplay; a "gameplay" clip
+ * that shows people is framed like talk. Shared with the editor preview.
+ */
+export function framedByPicture<T extends string>(
+  clip: { contentType: T; layout: string; framingMode?: string | null | undefined },
+  framing: Pick<SpeakerFraming, 'webcam' | 'people'> | null,
+): { contentType: T | 'GAMEPLAY' | 'CONVERSATION'; webcam: WebcamBox | undefined } {
+  const splits = clip.layout === 'SPLIT_FACECAM_BOTTOM' || clip.layout === 'PIP_FACECAM';
+  if (framing?.webcam && splits) {
+    return { contentType: 'GAMEPLAY', webcam: clip.framingMode === 'WIDE' ? undefined : framing.webcam };
+  }
+  return { contentType: clip.contentType === 'GAMEPLAY' && framing?.people ? 'CONVERSATION' : clip.contentType, webcam: undefined };
+}
+
+export function parseSpeakerFraming(stdout: string): SpeakerFraming {
   const parsed = JSON.parse(stdout) as unknown;
   if (Array.isArray(parsed)) return { shots: (parsed as FramingShot[]).map(cleanShot), faces: [] };
-  const value = parsed as { shots?: unknown; faces?: unknown; extent?: unknown };
+  const value = parsed as { shots?: unknown; faces?: unknown; extent?: unknown; webcam?: unknown; people?: unknown };
   const unit = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
   const faces = Array.isArray(value.faces) && value.faces.length === 2 && value.faces.every(unit) ? value.faces as number[] : [];
   // Absent from framing printed before the script reported it; null when no face was seen.
   const [left, right] = Array.isArray(value.extent) && value.extent.length === 2 ? value.extent as unknown[] : [];
   const extent: readonly [number, number] | null | undefined = unit(left) && unit(right) && left < right
     ? [left, right] : value.extent === null ? null : undefined;
-  return { shots: Array.isArray(value.shots) ? (value.shots as FramingShot[]).map(cleanShot) : [], faces, ...(extent !== undefined ? { extent } : {}) };
+  const webcam = CreateCreatorRequestSchema.shape.facecamCrop.safeParse(value.webcam ?? undefined);
+  return {
+    shots: Array.isArray(value.shots) ? (value.shots as FramingShot[]).map(cleanShot) : [], faces, ...(extent !== undefined ? { extent } : {}),
+    ...(webcam.success && webcam.data ? { webcam: webcam.data } : {}),
+    ...(typeof value.people === 'boolean' ? { people: value.people } : {}),
+  };
 }
 
 async function writeTurns(directory: string, turnsJson: string) {
@@ -1277,25 +1313,25 @@ export async function produceClipMedia(
     : undefined;
   // A wide retry keeps the full scene: no inferred facecam crop and no speaker push-in.
   const wide = clip.framingMode === 'WIDE';
-  // An inferred facecam split only suits gameplay. In a conversation the face *is* the scene, so
-  // cropping it into a bottom panel would duplicate it and block speaker switching.
+  // A clip made by hand has its facecam looked for here. An automatic one has the whole picture read first (speaker
+  // framing), which tells a streamer's webcam from somebody sitting at the side of a conversation.
   const facecamLayout = clip.layout === 'SPLIT_FACECAM_BOTTOM' || clip.layout === 'PIP_FACECAM';
-  const inferFacecam = facecamLayout && !wide &&
-    (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
+  const inferFacecam = facecamLayout && !wide && !clip.automationSourceKey;
   // The creator's saved facecam box is for their gameplay: an automatic talk or IRL clip has no corner webcam to cut out.
   const useConfigured = configuredCrop && (!clip.automationSourceKey || clip.contentType === 'GAMEPLAY');
-  const facecamCrop = cropBox ? undefined : (useConfigured ? configuredCrop : undefined) ?? (inferFacecam
+  let facecamCrop = cropBox || clip.automationSourceKey ? undefined : configuredCrop ?? (inferFacecam
     ? await detectFacecam(source, clip.startSec - offset, clip.endSec - offset)
     : undefined);
   const speakerShots: FramingShot[] = [];
   let speakerFaces: number[] = [];
   let people: readonly [number, number] | null | undefined;
+  const heardAs = clip.contentType;
   const twoSpeaker = clip.layout === 'TWO_SPEAKER_SPLIT';
   // Manual framing from the editor replaces speaker framing.
-  const manual = overrides.reframe?.points.length && !cropBox && !facecamCrop ? manualShot(overrides.reframe.points, clip.durationSec) : null;
+  const manual = overrides.reframe?.points.length && !cropBox && !facecamCrop && !useConfigured ? manualShot(overrides.reframe.points, clip.durationSec) : null;
   if (manual) speakerShots.push(manual);
   // A wide retry runs it too, for where the people are (its steady crop); it does not follow them shot by shot.
-  if (!manual && (clip.automationSourceKey || twoSpeaker) && !cropBox && clip.contentType !== 'GAMEPLAY' && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
+  if (!manual && (clip.automationSourceKey || twoSpeaker) && !cropBox && !facecamCrop && process.env.FACECAM_YUNET_MODEL) {
     const script = fileURLToPath(new URL('../../../scripts/speaker-framing.py', import.meta.url));
     try {
       // The same cut of the same recording with the same voices always frames the same way.
@@ -1314,7 +1350,13 @@ export async function produceClipMedia(
       if (cached) reused.push('framing');
       const framing = parseSpeakerFraming(stdout);
       people = framing.extent;
-      if (!wide) {
+      if (clip.automationSourceKey && !twoSpeaker) {
+        const seen = framedByPicture(clip, framing);
+        // From here on the clip is framed as what it shows; `heardAs` keeps what it sounded like.
+        clip = { ...clip, contentType: seen.contentType };
+        facecamCrop = seen.webcam;
+      }
+      if (!wide && !facecamCrop && (twoSpeaker || clip.contentType !== 'GAMEPLAY')) {
         speakerFaces = framing.faces;
         // The split shows both faces all the time, so it never cuts to one of them.
         if (!(twoSpeaker && speakerFaces.length === 2)) speakerShots.push(...framing.shots);
@@ -1323,6 +1365,11 @@ export async function produceClipMedia(
       // Wide framing preserves the scene when speaker evidence is unavailable.
       warnOnce('Speaker framing', error);
     }
+  }
+  // The creator's own box is more exact than the one found.
+  if (clip.automationSourceKey && configuredCrop && !cropBox && !manual && clip.contentType === 'GAMEPLAY') {
+    facecamCrop = configuredCrop;
+    speakerShots.length = 0;
   }
   step('framing');
   // An automatic talk or IRL clip with no facecam and no speaker found to follow fills the vertical frame from the
@@ -1363,7 +1410,7 @@ export async function produceClipMedia(
     rhythm: look?.motion.zoomRhythm, contentType: clip.contentType, frame,
     framedOtherwise: Boolean(cropBox || facecamCrop || manual || twoSpeaker || speakerShots.length),
   });
-  const { split, letterboxed } = captionFrame(clip, { cropped: cropBox !== null || fillFrame, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
+  const { split, facecamSplit, letterboxed } = captionFrame(clip, { cropped: cropBox !== null || fillFrame, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
   // The editor builds its preview captions from the same scene (editor-captions.ts).
@@ -1372,7 +1419,7 @@ export async function produceClipMedia(
     pip: clip.layout === 'PIP_FACECAM' && facecamCrop !== undefined, people,
   });
   const wideFocus = wideFocusX(wideScale, people);
-  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, letterboxed, speakerShots, frame, wideScale };
+  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, facecamSplit, letterboxed, speakerShots, frame, wideScale };
   const place = (ass: string) => placeClipCaptions(ass, scene);
   const captionsFor = (cues: readonly TimedSpeechCue[]) => clipCaptionAss(cues, scene);
   let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
@@ -1412,7 +1459,7 @@ export async function produceClipMedia(
   if (timedCues) {
     const cues = timedCues;
     // Music, a crowd or a language the recogniser misses: the clip is made without captions and a person decides.
-    const unheard = !cues.length && clip.contentType !== 'GAMEPLAY';
+    const unheard = !cues.length && heardAs !== 'GAMEPLAY';
     if (unheard) notes.push('Heard no words, so the clip has no captions.');
     qualityIssue = (unheard ? NO_SPEECH_ISSUE : undefined) ?? reviewCaptionTiming(cues, clip.durationSec) ??
       (cues.some(cue => containsDevanagari(cue.text)) && await hasCaptionFont(DEVANAGARI_CAPTION_FONT, 'hi') === false

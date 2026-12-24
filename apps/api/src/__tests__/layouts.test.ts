@@ -110,6 +110,8 @@ describe('Layouts', () => {
   it('puts split captions on the seam between the faces', () => {
     const ass = 'Format: x\nDialogue: 0,0:00:00.00,0:00:02.00,ClipCaption,,0,0,0,,HELLO';
     expect(placeCaptionsAtSeam(ass)).toContain('Dialogue: 0,0:00:00.00,0:00:02.00,ClipCaption,,0,0,880,,HELLO');
+    // Over a facecam panel the caption sits higher than the panel, middle-aligned ones too.
+    expect(placeCaptionsAtSeam(ass, undefined, { marginV: 760, realign: true })).toContain(',0,0,760,,{\\an2}HELLO');
   });
 
   describe.skipIf(!hasFfmpeg)('renders with FFmpeg', () => {

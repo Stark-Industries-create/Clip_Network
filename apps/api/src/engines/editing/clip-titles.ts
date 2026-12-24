@@ -27,7 +27,7 @@ const VAGUE = new Set(('a an and are as at be been being but by can could did do
   + 'with would yeah yes you your certain about any yourself myself himself herself listen take come came guys guy people first ones start watching time anything everything because cuz still even also only good great nice').split(' '));
 
 /** How many different words of a line tell what it is about ("Would you be down for it?" has none). */
-function tellingWords(sentence: string) {
+export function tellingWords(sentence: string) {
   // A name says most of all; it is written with a capital inside the line.
   const names = (sentence.match(/(?<=[\p{L}\p{N},]\s)\p{Lu}[\p{L}\p{N}-]{2,}/gu) ?? []).filter((word) => !VAGUE.has(word.toLowerCase())).length;
   return Math.min(2, names) + new Set((sentence.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu) ?? [])
@@ -45,10 +45,19 @@ function calmCapitals(sentence: string) {
       : run.toLowerCase().replace(/(?<![\p{L}'’])i(?![\p{L}])/gu, 'I')));
 }
 
+/** Swearing and sexual lines: they stay in the clip, but a title with one is hidden or limited where it is posted. */
+const COARSE = /\b(?:(?:mother)?fuck\p{L}*|shit\p{L}*|bullshit|bitch\p{L}*|cunts?|dicks?|cocks?|puss(?:y|ies)|whores?|sluts?|nigg\p{L}*|fagg?\p{L}*|porn\p{L}*|horny|cum|jerk\p{L}* off|rap(?:e|ed|ist))\b|\[\s*_+\s*\]/iu;
+/** A streamer thanking or reading out supporters: said in every stream, about nothing in the clip. */
+const SUPPORTER_LINE = /\b(?:thank(?:s| you)|appreciate|welcome)\b.*\b(?:months?|subs?|subscri\p{L}*|gift(?:ed|ing)?|prime|bits|raid|dono|donation|super ?chat|follow)\b|\b(?:gifted|subbed|resubbed)\b|\btier (?:one|two|three|\d)\b/iu;
+/** Lines that only finish something said before them ("Because he will...", "Or is it..."). */
+const LEANS_BACK = /^(?:because|['’]?cause|cuz|which|then|or|than)\b/i;
+
 export function speechTitle(transcript: string): string | null {
   const sentences = transcript
     // Caption tracks mark speaker changes with ">>" and sounds with [brackets]; neither belongs in a title.
-    .replace(/>>+/g, ' ').replace(/\[[^\]]*\]/g, ' ').replace(INLINE_HESITATION, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/>>+/g, ' ').replace(/\[(?!\s*_)[^\]]*\]/g, ' ')
+    // A dash between spaces is a new speaker in subtitles ("- Nice. - Look at this"): their lines are never joined.
+    .replace(/(^|[.!?])\s*[-–—]\s+/g, '$1 ').replace(/\s[-–—]\s+(?=\p{Lu})/gu, '. ').replace(INLINE_HESITATION, ' ').replace(/\s+/g, ' ').trim()
     .split(/(?<=[.!?])\s+/)
     .map((sentence) => sentence.replace(/^[^\p{L}\p{N}]+/u, '').replace(LEADING_FILLER, '').replace(/^[^\p{L}\p{N}]+/u, '').trim())
     // Emoji never belong in a title, and a line of filler or one with generated-title vocabulary is not the clip's line.
@@ -57,15 +66,19 @@ export function speechTitle(transcript: string): string | null {
     .map((sentence) => calmCapitals(withoutLike(sentence).replace(STUTTER, '$1')))
     .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12 && !isFillerLine(sentence) && !isSloppyTitle(sentence));
   if (!sentences.length) return null;
+  // A coarse line is never the title: with nothing else said, the recording's own title stands in.
+  const clean = sentences.filter((sentence) => !COARSE.test(sentence));
+  if (!clean.length) return null;
   // Prefer a full, specific line; a question or exclamation only wins when it says something.
   const score = (sentence: string, index: number) => (/[!?]$/.test(sentence) && sentence.length >= 25 ? 2 : 0)
     // Over 70 letters the title is cut off mid-thought, so a line that fits whole goes first.
-    + (sentence.length > 71 ? -1 : sentence.length >= 30 ? 2 : sentence.length >= 20 ? 1 : 0)
+    + (sentence.length > 71 ? -3 : sentence.length >= 30 ? 2 : sentence.length >= 20 ? 1 : 0)
     + (/\d/.test(sentence) ? 1 : 0)
     // What it is about matters more than how it is punctuated.
     + Math.min(4, tellingWords(sentence)) * 0.75 - (tellingWords(sentence) < 2 ? 2 : 0)
+    - (LEANS_BACK.test(sentence) ? 1.5 : 0) - (SUPPORTER_LINE.test(sentence) ? 6 : 0)
     - index * 0.1;
-  const best = sentences.map((sentence, index) => ({ sentence, value: score(sentence, index) }))
+  const best = clean.map((sentence, index) => ({ sentence, value: score(sentence, index) }))
     .sort((a, b) => b.value - a.value)[0]!.sentence;
   let title = best.charAt(0).toUpperCase() + best.slice(1);
   if (title.length > 70) title = `${title.slice(0, 70).replace(/\s+\S*$/, '').replace(/[,;:\s]+$/, '')}…`;

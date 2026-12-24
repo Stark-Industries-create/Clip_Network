@@ -34,7 +34,7 @@ import { buildSourceBundlePrefix, createPresignedS3Url, type S3StorageConfig } f
 import type { AnalysisOutcome, AnalysisRequest, DraftMoment } from './recording-analysis.js';
 import { UnreadableMediaError } from './media-errors.js';
 import { completeStory, dropNearDuplicates, extendForContext, storySpans, hookStrength, shiftCue, spokenText, opensDependent, trimFillerEdges, usableModelTitle, withFlow } from './clip-context.js';
-import { momentTitle, speechTitle } from './clip-titles.js';
+import { momentTitle, speechTitle, tellingWords } from './clip-titles.js';
 import { clipTrends, creatorTrends, postCaption, type ClipTrends } from '../trends/index.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
@@ -1298,7 +1298,10 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
   const selectedStyle = await resolveStyle(prisma, workspaceId, runStyle.editingStyleId);
   const rankingStyle = selectedStyle ?? await resolveStyle(prisma,workspaceId,creator.editingStyleId);
   const rules = rankingStyle?.spec.templates?.sequence;
-  const ruleHooks = ruleHookScores(highlights);
+  const ruleHooks = ruleHookScores(highlights, manifest.peaks);
+  // Loud moments a second over all that was analysed: a loud stream's clips are measured against that stream.
+  const analysedSec = manifest.segment ? manifest.segment.endSec - manifest.segment.startSec : manifest.durationSec;
+  const loudness = manifest.peaks?.length && analysedSec > 0 ? manifest.peaks.length / analysedSec : undefined;
   const valued = highlights.map((highlight, position) => {
     const compliance = evaluate(highlight.transcript);
     const hook = ruleHooks[position];
@@ -1316,7 +1319,8 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
     const category = rulePick && measured.category === 'OTHER' ? ruleCategory(measured, highlight.transcript) : measured.category;
     const signals = { ...measured, category };
     const reason = highlight.reason ?? (rulePick ? ruleReason(measured, compliance.matchedTopics) : undefined);
-    const reaction = rulePick && highlight.scores?.reaction === undefined ? ruleReactionScore(peaks ? measured.loudPeaks : undefined) : undefined;
+    const reaction = rulePick && highlight.scores?.reaction === undefined ? ruleReactionScore(peaks ? measured.loudPeaks : undefined,
+      loudness && (highlight.endSec - highlight.startSec) * loudness) : undefined;
     const scored = scoreHighlight(!rulePick ? highlight
       : { ...highlight, scores: { ...highlight.scores, hook, ...(reaction === undefined ? {} : { reaction }) } },
     compliance, requiredTopics.length, choice);
@@ -1896,27 +1900,33 @@ function phraseText(text: string) {
   return ` ${(text.toLowerCase().match(WORD) ?? []).join(' ')} `;
 }
 
-/** The qualities computed here (topic, campaign, length) added to whatever the model scored. */
 /**
- * A hook grade for moments the rules picked (no model grade): their order by rule rank within this recording,
- * spread from RULE_HOOK_TOP down to RULE_HOOK_BOTTOM. Without it a rule pick is graded only on flow and length,
- * which are near 100 for every pick, so every clip showed 89-100. Model-graded moments keep their own grade
- * (undefined here).
+ * A hook grade for moments the rules picked (no model grade), read from their own opening: around 50 for a plain
+ * one, up to 95 for one on a question, a stake or a number, down to 20 for throat-clearing. Words that say what it is
+ * about raise it, vague ones lower it, and a loud moment in the first three seconds (`peaks`, recording clock) adds
+ * a little. The order the rules
+ * put this recording's picks in moves it by up to RULE_HOOK_ORDER, so equal openings still follow that order. It used
+ * to be the order alone, which gave the first pick of every recording the same 85 whatever it opened with.
+ * Model-graded moments keep their own grade (undefined here).
  */
-const RULE_HOOK_TOP = 85;
-const RULE_HOOK_BOTTOM = 45;
-export function ruleHookScores(highlights: readonly Pick<SelectedHighlight, 'rank' | 'scores'>[]) {
+const RULE_HOOK_ORDER = 10;
+export function ruleHookScores(highlights: readonly Pick<SelectedHighlight, 'rank' | 'scores' | 'transcript' | 'startSec'>[],
+  peaks: readonly number[] = []) {
   const rule = highlights.map((highlight, index) => ({ index, rank: highlight.rank }))
     .filter(({ index }) => highlights[index]!.scores?.hook === undefined)
     .sort((a, b) => b.rank - a.rank);
   const hooks: (number | undefined)[] = highlights.map(() => undefined);
   rule.forEach(({ index }, order) => {
-    hooks[index] = rule.length === 1 ? RULE_HOOK_TOP
-      : Math.round(RULE_HOOK_TOP - (RULE_HOOK_TOP - RULE_HOOK_BOTTOM) * (order / (rule.length - 1)));
+    const nudge = rule.length === 1 ? 0 : RULE_HOOK_ORDER * (1 - 2 * (order / (rule.length - 1)));
+    const { transcript, startSec } = highlights[index]!;
+    const about = Math.min(5, tellingWords(transcript.trim().split(/\s+/).slice(0, 12).join(' ')));
+    const loud = peaks.some((t) => t >= startSec && t < startSec + 3) ? 8 : 0;
+    hooks[index] = Math.round(Math.max(20, Math.min(95, 50 + 45 * hookStrength(transcript) + 6 * (about - 2.5) + loud + nudge)));
   });
   return hooks;
 }
 
+/** The qualities computed here (topic, campaign, length) added to whatever the model scored. */
 export function scoreHighlight(highlight: SelectedHighlight, report: { matchedTopics: readonly string[] }, requiredTopicCount: number,
   choice: ChoiceProfile) {
   const text = phraseText(highlight.transcript);

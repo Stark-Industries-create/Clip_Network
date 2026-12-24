@@ -113,17 +113,29 @@ export function landscapeFilterParts(input: string, output: string, frame: Frame
 }
 
 /**
- * Facecam split: the scene letterboxed over a blurred copy of itself on top (1080x1152 on 9:16) and the facecam
+ * How much larger than fitted the scene is in the facecam split. Fitted, a 16:9 game filled only half of its panel
+ * between blurred bands; at one and a half times the middle two thirds of it are shown, and the streamer below.
+ */
+export const SPLIT_SCENE_SCALE = 1.5;
+
+/** Height of the scene in the facecam split's top panel. */
+export function splitSceneHeight(topHeight: number, frame: FrameSize) {
+  return even(Math.min(topHeight, letterboxHeight(frame) * SPLIT_SCENE_SCALE));
+}
+
+/**
+ * Facecam split: the middle of the scene over a blurred copy of itself on top (1080x1152 on 9:16) and the facecam
  * cut out below (1080x768). The facecam crop is in pixels of the scene fitted to 1920x1080.
  */
 export function facecamSplitFilterParts(input: string, crop: FacecamCrop, output: string, frame: FrameSize = VERTICAL_FRAME): string[] {
   const { width } = frame;
   const topHeight = even(atHeight(1152, frame));
   const bottomHeight = frame.height - topHeight;
+  const sceneHeight = splitSceneHeight(topHeight, frame);
   return [
     `[${input}]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,split=2[vtop_in][vbot_in]`,
     '[vtop_in]split=2[scene][backdrop]',
-    `[scene]scale=${width}:${letterboxHeight(frame)}:flags=lanczos[scene_fit]`,
+    `[scene]crop=trunc(ih*${width}/${sceneHeight}/2)*2:ih,scale=${width}:${sceneHeight}:flags=lanczos,setsar=1[scene_fit]`,
     `[backdrop]${backdropFilter(width, topHeight)}[scene_background]`,
     '[scene_background][scene_fit]overlay=0:(H-h)/2[vtop]',
     `[vbot_in]crop=${crop.width}:${crop.height}:${crop.x}:${crop.y},scale=${width}:${bottomHeight}:force_original_aspect_ratio=increase:flags=lanczos,crop=${width}:${bottomHeight}[vbot]`,
