@@ -10,7 +10,7 @@ import type { S3StorageConfig } from '../integrations/storage.js';
 import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
 import { autoPublishAllowed, dueScheduledPosts, publishClipPost, scheduledDueWhere } from '../engines/distribution/publish-clip.js';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
-import { analyzeSource, MAY_ANALYZE, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
+import { analyzeSource, ASKED_FOR, MAY_ANALYZE, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
 import { readyVersions, renderClipVersion } from '../engines/editing/clip-versions.js';
 import { analyzeLiveWindow, liveReadyWhere, readyLiveSources } from '../engines/editing/live-automation.js';
 import { liveClippingConfig } from '../engines/editing/live-windows.js';
@@ -86,32 +86,36 @@ export function scanBatch() {
 /** Pages one pick may walk when every workspace on a page is at its plan's job limit. */
 const MAX_SCAN_PAGES = 20;
 
-/** "Has ready work of this kind" as workspace filters, only for the queues this process takes. */
-function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.WorkspaceWhereInput[] {
+/**
+ * "Has ready work of this kind" as workspace filters, only for the queues this process takes. With `askedOnly`, just
+ * the work a person asked for and is waiting on: edited versions, recordings they pasted or asked to search, the
+ * clips of those, and posts whose picked time has come.
+ */
+function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date, askedOnly = false): Prisma.WorkspaceWhereInput[] {
   const stale = new Date(now.getTime() - RENDER_LEASE_MS);
   const filters: Prisma.WorkspaceWhereInput[] = [];
   if (queues.has('analysis')) {
-    filters.push({ channelVideos: { some: { clipJobId: null, detectionStatus: 'DETECTED', AND: [MAY_ANALYZE],
+    filters.push({ channelVideos: { some: { clipJobId: null, detectionStatus: 'DETECTED', AND: [askedOnly ? ASKED_FOR : MAY_ANALYZE],
       OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] } } });
     // Broadcasts clipped while live with a window due (LIVE_CLIPPING=youtube only).
-    if (liveClippingConfig().enabled) filters.push({ channelVideos: { some: liveReadyWhere(now) } });
+    if (!askedOnly && liveClippingConfig().enabled) filters.push({ channelVideos: { some: liveReadyWhere(now) } });
   }
   if (queues.has('render')) {
     // Clips of a paused channel too: they were already chosen and counted (readyClips).
-    filters.push({ clips: { some: { automationSourceKey: { not: null },
+    filters.push({ clips: { some: { automationSourceKey: { not: null }, ...(askedOnly ? { sourceVideo: ASKED_FOR } : {}),
       OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', renderLeaseAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
     // Edited versions of any clip (automatic or manual) are rendered here.
     filters.push({ clipVersions: { some: { OR: [{ renderStatus: 'QUEUED' }, {
       renderStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] } } });
   }
   if (queues.has('publish')) {
-    filters.push({ autoPublishEnabled: true, publishPosts: { some: { status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true },
+    if (!askedOnly) filters.push({ autoPublishEnabled: true, publishPosts: { some: { status: 'AWAITING_APPROVAL', socialAccount: { autoPublishApproved: true },
       OR: [{ scheduledFor: null }, { scheduledFor: { lte: now } }],
       clipJob: { automationSourceKey: { not: null }, executionStatus: 'COMPLETED', approvalStatus: 'APPROVED' } } } });
     // Posts a person scheduled whose time has come (and retries of posts that failed safely).
     filters.push({ publishPosts: { some: scheduledDueWhere(now) } });
   }
-  if (queues.has('metrics')) filters.push({ publishPosts: { some: dueMetricsWhere(now) } });
+  if (!askedOnly && queues.has('metrics')) filters.push({ publishPosts: { some: dueMetricsWhere(now) } });
   return filters;
 }
 
@@ -123,9 +127,9 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date): Prisma.W
  * order, so with more than that some were never served).
  */
 export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlySet<WorkerQueue> = new Set(WORKER_QUEUES),
-  page: { take?: number; skip?: number } = {}) {
+  page: { take?: number; skip?: number; askedOnly?: boolean } = {}) {
   // Only look for work this process takes.
-  const OR = readyWorkFilters(queues, new Date());
+  const OR = readyWorkFilters(queues, new Date(), page.askedOnly);
   if (!OR.length) return [];
   return prisma.workspace.findMany({
     // A workspace being deleted does no more work.
@@ -246,10 +250,25 @@ export function orderByPlanTurn<T extends { id: string; planTier: string; lastSe
 }
 
 /**
- * Pick the next task with fair scheduling: workspaces take turns (least recently served first, paid plans with
+ * Jobs people asked for that may start in a row before the automatic work gets a pick. Without a limit, a steady
+ * stream of pasted videos would keep watched channels waiting for good.
+ */
+export const ASKED_IN_A_ROW = 3;
+let askedInARow = 0;
+
+/** Test hook: forget what was picked before. */
+export function resetAskedTurns() {
+  askedInARow = 0;
+}
+
+/**
+ * Pick the next task. Work a person is waiting for (readyWorkFilters, askedOnly) comes before recordings found by
+ * watching a channel, in every workspace; after ASKED_IN_A_ROW of those, the automatic work has one pick.
+ *
+ * Within each, fair scheduling: workspaces take turns (least recently served first, paid plans with
  * a small headstart: orderByPlanTurn), each runs at most its plan's `workerConcurrency` jobs at once, of
  * which at most one analysis and the plan's render cap (planKindCaps), and inside a workspace publishing comes
- * before rendering, which comes before starting a new analysis.
+ * before rendering (an edited version before new clips), which comes before starting a new analysis.
  *
  * The returned task is already reserved in this process (call `releaseTask` when it ends): the plan cap
  * is re-checked and the subject reserved synchronously after the last await, so the slots of one
@@ -263,14 +282,28 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
     ? new Set([...wanted].filter((queue) => queue !== 'publish')) : wanted;
   const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
   const batch = scanBatch();
-  for (let page = 0; page < MAX_SCAN_PAGES; page++) {
-    const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch });
-    const task = await pickFromPage(workspaces);
-    if (task || workspaces.length < batch) return task;
+  if (askedInARow < ASKED_IN_A_ROW) {
+    const asked = await pickFrom(true);
+    if (asked) {
+      // Posts are seconds of network work: they do not use up the automatic work's turn.
+      if (asked.kind !== 'PUBLISH') askedInARow++;
+      return asked;
+    }
   }
-  return null;
+  const task = await pickFrom(false);
+  askedInARow = 0;
+  return task;
 
-  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>): Promise<PoolTask | null> {
+  async function pickFrom(askedOnly: boolean): Promise<PoolTask | null> {
+    for (let page = 0; page < MAX_SCAN_PAGES; page++) {
+      const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch, askedOnly });
+      const task = await pickFromPage(workspaces, askedOnly);
+      if (task || workspaces.length < batch) return task;
+    }
+    return null;
+  }
+
+  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>, askedOnly: boolean): Promise<PoolTask | null> {
   if (!workspaces.length) return null;
   const ids = workspaces.map((workspace) => workspace.id);
   // One query per kind for the whole page instead of several per workspace.
@@ -296,28 +329,29 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
     const running = countRunning(runningByWorkspace.get(workspace.id) ?? new Map(), workspace.id);
     if (running.total >= plan.workerConcurrency) continue;
     const pick = async (): Promise<Omit<PoolTask, 'workspaceId'> | null> => {
-      if (takes('PUBLISH') && await autoPublishAllowed(prisma, workspace.id)) {
+      if (!askedOnly && takes('PUBLISH') && await autoPublishAllowed(prisma, workspace.id)) {
         // Autopilot approves clips whose review window has passed, so they post without waiting for the next tick.
         await autoApproveClips(prisma, workspace.id);
         const post = (await readyPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (post) return { kind: 'PUBLISH', subjectId: post.id, run: () => publishClipPost(prisma, post.id, workspace.id) };
       }
       if (takes('RENDER') && hasRoomFor('RENDER', running, plan)) {
-        const clip = (await readyClips(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
-        if (clip) return { kind: 'RENDER', subjectId: clip.id, run: () => renderStoredClip(prisma, clip, storage) };
+        // An edited version first: the person who made it is waiting for that one clip.
         const version = (await readyVersions(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
         if (version) return { kind: 'RENDER', subjectId: version.id, run: () => renderClipVersion(prisma, version.id, storage) };
+        const clip = (await readyClips(prisma, workspace.id, 5, undefined, askedOnly)).find(row => !claimedSubjects.has(row.id));
+        if (clip) return { kind: 'RENDER', subjectId: clip.id, run: () => renderStoredClip(prisma, clip, storage) };
       }
       if (takes('ANALYZE') && hasRoomFor('ANALYZE', running, plan)) {
         // A live window first: its clips are time-sensitive, and a finished recording can wait a few minutes.
-        if (liveClippingConfig().enabled) {
+        if (!askedOnly && liveClippingConfig().enabled) {
           const live = (await readyLiveSources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
           if (live) return { kind: 'LIVE_ANALYZE', subjectId: live.id, run: () => analyzeLiveWindow(prisma, live.id, storage, analyzer) };
         }
-        const source = (await readySources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
+        const source = (await readySources(prisma, workspace.id, 5, askedOnly)).find(row => !claimedSubjects.has(row.id));
         if (source) return { kind: 'ANALYZE', subjectId: source.id, run: () => analyzeSource(prisma, source.id, storage, analyzer) };
       }
-      if (!takes('METRICS')) return null;
+      if (askedOnly || !takes('METRICS')) return null;
       // 24 h and 72 h engagement snapshots: cheap, and never ahead of producing clips.
       const post = (await dueMetricPosts(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
       if (post) {

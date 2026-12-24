@@ -70,6 +70,35 @@ export function publishedBeforeWatching(watchStartedAt: Date | null | undefined,
   return Number.isFinite(published) && published < watchStartedAt.getTime();
 }
 
+/** New recordings of one channel that may start by themselves after one scan; older ones wait for "Find moments". */
+export const MAX_NEW_PER_SCAN = 5;
+
+/**
+ * The listed recordings that are the channel's back catalogue, not news. A scan normally stops at the last recording
+ * it knew, but when that one was deleted the listing runs on, further than the first scan ever read, and dozens of old
+ * recordings look new. Each tab is listed newest first, so whatever comes after a recording an earlier scan stored is
+ * old. Broadcasts still live and pasted links say nothing about where the last scan ended. Pure, for tests.
+ */
+export function backCatalogue(videos: readonly ParsedFeedVideo[],
+  known: ReadonlyMap<string, { detectionStatus: string; detectionSource: string }>) {
+  const old = new Set<string>();
+  const reached = new Set<string>();
+  const started = new Map<string, number>();
+  for (const video of videos) {
+    const tab = video.discoveryTab ?? '';
+    const seen = known.get(video.externalVideoId);
+    if (seen) {
+      if (seen.detectionStatus !== 'LIVE' && seen.detectionStatus !== 'FINALIZING' && seen.detectionSource !== 'PASTED_REPLAY') reached.add(tab);
+      continue;
+    }
+    if (video.streamStatus === 'LIVE' || video.streamStatus === 'FINALIZING') continue;
+    const count = (started.get(tab) ?? 0) + 1;
+    started.set(tab, count);
+    if (reached.has(tab) || count > MAX_NEW_PER_SCAN) old.add(video.externalVideoId);
+  }
+  return old;
+}
+
 /** Broadcasts checked per channel and scan, so one scan never waits on many lookups. */
 const LIVE_CHECKS_PER_SCAN = 3;
 /** A broadcast first seen this recently is not checked again yet. */
@@ -198,9 +227,10 @@ export async function scanWorkspaceChannels(params: {
 
     const existing = await prisma.channelVideo.findMany({
       where: { creatorId: creator.id, externalVideoId: { in: videos.map((video) => video.externalVideoId) } },
-      select: { id: true, externalVideoId: true, detectionStatus: true, durationSec: true, kind: true, analysisStartedAt: true, thumbnailUrl: true, requestedAt: true },
+      select: { id: true, externalVideoId: true, detectionStatus: true, detectionSource: true, durationSec: true, kind: true, analysisStartedAt: true, thumbnailUrl: true, requestedAt: true },
     });
     const known = new Map(existing.map((video) => [video.externalVideoId, video]));
+    const old = backCatalogue(videos, known);
     // A channel just added is read from the upload feed first. Only its newest video starts by itself there too: the
     // older ones wait for "Find moments", so adding a channel does not spend the month's hours on its back catalogue.
     const firstFeedScan = !replayDiscoverySucceeded && !creator.discoveryCursor && existing.length === 0
@@ -263,7 +293,7 @@ export async function scanWorkspaceChannels(params: {
           // Filled from the listing when the platform reports it; analysis measures it otherwise.
           durationSec: video.durationSec ?? 0,
           detectionSource: !replayDiscoverySucceeded ? 'YOUTUBE_ATOM_FEED' : `${creator.platform}_REPLAY_MONITOR`,
-          detectionStatus: detectionStatus === 'DETECTED' && (shortForm ||
+          detectionStatus: detectionStatus === 'DETECTED' && (shortForm || old.has(video.externalVideoId) ||
             (firstWorkerScan && (baselineOnly || video !== newestReplay)) || (firstFeedScan && video !== newestReplay) || publishedBeforeWatching(creator.watchStartedAt, video.publishedAt)
           ) ? 'SKIPPED' : detectionStatus,
           kind,

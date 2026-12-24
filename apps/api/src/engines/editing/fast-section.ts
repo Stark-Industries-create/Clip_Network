@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { open } from 'node:fs/promises';
+import { promisify } from 'node:util';
 import { runPool } from '../../services/run-pool.js';
 import { rangeUrl } from './fast-audio.js';
 
@@ -354,10 +356,29 @@ function initUrl(segments: readonly HlsSegment[], playlistUrl: string) {
  * whole first segment, which starts on a keyframe: seeking into MPEG-TS while copying drops the picture up to the
  * next keyframe but not the sound, so clips opened on a frozen picture or came out short. Pure.
  */
-export function hlsCutArgs(input: { path: string; startSec: number }, toSec: number, out: string) {
-  return ['-hide_banner', '-loglevel', 'error', '-i', input.path,
+export function hlsCutArgs(input: { path: string; startSec: number }, toSec: number, out: string, searchArgs: readonly string[] = []) {
+  return ['-hide_banner', '-loglevel', 'error', '-y', ...searchArgs, '-i', input.path,
     '-t', (toSec - input.startSec).toFixed(3), '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', out];
+}
+
+/** Reads up to two minutes of a file to find its streams, where ffmpeg otherwise stops after about five seconds. */
+const LONG_STREAM_SEARCH = ['-probesize', '400M', '-analyzeduration', '120M'];
+
+/**
+ * Cut joined segments into `source.mp4` in `directory`. A section whose sound starts late (the streamer's encoder sent
+ * picture only at first) looks silent to ffmpeg's short search, and the cut failed with "matches no streams": such a
+ * section is searched again in full. The full search costs CPU, so it is not the default.
+ */
+export async function cutHlsSection(input: { path: string; startSec: number }, toSec: number, directory: string, timeout = 120_000) {
+  const cut = (searchArgs: readonly string[] = []) => promisify(execFile)('ffmpeg', hlsCutArgs(input, toSec, 'source.mp4', searchArgs),
+    { cwd: directory, timeout, maxBuffer: 256 * 1024 });
+  try {
+    await cut();
+  } catch (error) {
+    if (!/matches no streams/.test(String((error as { stderr?: unknown }).stderr ?? ''))) throw error;
+    await cut(LONG_STREAM_SEARCH);
+  }
 }
 
 /** Segments fetched together when downloading a whole HLS stream; each batch is written in order before the next. */

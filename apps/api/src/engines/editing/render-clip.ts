@@ -70,7 +70,7 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
     return [item];
   }));
 }
-import { downloadHlsSection, downloadMp4Section, hlsCutArgs, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
+import { downloadHlsSection, downloadMp4Section, cutHlsSection, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
 import { failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, isTimedOut, RECORDING_GONE_MESSAGE, renderRetryWaitMs } from './render-failures.js';
@@ -611,8 +611,7 @@ async function downloadSectionSegments(url: string, fromSec: number, toSec: numb
   const joined = { path: join(directory, 'section.segments.ts'), startSec: 0 };
   try {
     joined.startSec = await downloadHlsSection(playlistUrl, fromSec, toSec, joined.path);
-    await promisify(execFile)('ffmpeg', hlsCutArgs(joined, toSec, 'source.mp4'),
-      { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
+    await cutHlsSection(joined, toSec, directory, cpuStepMs(120_000));
   } finally {
     await rm(joined.path, { force: true });
   }

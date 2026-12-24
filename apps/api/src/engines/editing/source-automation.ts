@@ -753,6 +753,9 @@ export const MAY_ANALYZE = {
   OR: [{ creator: { autoMonitorEnabled: true } }, { requestedAt: { not: null } }],
 } satisfies Prisma.ChannelVideoWhereInput;
 
+/** Recordings a person pasted, uploaded or asked to search, not ones found by watching a channel. */
+export const ASKED_FOR = { requestedAt: { not: null } } satisfies Prisma.ChannelVideoWhereInput;
+
 /** Found, but nothing will happen until a person asks: automatic clipping is off and nobody asked for this one. */
 export function waitsForRequest(video: {
   detectionStatus: string; clipJobId: string | null; planHold: string | null; requestedAt: Date | null;
@@ -762,10 +765,13 @@ export function waitsForRequest(video: {
   return video.detectionStatus === 'DETECTED' && !video.clipJobId && !video.planHold && !video.requestedAt && !video.creator.autoMonitorEnabled && !running;
 }
 
-/** Recordings waiting for analysis in one workspace: the ones asked for by hand first, then oldest first. */
-export async function readySources(prisma: PrismaClient, workspaceId: string, take = 8) {
+/**
+ * Recordings waiting for analysis in one workspace: the ones asked for by hand first, then oldest first. With
+ * `askedOnly`, none of those found by watching a channel.
+ */
+export async function readySources(prisma: PrismaClient, workspaceId: string, take = 8, askedOnly = false) {
   const now = new Date();
-  const base = { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', AND: [MAY_ANALYZE] } satisfies Prisma.ChannelVideoWhereInput;
+  const base = { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', AND: [askedOnly ? ASKED_FOR : MAY_ANALYZE] } satisfies Prisma.ChannelVideoWhereInput;
   const requested = await prisma.channelVideo.findMany({
     where: { ...base, nextAutomationAttemptAt: { lte: REQUESTED_ATTEMPT_AT } },
     orderBy: { detectedAt: 'asc' }, take, select: { id: true },
@@ -2127,13 +2133,14 @@ export const RENDER_STARVATION_MS = 30 * 60_000;
 
 /**
  * Automatic clips waiting to render (or whose render lease expired) in one workspace: any that have
- * waited RENDER_STARVATION_MS, oldest first; otherwise the highest Total Value first (clips without one last).
+ * waited RENDER_STARVATION_MS, oldest first; otherwise the highest Total Value first (clips without one last). With
+ * `askedOnly`, only clips of recordings a person asked for.
  */
-export async function readyClips(prisma: PrismaClient, workspaceId: string, take = 4, now = new Date()) {
+export async function readyClips(prisma: PrismaClient, workspaceId: string, take = 4, now = new Date(), askedOnly = false) {
   // Not gated on the channel's automatic clipping: pausing a channel stops new checks and analyses, but a clip
   // already chosen (and counted against the month's clips) is still rendered.
   const where = {
-    workspaceId, automationSourceKey: { not: null },
+    workspaceId, automationSourceKey: { not: null }, ...(askedOnly ? { sourceVideo: ASKED_FOR } : {}),
     OR: [{ executionStatus: 'QUEUED' }, {
       executionStatus: 'RUNNING', renderLeaseAt: { lt: new Date(now.getTime() - RENDER_LEASE_MS) }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS },
     }],

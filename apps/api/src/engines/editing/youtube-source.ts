@@ -52,6 +52,8 @@ async function listYouTubeTab(base: string, tab: YouTubeTab, cursor?: string): P
     if (/does not have an? .*tab/i.test(String(error.stderr ?? ''))) return '';
     throw error;
   });
+  // One time for every video without a date, so sorting by date keeps the tab's own newest-first order.
+  const listedAt = Date.now();
   return stdout.trim().split(/\r?\n/).flatMap((line) => {
     if (!line.startsWith('[')) return [];
     const [id, status, title, timestamp, duration] = JSON.parse(line) as [string, string | null, string, number | null, unknown];
@@ -61,7 +63,7 @@ async function listYouTubeTab(base: string, tab: YouTubeTab, cursor?: string): P
     const streamStatus = status === 'is_live' ? 'LIVE' as const : status === 'post_live' ? 'FINALIZING' as const : 'REPLAY' as const;
     return [{ externalVideoId: id, videoUrl: `https://www.youtube.com/watch?v=${id}`,
       title, streamStatus, kind: youTubeVideoKind(tab, status, durationSec), discoveryTab: tab,
-      publishedAt: new Date(typeof timestamp === 'number' ? timestamp * 1000 : Date.now()),
+      publishedAt: new Date(typeof timestamp === 'number' ? timestamp * 1000 : listedAt),
       ...(durationSec ? { durationSec } : {}) }];
   });
 }

@@ -11,7 +11,7 @@ import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
 import { analyzeSource, releaseRunningAnalyses, sharedAnalysis } from '../engines/editing/source-automation.js';
 import { resumePlanHolds } from '../engines/distribution/pipeline.js';
-import { nextTask, parseWorkerQueues, releaseTask, startWorkerPool, WORKER_QUEUES } from '../services/worker-pool.js';
+import { ASKED_IN_A_ROW, nextTask, parseWorkerQueues, releaseTask, resetAskedTurns, startWorkerPool, WORKER_QUEUES } from '../services/worker-pool.js';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { encodeDirectCredential } from '../integrations/direct-social.js';
 import { dueMetricPosts, refreshPostMetrics, refreshStaleMetrics } from '../engines/distribution/post-metrics.js';
@@ -580,5 +580,48 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     } finally {
       for (const task of taken) releaseTask(task);
     }
+  });
+
+  it('takes what a person asked for before watched channels in every workspace, but never for good', async () => {
+    resetAskedTurns();
+    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    // Watched channel work that has waited longest.
+    const watched = await workspaceWithClip('watched', 'FREE', null);
+    // Edited versions in workspaces served a moment ago.
+    const edited: string[] = [];
+    for (let i = 0; i < ASKED_IN_A_ROW + 1; i += 1) {
+      const { workspace, clip } = await workspaceWithClip(`edited-${i}`, 'FREE', new Date(Date.now() - 10_000 + i));
+      const version = await prisma.clipVersion.create({ data: { workspaceId: workspace.id, clipId: clip.id, version: 2, durationSec: 20 } });
+      edited.push(version.id);
+    }
+    const taken: { workspaceId: string; subjectId: string }[] = [];
+    try {
+      for (let i = 0; i < ASKED_IN_A_ROW + 2; i += 1) taken.push((await nextTask({ prisma, storage }))!);
+      expect(taken.map((task) => task.subjectId)).toEqual([...edited.slice(0, ASKED_IN_A_ROW), watched.clip.id, edited[ASKED_IN_A_ROW]]);
+    } finally {
+      for (const task of taken) if (task) releaseTask(task);
+    }
+
+    // A pasted recording, and later its clips, go before a watched channel's recordings.
+    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    resetAskedTurns();
+    const found = await workspaceWithClip('found', 'FREE', null);
+    const pasted = await workspaceWithClip('pasted', 'FREE', new Date(Date.now() - 10_000));
+    await prisma.creatorAccount.updateMany({ where: { id: { in: [found.creator.id, pasted.creator.id] } }, data: { autoMonitorEnabled: true } });
+    await prisma.clipJob.updateMany({ where: { id: { in: [found.clip.id, pasted.clip.id] } }, data: { executionStatus: 'COMPLETED' } });
+    const recording = (at: typeof found, requestedAt: Date | null) => prisma.channelVideo.create({ data: {
+      workspaceId: at.workspace.id, creatorId: at.creator.id, externalVideoId: `rec-${at.creator.id}`, title: 'Recording', videoUrl: 'https://www.twitch.tv/videos/5', requestedAt,
+    } });
+    await recording(found, null);
+    const asked = await recording(pasted, new Date());
+    const analysis = await nextTask({ prisma, storage });
+    expect(analysis).toMatchObject({ kind: 'ANALYZE', subjectId: asked.id });
+    releaseTask(analysis!);
+    await prisma.clipJob.update({ where: { id: pasted.clip.id }, data: { executionStatus: 'QUEUED', sourceVideoId: asked.id } });
+    const render = await nextTask({ prisma, storage });
+    expect(render).toMatchObject({ kind: 'RENDER', subjectId: pasted.clip.id });
+    releaseTask(render!);
+    await prisma.workspace.updateMany({ where: { id: { in: [found.workspace.id, pasted.workspace.id] } }, data: { subscriptionStatus: 'CANCELLED' } });
+    resetAskedTurns();
   });
 });

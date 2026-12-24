@@ -56,6 +56,8 @@ export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string)
   return resumed.count + resumedLive.count;
 }
 
+const FFMPEG_FOLLOW_UP = /^(To ignore this, add a trailing|Failed to set value .* for option|Error (parsing options|opening output|opening input files))/;
+
 /**
  * A short, log-safe description of an error: its message with whitespace collapsed, URL query strings
  * (presigned signatures) and anything that looks like a token or password removed, at most 300 chars.
@@ -67,7 +69,9 @@ export function logSafeError(error: unknown) {
   const cause = failure.killed || failure.signal
     ? ` [stopped${failure.signal ? ` by ${failure.signal}` : ''}${failure.killed ? ', time limit reached' : ''}]`
     : typeof failure.code === 'number' ? ` [exit ${failure.code}]` : '';
-  const lastLine = typeof failure.stderr === 'string' ? failure.stderr.trim().split(/\r?\n/).at(-1)?.slice(0, 160) ?? '' : '';
+  // ffmpeg follows the reason with general lines ("To ignore this, add a trailing '?' to the map."): keep the reason.
+  const lines = typeof failure.stderr === 'string' ? failure.stderr.trim().split(/\r?\n/) : [];
+  const lastLine = (lines.filter((line) => !FFMPEG_FOLLOW_UP.test(line)).at(-1) ?? lines.at(-1) ?? '').slice(0, 160);
   const message = failure.message.startsWith('Command failed:')
     ? `Command failed: ${failure.message.slice(16).trim().split(/\s+/)[0]?.split('/').pop() ?? ''}${cause}${lastLine ? ` ${lastLine}` : ''}`
     : `${failure.message}${cause}`;
