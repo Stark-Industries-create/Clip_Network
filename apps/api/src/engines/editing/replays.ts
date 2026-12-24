@@ -1,7 +1,7 @@
 import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
-import { ContentStrategySchema, parseRunStyle, SpokenLanguageSchema, RunStyleSchema, SAAS_PLANS, STRATEGY_MODES, type PlanTier, type RunStyle } from '@clip-network/shared';
+import { ContentStrategySchema, parseRunStyle, SpokenLanguageSchema, planFor, RunStyleSchema, STRATEGY_MODES, type RunStyle } from '@clip-network/shared';
 import { resolveStyle } from './editing-styles.js';
 import { resolveStrategy } from '../discovery/strategy.js';
 
@@ -18,7 +18,7 @@ export function storedRunStyle(style: RunStyle | null): string | null {
   return Object.values(stored).some((value) => value !== undefined) ? JSON.stringify(stored) : null;
 }
 import { assertPublicUrl, requireAuth } from '../../auth.js';
-import { effectivePlan, ensureCurrentBillingPeriod, planLimitError } from '../../billing-period.js';
+import { automationAllowed, automationRefusal, effectivePlan, ensureCurrentBillingPeriod, planLimitError } from '../../billing-period.js';
 import { syncCreatorDefaultCampaign } from '../campaign/service.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 import type { LogAudit, TrackConversion } from '../shared.js';
@@ -210,7 +210,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
   async function planContext(workspaceId: string, info: RecordingInfo, segment: Segment | null) {
     const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
     if (!workspace) return null;
-    const plan = SAAS_PLANS[(workspace.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+    const plan = planFor(workspace);
     const charged = await prisma.channelVideo.findFirst({
       where: { workspaceId, externalVideoId: info.externalVideoId, analysisCostJson: { not: '{}' } }, select: { id: true },
     });
@@ -304,7 +304,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       return reply.status(409).send({ success: false, error: `Another channel named ${creator.displayName} is already in this workspace.` });
     }
     if (!creator) {
-      const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true } });
+      const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true } });
       const effective = await effectivePlan(prisma, workspace);
       const { plan } = effective;
       if (await prisma.creatorAccount.count({ where: { workspaceId: ctx.workspaceId, platform: { not: UPLOAD_PLATFORM }, removedAt: null } }) >= plan.maxCreators) {
@@ -381,7 +381,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     waiting: string): Promise<{ videoId: string; prefix: string } | { status: 402 | 404; error: string; errorCode?: 'PLAN_LIMIT_REACHED' }> {
     const workspace = await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
     if (!workspace) return { status: 404, error: 'This workspace no longer exists.' } as const;
-    const plan = SAAS_PLANS[(workspace.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+    const plan = planFor(workspace);
     const estimate = estimateClipping({
       videoId: 'upload', title, durationSec, alreadyCharged: false, plan,
       analysisSecondsUsed: workspace.analysisSecondsUsed, clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit,
@@ -687,7 +687,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
           liveClipping: video.liveClipping, liveCoveredSec: video.liveCoveredSec,
           segment: video.segmentStartSec != null && video.segmentEndSec != null ? { startSec: video.segmentStartSec, endSec: video.segmentEndSec } : null,
         },
-        creator: video.creator,
+        // The stored choice stays for an upgrade; what shows is what happens now.
+        creator: { ...video.creator, watchNewRecordings: video.creator.watchNewRecordings && await automationAllowed(prisma, ctx.workspaceId) },
         clips,
         firstReadyClipId: ready?.id ?? null,
         momentsCount: video._count.highlights,
@@ -706,6 +707,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (!ctx) return;
     const { creatorId } = request.params as { creatorId: string };
     const enabled = (request.body as { enabled?: unknown } | null)?.enabled !== false;
+    const refusal = enabled ? await automationRefusal(prisma, ctx.workspaceId, 'WATCH') : null;
+    if (refusal) return reply.status(402).send(refusal);
     const creator = await prisma.creatorAccount.findFirst({
       where: { id: creatorId, workspaceId: ctx.workspaceId, removedAt: null },
       select: { id: true, watchNewRecordings: true, discoveryCursor: true },

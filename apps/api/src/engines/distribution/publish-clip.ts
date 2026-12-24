@@ -1,4 +1,5 @@
 import { campaignHashtagsForClip } from '../campaign/service.js';
+import { automationAllowed } from '../../billing-period.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { allowedPlatforms, dailyLimitReached, remainingDailySlots, utcDayStart } from './campaign-limits.js';
 import { EXPLORATION_LEVELS, EXPLORATION_SD, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
@@ -29,10 +30,10 @@ function errorText(error: unknown) {
 /** Shown on a TikTok post that was approved but is not live: an unaudited app can only hand it to the TikTok inbox. */
 export const TIKTOK_INBOX_NEXT_STEP = 'Approved, not posted yet: send it to your TikTok inbox from Calendar, then finish the post in the TikTok app.';
 
-export async function autoPublishAllowed(prisma: Pick<PrismaClient, 'workspace'>, workspaceId: string) {
+export async function autoPublishAllowed(prisma: Pick<PrismaClient, 'workspace' | 'subscriptionInvoice'>, workspaceId: string) {
   if (process.env['AUTO_PUBLISH_DISABLED'] === 'true') return false;
   const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { autoPublishEnabled: true } });
-  return workspace?.autoPublishEnabled === true;
+  return workspace?.autoPublishEnabled === true && await automationAllowed(prisma, workspaceId);
 }
 
 /**

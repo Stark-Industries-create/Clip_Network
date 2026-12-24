@@ -21,6 +21,7 @@ import {
   TERMS_UPDATED_AT,
   RegisterRequestSchema,
   ResetPasswordRequestSchema,
+  planFor,
   SAAS_PLANS,
   UpdateMemberRoleRequestSchema,
   SetClientCampaignsRequestSchema,
@@ -60,7 +61,8 @@ import { linkReferral, referralSummary } from './services/referrals.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
 import { getS3StorageConfig } from './integrations/storage.js';
-import { effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError, withEffectiveLimits } from './billing-period.js';
+import { signupRefusal } from './services/signup-checks.js';
+import { automationRefusal, effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError, withEffectiveLimits } from './billing-period.js';
 
 import { registerDirectSocialRoutes } from './integrations/direct-social-routes.js';
 import { directPublishingConfigured } from './integrations/direct-social.js';
@@ -433,6 +435,8 @@ export function buildServer(prisma: PrismaClient, options: {
     if (!(await signupAllowed(prisma, normalizedEmail))) {
       return reply.status(403).send({ success: false, errorCode: 'WAITLIST_ONLY', error: WAITLIST_CLOSED_MESSAGE });
     }
+    const refused = await signupRefusal(prisma, normalizedEmail);
+    if (refused) return reply.status(refused.status).send({ success: false, errorCode: refused.errorCode, error: refused.error });
 
     const verificationToken = generateOpaqueToken(24);
     const sessionToken = generateOpaqueToken(32);
@@ -742,7 +746,7 @@ export function buildServer(prisma: PrismaClient, options: {
           : await withEffectiveLimits(prisma, workspace),
         workspaceRole: ctx.workspaceRole,
         permissions: permissionsFor(ctx.workspaceRole),
-        plan: ctx.workspaceRole === 'CLIENT' ? null : SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
+        plan: ctx.workspaceRole === 'CLIENT' ? null : planFor(workspace),
         // Every workspace this person belongs to, so the app can open the one they were invited to.
         workspaces: (await prisma.workspaceMember.findMany({
           where: { userId: ctx.userId },
@@ -1000,7 +1004,7 @@ export function buildServer(prisma: PrismaClient, options: {
       success: true,
       data: {
         workspace,
-        plan: SAAS_PLANS[(workspace.planTier as PlanTier) ?? 'FREE'],
+        plan: planFor(workspace),
         metrics: {
           totalExecutions,
           completedExecutions,
@@ -1112,7 +1116,7 @@ export function buildServer(prisma: PrismaClient, options: {
       success: true,
       data: {
         workspace,
-        currentPlan: SAAS_PLANS[tier],
+        currentPlan: planFor(workspace),
         plans: Object.values(SAAS_PLANS),
         invoices,
         yearlyAvailable,
@@ -1714,7 +1718,7 @@ export function buildServer(prisma: PrismaClient, options: {
   async function automationSettings(workspaceId: string) {
     const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
     if (!workspace) return null;
-    const plan = SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE;
+    const plan = planFor(workspace);
     const [accounts, autoPostingAccounts] = await Promise.all([
       prisma.socialAccount.count({ where: { workspaceId, integrationMode: 'LIVE_OAUTH' } }),
       prisma.socialAccount.count({ where: { workspaceId, integrationMode: 'LIVE_OAUTH', autoPublishApproved: true } }),
@@ -1733,6 +1737,7 @@ export function buildServer(prisma: PrismaClient, options: {
       monthlyAnalysisHours: plan.monthlyAnalysisHours,
       maxRecordingHours: plan.maxRecordingHours,
       workerConcurrency: plan.workerConcurrency,
+      automation: plan.automation,
     };
   }
 
@@ -1764,6 +1769,11 @@ export function buildServer(prisma: PrismaClient, options: {
     }
     if (body.autoPublishEnabled === undefined && hours === undefined && body.postToAllAccounts !== true && body.clipMode === undefined && pace === undefined) {
       return reply.status(400).send({ success: false, error: 'Nothing to change.' });
+    }
+    // Turning Autopilot on needs a plan with automation; turning it off never does.
+    if (body.autoPublishEnabled === true || typeof hours === 'number' || body.clipMode === 'AUTOPILOT') {
+      const refusal = await automationRefusal(prisma, ctx.workspaceId, 'AUTOPILOT');
+      if (refusal) return reply.status(402).send(refusal);
     }
     const updated = await prisma.workspace.update({ where: { id: ctx.workspaceId }, data: {
       ...(typeof body.autoPublishEnabled === 'boolean' ? { autoPublishEnabled: body.autoPublishEnabled } : {}),

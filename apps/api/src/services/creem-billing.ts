@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient, type Workspace } from '@prisma/client';
+import { effectivePlan, watchFromNow } from '../billing-period.js';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import {
   cancelCreemSubscriptionNow, creemBilledProductId, getCreemProductIdForPlan, resolvePlanTierFromCreemProduct, type CreemEvent, type CreemProduct,
@@ -110,6 +111,7 @@ async function applySubscriptionState(prisma: PrismaClient | Prisma.TransactionC
   subscriptionId: string; customerId: string | null; tier: PlanTier | null; status: 'ACTIVE' | 'PAST_DUE';
 }) {
   const plan = state.tier ? SAAS_PLANS[state.tier] : null;
+  const before = await effectivePlan(prisma as PrismaClient, workspace);
   const applied = await prisma.workspace.updateMany({
     where: { id: workspace.id, ...notOlder(at) },
     data: {
@@ -119,6 +121,7 @@ async function applySubscriptionState(prisma: PrismaClient | Prisma.TransactionC
       ...(plan ? { planTier: plan.id, monthlyClipLimit: plan.monthlyClipLimit + workspace.bonusClips } : {}),
     },
   });
+  if (applied.count > 0 && state.status === 'ACTIVE' && plan?.automation && !before.plan.automation) await watchFromNow(prisma, workspace.id);
   return applied.count > 0;
 }
 

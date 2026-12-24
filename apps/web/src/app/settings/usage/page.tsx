@@ -55,21 +55,21 @@ export default function SettingsUsagePage() {
       href: '/creators',
       group: 'workspace',
       used: counts.creators,
-      limit: limitsPlan?.maxCreators ?? 2,
+      limit: workspace?.limits?.maxCreators ?? limitsPlan?.maxCreators ?? 5,
     },
     {
       label: 'Connected social accounts',
       href: '/social-accounts',
       group: 'workspace',
       used: counts.accounts,
-      limit: limitsPlan?.maxSocialAccounts ?? 2,
+      limit: workspace?.limits?.maxSocialAccounts ?? limitsPlan?.maxSocialAccounts ?? 1,
     },
     {
       label: 'Active API keys',
       href: '/settings/api-keys',
       group: 'workspace',
       used: counts.keys,
-      limit: limitsPlan?.apiKeysAllowed ?? 1,
+      limit: workspace?.limits?.apiKeysAllowed ?? limitsPlan?.apiKeysAllowed ?? 1,
     },
   ];
 

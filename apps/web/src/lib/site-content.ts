@@ -1,3 +1,4 @@
+import { SAAS_PLANS } from '@clip-network/shared/client';
 /**
  * Public copy that both the pages and their search data use, so the questions answered on screen and the
  * FAQPage / SoftwareApplication data search engines and answer engines read never drift apart.
@@ -56,7 +57,7 @@ export const HOME_FAQS: Faq[] = [
   },
   {
     q: 'Can I review clips before publishing?',
-    a: 'Yes. By default every clip waits in your Approval queue until someone on your team approves it. If you turn on Autopilot, clips that pass your checks are approved for you, at once or after a wait you choose; clips flagged for a problem always wait for a person.',
+    a: 'Yes. By default every clip waits in your Approval queue until someone on your team approves it. If you turn on Autopilot (Starter and up), clips that pass your checks are approved for you, at once or after a wait you choose; clips flagged for a problem always wait for a person.',
   },
   {
     q: 'How do brand checks work?',
@@ -73,12 +74,13 @@ export const HOME_FAQS: Faq[] = [
 ];
 
 export const BILLING_FAQ: Faq[] = [
-  { q: 'What do I get on Free?', a: 'Every workspace starts on Free with 10 clips a month. You can upgrade any time from Billing.' },
+  { q: 'What do I get on Free?', a: `${SAAS_PLANS.FREE.monthlyClipLimit} clips and ${SAAS_PLANS.FREE.monthlyAnalysisHours} hours of video a month, in every editing style, with no watermark. You paste or upload each video. No card needed.` },
+  { q: 'What does Starter add?', a: 'The work happens without you. New streams on your channels are clipped automatically, Autopilot can approve and post the clips that pass your checks, and you can schedule posts. Your clips also go ahead of Free in the queue.' },
   { q: 'Who takes the payment?', a: 'Creem, our merchant of record, takes the payment and handles sales tax and VAT for you.' },
   { q: 'When does my new plan start?', a: 'As soon as Creem confirms the payment. Until then your current plan stays as it is.' },
   { q: 'Can I cancel?', a: 'Yes, any time from Billing in your workspace settings. Your plan stays active until the end of the period you paid for.' },
   { q: 'Can I get a refund?', a: 'Yes. Ask within 14 days of a charge and you get it back in full, first payment or renewal. See the Refund Policy.' },
-  { q: 'Does anything post without my OK?', a: 'Manual approval is the default on every plan. If you enable Autopilot, eligible clips that pass your checks can post automatically. Flagged clips still wait for a person.' },
+  { q: 'Does anything post without my OK?', a: 'Manual approval is the default on every plan. If you enable Autopilot on a paid plan, eligible clips that pass your checks can post automatically. Flagged clips still wait for a person.' },
 ];
 
 export function faqPageJsonLd(faqs: Faq[]) {

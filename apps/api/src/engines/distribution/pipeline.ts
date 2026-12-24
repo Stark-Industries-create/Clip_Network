@@ -1,8 +1,8 @@
 import { hostname } from 'node:os';
 import { postingPaused } from '../../services/posting-pause.js';
 import type { PrismaClient } from '@prisma/client';
-import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
-import { ensureCurrentBillingPeriod } from '../../billing-period.js';
+import { planFor } from '@clip-network/shared';
+import { automationAllowed, ensureCurrentBillingPeriod } from '../../billing-period.js';
 import { ensureRoutePosts } from './publish-clip.js';
 import { liveClippingConfig } from '../editing/live-windows.js';
 
@@ -21,7 +21,7 @@ export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string)
   if (!held.length) return 0;
   const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
   if (!workspace) return 0;
-  const plan = SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE;
+  const plan = planFor(workspace);
   const remainingSec = plan.monthlyAnalysisHours * 3600 - workspace.analysisSecondsUsed;
   const clipsLeft = workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod;
   const fits = (hold: string | null, durationSec: number) => {
@@ -208,6 +208,7 @@ export async function autoApproveClips(prisma: PrismaClient, workspaceId: string
   const workspace = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { autoApproveAfterHours: true } });
   const hours = workspace?.autoApproveAfterHours;
   if (hours === null || hours === undefined || hours < 0) return [];
+  if (!await automationAllowed(prisma, workspaceId, now)) return [];
   const readyBefore = new Date(now.getTime() - hours * 3_600_000);
   // "Ready since" is when the render completed; later edits (captions, routing) must not restart the
   // window. Clips completed before completedAt existed, or stored without a render, fall back to updatedAt.

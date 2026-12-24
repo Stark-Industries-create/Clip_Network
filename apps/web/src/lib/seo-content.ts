@@ -129,7 +129,7 @@ export type Guide = {
 };
 
 const { FREE, STARTER, PRO, ENTERPRISE } = SAAS_PLANS;
-const PLAN_LINE = `Free includes ${FREE.monthlyClipLimit} clips a month. Starter ($${STARTER.priceMonthlyUsd}/month) includes ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators, Pro ($${PRO.priceMonthlyUsd}/month) ${PRO.monthlyClipLimit} clips and ${PRO.maxCreators} creators, and Enterprise ($${ENTERPRISE.priceMonthlyUsd}/month) ${ENTERPRISE.monthlyClipLimit.toLocaleString('en-US')} clips and ${ENTERPRISE.maxCreators} creators.`;
+const PLAN_LINE = `Free includes ${FREE.monthlyClipLimit} clips a month from links you paste. Paid plans also clip new streams automatically: Starter ($${STARTER.priceMonthlyUsd}/month) includes ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators, Pro ($${PRO.priceMonthlyUsd}/month) ${PRO.monthlyClipLimit} clips and ${PRO.maxCreators} creators, and Enterprise ($${ENTERPRISE.priceMonthlyUsd}/month) ${ENTERPRISE.monthlyClipLimit.toLocaleString('en-US')} clips and ${ENTERPRISE.maxCreators} creators.`;
 
 const POSTS_TO = 'TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X';
 
@@ -197,7 +197,7 @@ const FREE_PLANS_TABLE: BlockTable = {
     ['Free exports', 'No watermark.', 'Watermarked, available for three days.', 'Downloading or posting needs a paid plan.', 'Exporting needs a paid plan.'],
     ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips.`, 'Starter, $15/month: 150 credits.', 'Basic, $29/month: 100 clips.', 'Starter, $19/month: 15 captioned videos, 5 long videos clipped.'],
     ['Twitch and Kick', 'Follow Twitch, YouTube and Kick channels, or paste a VOD link. Any plan.', 'Twitch link import on Pro and Business.', 'Its pages describe YouTube links and uploads, not Twitch or Kick.', 'Its pages list uploads, Google Drive and YouTube links, not Twitch or Kick.'],
-    ['New recordings', 'Each new recording on a followed channel is picked up; with auto-clip on, it is clipped automatically.', 'Automatic import from a verified YouTube account on Starter and above.', 'Its pages do not describe following a channel.', 'Its pages do not describe following a channel.'],
+    ['New recordings', 'On Starter and up, each new recording on a followed channel is clipped automatically.', 'Automatic import from a verified YouTube account on Starter and above.', 'Its pages do not describe following a channel.', 'Its pages do not describe following a channel.'],
     ['Checks before posting', 'Every clip is scored against your rules. Manual approval by default; flagged clips always wait for a person.', 'Its pricing page does not describe rule checks or an approval step.', 'A virality score per clip. No rule checks or approval step described.', 'A shared team workspace. No rule checks or approval step described.'],
   ],
   note: `OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout, and each tool also lists yearly billing. Plans change, so check each pricing page before you buy.`,
@@ -374,7 +374,7 @@ export const LANDING_PAGES: LandingPage[] = [
       },
       {
         heading: 'Plans that fit an agency',
-        paragraphs: [`Every plan has the same features, so an agency picks by volume. As a worked example, ${Math.round(PRO.monthlyAnalysisHours / 10)} clients streaming 10 hours a month each fit Pro’s ${PRO.monthlyAnalysisHours} recording hours, which comes to $${(PRO.priceMonthlyUsd / Math.round(PRO.monthlyAnalysisHours / 10)).toFixed(2)} per client a month before any yearly discount.`],
+        paragraphs: [`Every paid plan has the same features, so an agency picks by volume. As a worked example, ${Math.round(PRO.monthlyAnalysisHours / 10)} clients streaming 10 hours a month each fit Pro’s ${PRO.monthlyAnalysisHours} recording hours, which comes to $${(PRO.priceMonthlyUsd / Math.round(PRO.monthlyAnalysisHours / 10)).toFixed(2)} per client a month before any yearly discount.`],
         table: PLAN_TABLE,
       },
     ],
@@ -449,7 +449,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'Clip a campaign for free',
         paragraphs: [
-          `Add the campaign’s creator as a channel and Clip Network clips each new recording, captions the clips and checks them against the campaign’s rules. The [free clipping tool](/free-clipping-tool) covers ${FREE.monthlyClipLimit} clips a month with no watermark, and the [auto clipper](/auto-clipper) clips every new stream without anyone starting it.`,
+          `Add the campaign’s creator as a channel and Clip Network clips each new recording, captions the clips and checks them against the campaign’s rules. The [free clipping tool](/free-clipping-tool) covers ${FREE.monthlyClipLimit} clips a month with no watermark, and the [auto clipper](/auto-clipper) clips every new stream without anyone starting it, on Starter and up.`,
         ],
       },
     ],
@@ -496,7 +496,7 @@ export const LANDING_PAGES: LandingPage[] = [
     faqs: [
       { q: 'Which platforms can it post to?', a: `${POSTS_TO}.` },
       { q: 'Do you see my social media passwords?', a: 'No. You sign in on each platform when you connect it, and the connection is stored encrypted and never shown in the browser.' },
-      { q: 'Can I schedule posts?', a: 'Yes. Approved clips post at once or at the times you schedule.' },
+      { q: 'Can I schedule posts?', a: 'Yes, on Starter and up. On Free, a clip posts as soon as you approve it.' },
     ],
     related: ['/guides/clip-approval-workflow', '/clipping-agency-software', '/kick-clips-to-tiktok', '/twitch-clip-maker'],
     updated: UPDATED,
@@ -520,7 +520,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'What is free',
         paragraphs: [
-          `The Free plan includes ${FREE.monthlyClipLimit} clips a month, ${FREE.monthlyAnalysisHours} hours of recordings checked a month, ${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social accounts, with captions, sound effects, brand checks, approval and posting included. No card is needed to start.`,
+          `The Free plan includes ${FREE.monthlyClipLimit} clips a month, ${FREE.monthlyAnalysisHours} hours of recordings checked a month, ${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social account, with captions, sound effects, brand checks, approval and posting included. No card is needed to start.`,
           'Clip Network adds no logo or watermark to clips on any plan, Free included.',
         ],
         bullets: [
@@ -534,20 +534,20 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'Built for streams, not just uploads',
         paragraphs: [
-          'Many AI clipping tools start from a single video you upload. Clip Network watches the channels you add, so every new stream recording is clipped without uploading anything, and posting rules send each creator’s approved clips to the right accounts automatically.',
+          'Many AI clipping tools start from a single video you upload. On a paid plan, Clip Network watches the channels you add, so every new stream recording is clipped without uploading anything, and posting rules send each creator’s approved clips to the right accounts automatically.',
           'Accepted inputs: Twitch, YouTube and Kick channels; single Twitch VOD, YouTube video and Kick VOD links; and long-video links from Google Drive, Dropbox or a direct MP4. To try it at no cost, see the [free AI clipping tool](/free-clipping-tool). To clip every new stream without starting each one, see the [auto clipper](/auto-clipper). The [stream clipping guide](/guides/what-is-stream-clipping) explains the workflow these tools automate.',
         ],
       },
       {
         heading: 'When you need more',
-        paragraphs: ['Every plan has the same features; the limits grow with the plan:'],
+        paragraphs: ['Free makes clips from links you paste. Starter and up also clip new streams automatically, with Autopilot and scheduled posts:'],
         table: PLAN_TABLE,
       },
     ],
     faqs: [
       { q: 'Is there a free AI clipping tool with no watermark?', a: `Yes. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} AI-picked clips a month, and no plan adds a watermark or logo to clips.` },
       { q: 'How does the AI choose clips?', a: 'It transcribes the recording, and language models score candidate moments, choose a start and end for each, and compare the best ones. You can keep, trim or replace any suggestion.' },
-      { q: 'Can it clip automatically?', a: 'Yes. Every new recording on the channels you add is clipped, and Autopilot can approve and post the clips that pass your brand rules. Clips flagged by a check always wait for a person.' },
+      { q: 'Can it clip automatically?', a: 'Yes, on Starter and up. Every new recording on the channels you add is clipped, and Autopilot can approve and post the clips that pass your brand rules. Clips flagged by a check always wait for a person.' },
       { q: 'Which streams does it work with?', a: 'Twitch, YouTube and Kick recordings, plus any single replay link you paste. It clips recordings, not the live feed.' },
     ],
     related: ['/free-clipping-tool', '/auto-clipper', '/twitch-clip-maker', '/vs-opusclip'],
@@ -564,11 +564,11 @@ export const LANDING_PAGES: LandingPage[] = [
     blocks: [
       {
         heading: 'What the free plan includes',
-        paragraphs: ['Free is the same product as the paid plans, with smaller limits:'],
+        paragraphs: ['Free makes the same clips as the paid plans. You start each one by pasting a link or uploading a file:'],
         bullets: [
           `${FREE.monthlyClipLimit} clips a month`,
           `${FREE.monthlyAnalysisHours} hours of recordings checked a month, up to ${FREE.maxRecordingHours} hours per recording`,
-          `${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social accounts`,
+          `${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social account`,
           'AI moment picking, word-by-word captions in more than 50 editing styles, sound effects',
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
           'Brand rule checks, the approval queue and posting',
@@ -604,7 +604,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'What resolution are free clips?', a: 'The same as on paid plans: vertical clips are 1080 × 1920 pixels, and every plan offers 9:16, 1:1, 4:5 and 16:9.' },
       { q: 'Do I need a card for the free plan?', a: 'No. Create a workspace and start clipping; you only add payment details if you upgrade.' },
       { q: 'What is the cheapest paid plan?', a: `Starter, at $${STARTER.priceMonthlyUsd} a month for ${STARTER.monthlyClipLimit} clips and ${STARTER.maxCreators} creators.` },
-      { q: 'Can free clips be posted automatically?', a: `Yes. Connect up to ${FREE.maxSocialAccounts} social accounts on Free; approved clips post at once or on a schedule.` },
+      { q: 'Can free clips be posted automatically?', a: `On Free you connect ${FREE.maxSocialAccounts} social account, and a clip posts there as soon as you approve it. Scheduled posts and Autopilot start with Starter.` },
     ],
     related: ['/guides/how-to-start-clipping-for-free', '/moment-finder', '/clipping-campaigns', '/vs-opusclip'],
     updated: SEARCH_DATA_REFRESH,
@@ -615,7 +615,7 @@ export const LANDING_PAGES: LandingPage[] = [
     description: 'Automatic clip maker and auto clipping software for Twitch, YouTube and Kick: turn on auto-clip and every new stream recording is clipped, captioned, checked and queued or posted. Nothing to upload.',
     label: 'Stream clipping hub',
     h1: 'Auto clipper and clipping software for streams',
-    answer: `Clip Network is an auto clipper, automatic clip maker and AI stream clipper: switch on “Auto-clip my next stream” for a channel and every new Twitch, YouTube or Kick recording is clipped automatically. AI picks the moments, each clip is captioned and checked against your brand rules, and clips wait for approval or, with Autopilot on, post themselves to ${POSTS_TO}.`,
+    answer: `Clip Network is an auto clipper, automatic clip maker and AI stream clipper: switch on “Auto-clip my next stream” for a channel and every new Twitch, YouTube or Kick recording is clipped automatically. AI picks the moments, each clip is captioned and checked against your brand rules, and clips wait for approval or, with Autopilot on, post themselves to ${POSTS_TO}. Auto-clip and Autopilot come with Starter and up.`,
     steps: [
       { name: 'Add the channel', text: 'Add the creator’s Twitch, YouTube or Kick channel with its framing, caption style and brand rules.' },
       { name: 'Turn on auto-clip', text: 'Switch on “Auto-clip my next stream”. From then on each new recording on the channel is clipped without anyone starting it.' },
@@ -646,11 +646,11 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'What is an auto clipper?', a: 'A tool that makes short clips from long videos or streams without you choosing each moment. Clip Network does it for every new recording on the channels you watch.' },
-      { q: 'Is there a free automatic clip maker?', a: `Yes. On Clip Network’s Free plan new recordings are clipped automatically, up to ${FREE.monthlyClipLimit} clips a month, and no plan adds a watermark to clips.` },
+      { q: 'Is there a free automatic clip maker?', a: `Clip Network’s Free plan makes ${FREE.monthlyClipLimit} clips a month from links you paste, with AI picking the moments and no watermark. Clipping every new stream by itself starts with Starter at $${STARTER.priceMonthlyUsd} a month.` },
       { q: 'What is a stream clipper?', a: 'A tool that cuts the best moments of a live stream’s recording into short clips. Clip Network is an AI stream clipper for Twitch, YouTube and Kick: AI picks the moments, captions them and checks them against your rules before they post.' },
-      { q: 'Can it auto clip Twitch streams?', a: 'Yes. Add the Twitch channel and switch on auto-clip, and each new stream recording (VOD) is clipped automatically once Twitch makes it available. The same works for YouTube and Kick.' },
+      { q: 'Can it auto clip Twitch streams?', a: 'Yes, on Starter and up. Add the Twitch channel and switch on auto-clip, and each new stream recording (VOD) is clipped automatically once Twitch makes it available. The same works for YouTube and Kick.' },
       { q: 'Does it clip streams while they are live?', a: 'No. It clips each recording once it is on the channel, so it can choose from the whole stream. Clipping YouTube broadcasts while they are live is in testing.' },
-      { q: 'Can auto clips post on their own?', a: 'Yes, with Autopilot on. Clips that pass every brand check are approved and posted; flagged clips always wait for a person.' },
+      { q: 'Can auto clips post on their own?', a: 'Yes, with Autopilot on (Starter and up). Clips that pass every brand check are approved and posted; flagged clips always wait for a person.' },
       { q: 'What is the best clipping software for streams?', a: 'It depends on where the footage comes from. For Twitch, YouTube and Kick streams you clip every week, software that follows the channel and auto clips each recording saves the most time; for single videos you edit heavily, an editor-first tool fits better. The Opus Clip alternative page compares the main options with sources.' },
       { q: 'Is this the same as game clipping software?', a: 'No. Game clipping software records the last few minutes on your own PC when you press a key. Clip Network works from the stream recording on Twitch, YouTube or Kick after the stream, so it can clip channels you manage without running anything on the streamer’s computer.' },
     ],
@@ -696,7 +696,7 @@ export const LANDING_PAGES: LandingPage[] = [
           caption: 'Clip Network and OpusClip plans and workflow compared',
           columns: ['What to compare', 'Clip Network', 'OpusClip'],
           rows: [
-            ['Recurring recordings', 'Follow Twitch, YouTube and Kick channels. Each new recording is picked up once it is available.', 'Automatic import from a verified YouTube account on Starter and Pro. Other sources are imported link by link.'],
+            ['Recurring recordings', 'On Starter and up, follow Twitch, YouTube and Kick channels. Each new recording is picked up once it is available.', 'Automatic import from a verified YouTube account on Starter and Pro. Other sources are imported link by link.'],
             ['Twitch', 'Follow the channel, or paste a past broadcast (VOD) link. Any plan.', 'Twitch link import on Pro and Business.'],
             ['Free plan', `$0. ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage analyzed per month. Recordings up to ${FREE.maxRecordingHours} hours.`, '$0. 60 credits per month. Imports from YouTube and local files.'],
             ['Free exports', 'No Clip Network watermark. Download or publish.', 'Watermarked. Exports available for three days.'],
@@ -791,7 +791,7 @@ export const LANDING_PAGES: LandingPage[] = [
     faqs: [
       { q: 'Does OpusClip support Twitch?', a: 'Yes. OpusClip lists Twitch link import on its Pro and Business plans. You paste each video link; its automatic import works from a verified YouTube account.' },
       { q: 'Which free plan exports without a watermark?', a: `Clip Network Free includes ${FREE.monthlyClipLimit} clips a month with no Clip Network watermark. OpusClip’s Free plan exports are watermarked and available for three days.` },
-      { q: 'Which tool can follow recurring stream recordings?', a: 'Clip Network follows Twitch, YouTube and Kick channels and picks up each new recording once it is available. OpusClip imports automatically from a verified YouTube account on Starter and above.' },
+      { q: 'Which tool can follow recurring stream recordings?', a: 'On Starter and up, Clip Network follows Twitch, YouTube and Kick channels and clips each new recording once it is available. OpusClip imports automatically from a verified YouTube account on Starter and above.' },
       { q: 'Does either tool clip a stream while it is live?', a: 'Clip Network starts once a recording is available on the channel. OpusClip works from video links and uploads.' },
       { q: 'Can I review clips before they are published?', a: 'In Clip Network, yes: clips wait for approval by default, and flagged clips always wait for a person even with Autopilot on.' },
       { q: 'Which free plan is best for streams?', a: `It depends on your footage. For Twitch, YouTube or Kick streams with free exports and no watermark, Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month. Klap and Submagic offer free trials, but exporting needs a paid plan.` },
@@ -890,7 +890,7 @@ export const LANDING_PAGES: LandingPage[] = [
     disclosure: `Clip Network publishes this page and is one of the tools listed. It is based on each product’s public pricing and help pages, checked ${ROUNDUP_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. OpusClip, Klap, StreamLadder and EasyClippers are trademarks of their owners; Clip Network is not affiliated with them.`,
     label: 'Alternatives',
     h1: 'An Opus Clip alternative built for streams',
-    answer: `If you clip the same Twitch, Kick or YouTube channels every week, Clip Network follows them for you, finds the moments, checks every clip against your rules and posts the ones you approve. Its Free plan includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month with no watermark, and paid plans are priced by hours of stream rather than credits per minute. OpusClip remains the stronger choice for prompting one exact moment or editing in a timeline.`,
+    answer: `If you clip the same Twitch, Kick or YouTube channels every week, Clip Network follows them for you, finds the moments, checks every clip against your rules and posts the ones you approve. Its Free plan includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month from links you paste, with no watermark. Paid plans follow channels and are priced by hours of stream rather than credits per minute. OpusClip remains the stronger choice for prompting one exact moment or editing in a timeline.`,
     steps: TRY_BOTH_STEPS,
     blocks: [
       {
@@ -928,7 +928,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'Why streamers and clippers switch to Clip Network',
         paragraphs: [
-          'You clip streams, not single videos. Add a Twitch, Kick or YouTube channel once, and every new recording is picked up, with no pasting links after every stream. See the [auto clipper](/auto-clipper).',
+          'You clip streams, not single videos. On a paid plan, add a Twitch, Kick or YouTube channel once, and every new recording is picked up, with no pasting links after every stream. See the [auto clipper](/auto-clipper).',
           'Nothing posts that breaks the rules. Each clip is scored against your required topics, banned words, clickbait and logo rules, and flagged clips always wait for a person. For [clipping campaigns](/clipping-campaigns) that pay only for clips that follow the brief, that is the difference between paid and rejected.',
           'Your client can say yes. Invite a client to approve or send back the clips of their campaign, without seeing the rest of your workspace. See [clipping agency software](/clipping-agency-software).',
           'Free clips are yours to keep: no watermark and no three-day export window.',
@@ -943,7 +943,7 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'What is the best free Opus Clip alternative for streams?', a: `For Twitch, Kick or YouTube streams, Clip Network’s Free plan gives ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, with no watermark and no card. OpusClip’s Free plan gives 60 credits a month, with a watermark, and clips can be exported for three days.` },
-      { q: 'Does Clip Network work with Twitch and Kick?', a: 'Yes, on every plan. Follow a Twitch, Kick or YouTube channel and each new recording is picked up, or paste a single past broadcast link.' },
+      { q: 'Does Clip Network work with Twitch and Kick?', a: 'Yes. On every plan you can paste a past broadcast link. On Starter and up, follow a Twitch, Kick or YouTube channel and each new recording is clipped.' },
       { q: 'How is pricing different from OpusClip credits?', a: `OpusClip counts about one credit per minute of video, so a 3-hour stream uses about 180 credits. Clip Network counts hours of stream: the same stream uses 3 of Starter’s ${STARTER.monthlyAnalysisHours} hours a month.` },
       { q: 'Can Clip Network clip a stream while it is live?', a: 'Not yet. It clips each stream as soon as its recording is available.' },
       { q: 'Can my client approve clips before they post?', a: 'Yes. Invite a client to a campaign, and they can approve, reject or send back its clips without seeing the rest of your workspace. Nothing posts without approval unless you turn on Autopilot.' },
@@ -961,7 +961,7 @@ export const LANDING_PAGES: LandingPage[] = [
     disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing, help and feature pages, checked ${ROUNDUP_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. Eklipse is a trademark of its owner; Clip Network is not affiliated with it.`,
     label: 'Comparison',
     h1: 'An Eklipse alternative that is still free',
-    answer: `Eklipse and Clip Network both follow Twitch, Kick and YouTube channels and clip each new stream. Eklipse ended its free clipping plan in June 2026, so clipping there now starts at $24.99 a month. Clip Network’s Free plan still includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month with no watermark, and adds rule checks, client approval and team roles. Choose Eklipse if you want live clipping of Call of Duty on Twitch.`,
+    answer: `Eklipse and Clip Network both follow Twitch, Kick and YouTube channels and clip each new stream. Eklipse ended its free clipping plan in June 2026, so clipping there now starts at $24.99 a month. Clip Network’s Free plan still includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month with no watermark, from links you paste; following a channel starts with Starter. It adds rule checks, client approval and team roles. Choose Eklipse if you want live clipping of Call of Duty on Twitch.`,
     steps: TRY_BOTH_STEPS,
     blocks: [
       {
@@ -1006,7 +1006,7 @@ export const LANDING_PAGES: LandingPage[] = [
     ],
     faqs: [
       { q: 'Is Eklipse still free?', a: 'Eklipse ended its free clipping plan in June 2026. A free account shows a preview of a couple of clips; clipping needs Premium, from $24.99 a month.' },
-      { q: 'What is a free Eklipse alternative for Twitch and Kick?', a: `Clip Network’s Free plan follows Twitch, Kick and YouTube channels and includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, with no watermark and no card.` },
+      { q: 'What is a free Eklipse alternative for Twitch and Kick?', a: `Clip Network’s Free plan clips Twitch, Kick and YouTube links you paste and includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, with no watermark and no card.` },
       { q: 'Does Clip Network clip live like Eklipse?', a: 'Not yet. Clip Network clips each stream once its recording is available. Eklipse’s live clipping covers four Call of Duty titles on Twitch, on Premium Pro.' },
     ],
     related: ['/opus-clip-alternative', '/auto-clipper', '/free-clipping-tool', '/twitch-clip-maker'],
@@ -1140,7 +1140,7 @@ export const LANDING_PAGES: LandingPage[] = [
     disclosure: `Clip Network publishes this page and makes one of the two tools compared. It is based on each product’s public pricing and feature pages, checked ${ALTERNATIVES_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. Submagic is a trademark of its owner; Clip Network is not affiliated with it.`,
     label: 'Comparison',
     h1: 'A Submagic alternative for streams',
-    answer: `Choose Submagic if your main job is captioning and polishing short videos, with B-roll, transitions and captions in many languages. Choose Clip Network if your main job is turning long Twitch, YouTube or Kick streams into clips every week: it follows the channel, clips each new recording, checks your rules and posts the clips you approve. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+    answer: `Choose Submagic if your main job is captioning and polishing short videos, with B-roll, transitions and captions in many languages. Choose Clip Network if your main job is turning long Twitch, YouTube or Kick streams into clips every week: it follows the channel, clips each new recording, checks your rules and posts the clips you approve. Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month from links you paste, with no watermark; following a channel starts with Starter.`,
     steps: TRY_BOTH_STEPS,
     blocks: [
       {
@@ -1208,7 +1208,7 @@ export const LANDING_PAGES: LandingPage[] = [
     description: 'Free YouTube clipper and clip maker: paste a YouTube video or live replay link and AI cuts it into captioned vertical clips to download as MP4 or post to Shorts, TikTok and Reels.',
     label: 'YouTube',
     h1: 'YouTube clipper and clip maker',
-    answer: `Clip Network is a YouTube clipper and clip maker: paste a YouTube video or live stream replay link, or follow the channel, and it transcribes the video, suggests the moments most likely to work as short clips and cuts them to vertical video with word-by-word captions and sound effects. Download each clip as an MP4 with no watermark, or approve it and post it to ${POSTS_TO}. The Free plan includes ${FREE.monthlyClipLimit} clips a month.`,
+    answer: `Clip Network is a YouTube clipper and clip maker: paste a YouTube video or live stream replay link, or follow the channel, and it transcribes the video, suggests the moments most likely to work as short clips and cuts them to vertical video with word-by-word captions and sound effects. Download each clip as an MP4 with no watermark, or approve it and post it to ${POSTS_TO}. The Free plan includes ${FREE.monthlyClipLimit} clips a month from links you paste; following a channel starts with Starter.`,
     steps: [
       { name: 'Paste the YouTube link', text: 'Paste a YouTube video or live replay link into the box on the dashboard, or add the channel so each new upload and replay is listed.' },
       { name: 'Review the moments', text: 'Clip Network transcribes the video and suggests clips with their timestamps. Keep, trim or replace any of them, or set a start and end yourself.' },
@@ -2107,7 +2107,7 @@ export const GUIDES: Guide[] = [
           'Pick one niche you already watch, such as gaming, podcasts or sports. You will spot good moments faster in content you know.',
           'Find content you may clip. Many campaigns need no application: in one November 2026 count, 502 of 559 on the biggest marketplace did not. [Whop clipping campaigns](/guides/whop-clipping-campaigns) explains how they work.',
           'Make one account per platform for your clips, named for the niche or the creator, as the campaign allows.',
-          `Make your first clips. With Clip Network, add the creator’s Twitch, YouTube or Kick channel, and AI picks the moments, frames them for vertical video and captions them. The Free plan includes ${FREE.monthlyClipLimit} clips a month with no watermark.`,
+          `Make your first clips. With Clip Network, add the creator’s Twitch, YouTube or Kick channel, and AI picks the moments, frames them for vertical video and captions them. The Free plan includes ${FREE.monthlyClipLimit} clips a month from links you paste, with no watermark; following a channel starts with Starter.`,
           'Check each clip against the campaign’s rules before you post: required mentions, banned words, disclosure. The [campaign rules checklist](/guides/clipping-campaign-rules-checklist) lists the usual ones.',
           'Post at a steady pace and submit each clip the way the campaign asks.',
           'After two weeks, look at which clips got views and make more like them.',

@@ -1,5 +1,6 @@
 'use client';
 
+import { streamHoursLabel } from '@/components/home/plan-hours';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -412,7 +413,7 @@ export function BillingView({
               </CardHeader>
               <CardContent className="space-y-3">
                 <ul className="space-y-1.5 text-xs text-muted-foreground">
-                  {p.features.map((f) => (
+                  {[`${p.monthlyClipLimit.toLocaleString('en-US')} clips a month`, streamHoursLabel(p.id), ...p.features].map((f) => (
                     <li key={f} className="flex items-start gap-1.5">
                       <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
                       <span>{f}</span>

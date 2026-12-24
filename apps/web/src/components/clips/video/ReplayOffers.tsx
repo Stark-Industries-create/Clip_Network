@@ -1,5 +1,7 @@
 'use client';
 
+import { SAAS_PLANS } from '@clip-network/shared/client';
+import { useAutomationHref, useAutomationPlan } from '@/components/PlanOffer';
 import React from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -16,6 +18,8 @@ export function ReplayOffers({ status, offers, lead, busy, clipsLeft, planTier, 
   status: ReplayStatus; offers: Offer[]; lead: boolean; busy: Offer | null; clipsLeft: number | null; planTier: string | null | undefined;
   onMore: () => void; onWatch: () => void;
 }) {
+  const automation = useAutomationPlan();
+  const starterHref = useAutomationHref();
   if (!offers.length) return null;
   const name = status.creator.displayName;
   const moments = status.momentsCount ?? 0;
@@ -37,7 +41,10 @@ export function ReplayOffers({ status, offers, lead, busy, clipsLeft, planTier, 
             friendlyError(status.video.automationError, 'More moments from this recording wait for room in your plan.'), null,
             <Button key="b" {...look} asChild><Link href={upgradeHref(planTier)}>Upgrade</Link></Button>,
           ],
-          watch: [
+          watch: !automation ? [
+            'Clip the next one too?', `Starter clips every new video from ${name} by itself, ${SAAS_PLANS.STARTER.monthlyClipLimit} clips a month for $${SAAS_PLANS.STARTER.priceMonthlyUsd}.`,
+            <Button key="b" {...look} asChild><Link href={starterHref}>Get Starter</Link></Button>,
+          ] : [
             'Clip the next stream too?', `When ${name} finishes a broadcast, it is clipped the same way and you get one alert.`,
             <Button key="b" {...look} disabled={busy !== null} onClick={once(onWatch)}>{busy === 'watch' ? 'Turning on…' : 'Auto-clip my next stream'}</Button>,
           ],

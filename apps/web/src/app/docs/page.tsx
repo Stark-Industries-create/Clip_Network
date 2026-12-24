@@ -57,7 +57,7 @@ export default function DocsPage() {
                 which creators each account posts clips from on the same page.
               </li>
               <li>
-                Clips are made from each new recording. Check them in the{' '}
+                On Starter and up, clips are made from each new recording. On Free, paste the video you want clipped. Check them in the{' '}
                 <span className="text-foreground">Review</span> and approve the ones to post.
               </li>
             </ol>
@@ -79,7 +79,7 @@ export default function DocsPage() {
             <p className="text-muted-foreground">
               With Autopilot off, clips that pass your brand rules wait in the{' '}
               <span className="text-foreground">Review</span> until an Owner, Admin or Member of
-              your team approves or rejects them. With Autopilot on, clips that pass are approved (at once,
+              your team approves or rejects them. With Autopilot on (Starter and up), clips that pass are approved (at once,
               or when nobody reviewed them in the time you chose) and posted; flagged clips still wait for a
               person. Each social account can be left out of Autopilot on the Social accounts page.
             </p>

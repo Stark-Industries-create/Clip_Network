@@ -20,7 +20,7 @@ const DAY = 24 * HOUR;
 type SendArgs = [{ to: string; headline: string }];
 
 describe('lifecycle email rules', () => {
-  const base = { recordings: 0, clipsReady: 0, watchedChannels: 0, autopilot: false };
+  const base = { recordings: 0, clipsReady: 0, watchedChannels: 0, autopilot: false, automation: true };
   it('nudges only while the step is still not done', () => {
     expect(nextNudge({ ...base, ageMs: 30 * 60_000 })).toBeNull();
     expect(nextNudge({ ...base, ageMs: 2 * HOUR })).toBe('nudge-replay');
@@ -29,6 +29,10 @@ describe('lifecycle email rules', () => {
     expect(nextNudge({ ...base, ageMs: 6 * DAY, recordings: 1, clipsReady: 2, watchedChannels: 1 })).toBe('nudge-autopilot');
     expect(nextNudge({ ...base, ageMs: 6 * DAY, recordings: 1, clipsReady: 2, watchedChannels: 1, autopilot: true })).toBeNull();
     expect(nextNudge({ ...base, ageMs: 20 * DAY })).toBeNull();
+    // A plan without automation is never told to switch on what it does not have.
+    expect(nextNudge({ ...base, automation: false, ageMs: 3 * DAY, recordings: 1, clipsReady: 2 })).toBe('nudge-starter');
+    expect(nextNudge({ ...base, automation: false, ageMs: 6 * DAY, recordings: 1, clipsReady: 2, watchedChannels: 1 })).toBe('nudge-starter');
+    expect(nextNudge({ ...base, automation: false, ageMs: 3 * DAY, recordings: 1 })).toBeNull();
   });
 
   it('writes the weekly summary only for a week with activity', () => {

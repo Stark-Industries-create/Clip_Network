@@ -11,7 +11,7 @@ import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { publishClipPost, reconcileSubmittedPosts, releaseHeldPosts } from './engines/distribution/publish-clip.js';
 import { createRecordingAnalyzer } from './engines/editing/recording-analysis.js';
-import { releaseRunningAnalyses } from './engines/editing/source-automation.js';
+import { releaseRunningAnalyses, setAsideUnasked } from './engines/editing/source-automation.js';
 import { createScanHelper } from './engines/editing/shared-scan.js';
 import { failExhaustedRenders, releaseRunningRenders } from './engines/editing/render-clip.js';
 import { failExhaustedVersionRenders } from './engines/editing/clip-versions.js';
@@ -20,6 +20,7 @@ import { refreshMissingPictures } from './engines/editing/recording-pictures.js'
 import { refreshWaitingCaptions } from './engines/trends/refresh-captions.js';
 import { discoverRecordings } from './engines/editing/recording-sources.js';
 import { parseWorkerQueues, SHUTDOWN_DEADLINE_MS, startWorkerPool, sweepStaleTempDirs } from './services/worker-pool.js';
+import { automationAllowed } from './billing-period.js';
 import { autoApproveClips, logSafeError, recordWorkerHeartbeat, resumePlanHolds } from './engines/distribution/pipeline.js';
 import { checkYouTubeSourceTools, youTubeLiveState } from './engines/editing/youtube-source.js';
 import { ensureDefaultCampaigns, runCampaignEngine } from './engines/campaign/service.js';
@@ -221,6 +222,10 @@ const stopDiscovery = !upkeep ? async () => { if (aliveTimer) clearInterval(aliv
   if (released) log({ event: 'HELD_POSTS_RELEASED', workspaceId, count: released });
   const exhausted = await failExhaustedRenders(prisma, workspaceId) + await failExhaustedVersionRenders(prisma, workspaceId);
   if (exhausted) log({ event: 'RENDERS_GIVEN_UP', workspaceId, count: exhausted });
+  if (!await automationAllowed(prisma, workspaceId)) {
+    const aside = await setAsideUnasked(prisma, workspaceId);
+    if (aside) log({ event: 'UNASKED_RECORDINGS_SET_ASIDE', workspaceId, count: aside });
+  }
   // An upgrade, Creem payment or new month may have made room for recordings a plan limit held back.
   const resumed = await resumePlanHolds(prisma, workspaceId);
   if (resumed) log({ event: 'PLAN_HOLDS_RESUMED', workspaceId, resumed });

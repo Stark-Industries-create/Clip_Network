@@ -1,5 +1,6 @@
 'use client';
 
+import { PlanOffer, useAutomationPlan } from '@/components/PlanOffer';
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Link2, Loader2, Play } from 'lucide-react';
@@ -77,6 +78,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
 }) {
   const { token, workspace, notify } = useAuth();
   const [link, setLink] = useState(initialUrl);
+  const automation = useAutomationPlan();
   const [watch, setWatch] = useState(false);
   // A plan limit refused the clip: the error gets an upgrade link.
   const [overLimit, setOverLimit] = useState(false);
@@ -143,7 +145,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
         ...(style || wanted.trim() ? { style: { ...style, ...(wanted.trim() ? { strategy: { mode: 'BEST', ask: wanted.trim() } } : {}) } } : {}) },
     });
     if (res.ok && res.json.data) {
-      if (watch) {
+      if (watch && automation) {
         const watched = await apiRequest(`/api/v1/creators/${encodeURIComponent(res.json.data.creatorId)}/watch`, {
           method: 'POST', token, body: { enabled: true },
         });
@@ -299,10 +301,15 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
         </label>
       </div>
 
-      <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
-        <input type="checkbox" className="accent-primary" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
-        Also clip {preview.channel.displayName}&apos;s future {preview.platform === 'YOUTUBE' ? 'videos' : 'streams'}
-      </label>
+      {automation ? (
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
+          <input type="checkbox" className="accent-primary" checked={watch} onChange={(e) => setWatch(e.target.checked)} />
+          Also clip {preview.channel.displayName}&apos;s future {preview.platform === 'YOUTUBE' ? 'videos' : 'streams'}
+        </label>
+      ) : Boolean(workspace?.clipsUsedThisPeriod) && (
+        // Offered only to someone who has already seen a clip of theirs.
+        <PlanOffer>Starter clips {preview.channel.displayName}&apos;s future {preview.platform === 'YOUTUBE' ? 'videos' : 'streams'} for you, with no pasting.</PlanOffer>
+      )}
     </div>
   );
 

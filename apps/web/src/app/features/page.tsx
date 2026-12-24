@@ -50,7 +50,7 @@ const GROUPS: { code: string; icon: typeof Upload; title: string; points: string
     icon: CalendarClock,
     title: 'Approve and post',
     points: [
-      'An approval queue by default; Autopilot only for accounts you choose',
+      'An approval queue by default; Autopilot (Starter and up) only for accounts you choose',
       'Post to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X on a calendar',
       'Each clip goes to each account once, with a history of where it went live',
     ],

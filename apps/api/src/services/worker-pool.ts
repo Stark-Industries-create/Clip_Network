@@ -127,14 +127,14 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date, askedOnly
  * order, so with more than that some were never served).
  */
 export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlySet<WorkerQueue> = new Set(WORKER_QUEUES),
-  page: { take?: number; skip?: number; askedOnly?: boolean } = {}) {
+  page: { take?: number; skip?: number; askedOnly?: boolean; paidOnly?: boolean } = {}) {
   // Only look for work this process takes.
   const OR = readyWorkFilters(queues, new Date(), page.askedOnly);
   if (!OR.length) return [];
   return prisma.workspace.findMany({
     // A workspace being deleted does no more work.
-    where: { subscriptionStatus: { not: 'CANCELLED' }, deletionScheduledAt: null, OR },
-    select: { id: true, planTier: true, subscriptionStatus: true, lastServedAt: true },
+    where: { subscriptionStatus: { not: 'CANCELLED' }, deletionScheduledAt: null, OR, ...(page.paidOnly ? { planTier: { not: 'FREE' } } : {}) },
+    select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true, lastServedAt: true },
     orderBy: [{ lastServedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
     take: page.take ?? scanBatch(), skip: page.skip ?? 0,
   });
@@ -233,19 +233,21 @@ export function hasRoomFor(kind: TaskKind, running: RunningCounts, plan: { worke
 
 /**
  * How much earlier than its `lastServedAt` a workspace's turn counts when workspaces on one scan page compete
- * (`PLAN_TURN_HEADSTART_MS` × the plan's PLAN_PRIORITY_BOOST): Enterprise 18 s, Pro 9 s, Starter 3 s, Free none.
- * Bounded, so a Free workspace that has waited longer than that still goes first.
+ * (`PLAN_TURN_HEADSTART_MS` × the plan's PLAN_PRIORITY_BOOST): Enterprise 18 min, Pro 9 min, Starter 3 min, Free none.
+ * Bounded, so a smaller plan that has waited longer than that still goes first.
  */
-export const PLAN_TURN_HEADSTART_MS = 60_000;
+export const PLAN_TURN_HEADSTART_MS = 60 * 60_000;
 
 /** A page of workspaces in turn order: never served first, then by `lastServedAt` less the plan's headstart. */
-export function orderByPlanTurn<T extends { id: string; planTier: string; lastServedAt: Date | null }>(workspaces: readonly T[]): T[] {
-  const turnAt = (w: T) => w.lastServedAt === null ? Number.NEGATIVE_INFINITY : w.lastServedAt.getTime() - planPriorityBoost(w.planTier) * PLAN_TURN_HEADSTART_MS;
+export function orderByPlanTurn<T extends { id: string; planTier: string; lastServedAt: Date | null; subscriptionStatus?: string }>(workspaces: readonly T[]): T[] {
+  // While a payment is failing there is no headstart.
+  const boostOf = (w: T) => (w.subscriptionStatus === 'PAST_DUE' ? 0 : planPriorityBoost(w.planTier));
+  const turnAt = (w: T) => w.lastServedAt === null ? Number.NEGATIVE_INFINITY : w.lastServedAt.getTime() - boostOf(w) * PLAN_TURN_HEADSTART_MS;
   return [...workspaces].sort((a, b) => {
     const diff = turnAt(a) - turnAt(b);
     if (diff !== 0 && !Number.isNaN(diff)) return diff;
     // Both never served: paid plans first, then the database order (id).
-    return planPriorityBoost(b.planTier) - planPriorityBoost(a.planTier) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    return boostOf(b) - boostOf(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   });
 }
 
@@ -256,16 +258,26 @@ export function orderByPlanTurn<T extends { id: string; planTier: string; lastSe
 export const ASKED_IN_A_ROW = 3;
 let askedInARow = 0;
 
+/**
+ * Jobs of paying workspaces that may start in a row before the next pick goes to whoever has waited longest on any
+ * plan. Paying customers go first; Free work still moves on a busy day.
+ */
+export const PAID_IN_A_ROW = 4;
+let paidInARow = 0;
+
 /** Test hook: forget what was picked before. */
 export function resetAskedTurns() {
   askedInARow = 0;
+  paidInARow = 0;
 }
 
 /**
  * Pick the next task. Work a person is waiting for (readyWorkFilters, askedOnly) comes before recordings found by
  * watching a channel, in every workspace; after ASKED_IN_A_ROW of those, the automatic work has one pick.
  *
- * Within each, fair scheduling: workspaces take turns (least recently served first, paid plans with
+ * Within each, paying workspaces are picked first, PAID_IN_A_ROW at most before everyone's turn comes.
+ *
+ * Then fair scheduling: workspaces take turns (least recently served first, paid plans with
  * a small headstart: orderByPlanTurn), each runs at most its plan's `workerConcurrency` jobs at once, of
  * which at most one analysis and the plan's render cap (planKindCaps), and inside a workspace publishing comes
  * before rendering (an edited version before new clips), which comes before starting a new analysis.
@@ -283,27 +295,40 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
   const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
   const batch = scanBatch();
   if (askedInARow < ASKED_IN_A_ROW) {
-    const asked = await pickFrom(true);
+    const asked = await pickPaidFirst(true);
     if (asked) {
       // Posts are seconds of network work: they do not use up the automatic work's turn.
       if (asked.kind !== 'PUBLISH') askedInARow++;
       return asked;
     }
   }
-  const task = await pickFrom(false);
+  const task = await pickPaidFirst(false);
   askedInARow = 0;
   return task;
 
-  async function pickFrom(askedOnly: boolean): Promise<PoolTask | null> {
+  async function pickPaidFirst(askedOnly: boolean): Promise<PoolTask | null> {
+    if (paidInARow < PAID_IN_A_ROW) {
+      const paid = await pickFrom(askedOnly, true);
+      if (paid) {
+        if (paid.kind !== 'PUBLISH') paidInARow++;
+        return paid;
+      }
+    }
+    const any = await pickFrom(askedOnly, false);
+    if (any) paidInARow = 0;
+    return any;
+  }
+
+  async function pickFrom(askedOnly: boolean, paidOnly: boolean): Promise<PoolTask | null> {
     for (let page = 0; page < MAX_SCAN_PAGES; page++) {
-      const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch, askedOnly });
-      const task = await pickFromPage(workspaces, askedOnly);
+      const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch, askedOnly, paidOnly });
+      const task = await pickFromPage(workspaces, askedOnly, paidOnly);
       if (task || workspaces.length < batch) return task;
     }
     return null;
   }
 
-  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>, askedOnly: boolean): Promise<PoolTask | null> {
+  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>, askedOnly: boolean, paidOnly: boolean): Promise<PoolTask | null> {
   if (!workspaces.length) return null;
   const ids = workspaces.map((workspace) => workspace.id);
   // One query per kind for the whole page instead of several per workspace.
@@ -315,7 +340,9 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
   const hasScheduled = new Set(scheduledRows.map((row) => row.workspaceId));
   for (const workspace of orderByPlanTurn(workspaces)) {
     // Past due beyond the grace period runs at Free concurrency (see billing-period.ts).
-    const { plan } = await effectivePlan(prisma, workspace);
+    const { plan, restricted } = await effectivePlan(prisma, workspace);
+    // An unpaid plan has no head start: it waits with Free.
+    if (paidOnly && restricted) continue;
     // A time a person picked comes first, whatever Autopilot is set to. Posting is short network work, so
     // a due post does not wait behind the plan's job limit (a long recording analysis would hold it for
     // many minutes on plans that run one job at a time).
@@ -348,7 +375,7 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
           const live = (await readyLiveSources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
           if (live) return { kind: 'LIVE_ANALYZE', subjectId: live.id, run: () => analyzeLiveWindow(prisma, live.id, storage, analyzer) };
         }
-        const source = (await readySources(prisma, workspace.id, 5, askedOnly)).find(row => !claimedSubjects.has(row.id));
+        const source = (await readySources(prisma, workspace.id, 5, askedOnly || !plan.automation)).find(row => !claimedSubjects.has(row.id));
         if (source) return { kind: 'ANALYZE', subjectId: source.id, run: () => analyzeSource(prisma, source.id, storage, analyzer) };
       }
       if (askedOnly || !takes('METRICS')) return null;

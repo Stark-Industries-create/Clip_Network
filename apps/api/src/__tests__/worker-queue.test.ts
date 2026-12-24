@@ -8,7 +8,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
-import { nextTask, releaseTask, takeTurn, workspacesWithWork, type PoolTask } from '../services/worker-pool.js';
+import { PAID_IN_A_ROW, nextTask, releaseTask, takeTurn, workspacesWithWork, type PoolTask, resetAskedTurns } from '../services/worker-pool.js';
 import { releaseRunningRenders, renderStoredClip, RENDER_LEASE_MS, MAX_RENDER_ATTEMPTS } from '../engines/editing/render-clip.js';
 import { queueAdvice, queueMetrics } from '../services/queue-metrics.js';
 import { percentile, recordStages, resetStageSamples, stageSummary } from '../services/stage-stats.js';
@@ -173,11 +173,12 @@ describe('Worker queue across replicas', () => {
   });
 
   it('serves workspaces in turns: a big backlog cannot starve small ones', async () => {
+    resetAskedTurns();
     const big = await workspaceWithClips('big', 'ENTERPRISE', 6);
     const small1 = await workspaceWithClips('small1', 'FREE', 1);
     const small2 = await workspaceWithClips('small2', 'FREE', 1);
     const order: string[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2 * (PAID_IN_A_ROW + 1); i++) {
       const task = await nextTask({ prisma, storage, queues: new Set(['render']) });
       if (!task) break;
       order.push(task.workspaceId);
@@ -185,9 +186,11 @@ describe('Worker queue across replicas', () => {
       await prisma.clipJob.update({ where: { id: task.subjectId }, data: { executionStatus: 'COMPLETED' } });
       releaseTask(task);
     }
-    // All three get a turn before the big workspace gets its second one.
-    expect(new Set(order.slice(0, 3))).toEqual(new Set([big.workspace.id, small1.workspace.id, small2.workspace.id]));
-    expect(order[3]).toBe(big.workspace.id);
+    // The paying workspace goes first, but Free gets every fifth pick: both small ones are served before its last clip.
+    const bigTurns = Array<string>(PAID_IN_A_ROW).fill(big.workspace.id);
+    expect(order.slice(0, PAID_IN_A_ROW)).toEqual(bigTurns);
+    expect(order[PAID_IN_A_ROW]).not.toBe(big.workspace.id);
+    expect(order).toEqual(expect.arrayContaining([small1.workspace.id, small2.workspace.id]));
   });
 
   it('pages past workspaces at their job limit, so none is out of reach', async () => {

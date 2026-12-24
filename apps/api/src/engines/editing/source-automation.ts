@@ -23,9 +23,9 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const PAYOFF = /\b(because|finally|turns out|instead|realized|won|discovered|solved)\b|क्योंकि|किनभने|किनकि|आखिरकार|अन्ततः|अन्त्यमा|एहसास|थाहा पायो|\b(?:porque|finalmente|acabou que|em vez disso|percebi|ganhei|ganhou|descobri|resolvi)(?![a-zà-ÿ])/i;
 import {
   AUTO_CLIP_LENGTHS, CLIP_LENGTH_CEILING_SEC, clipLengthsFor, longestClipSec, creativeSignalsFor, ruleCategory, ruleReactionScore, ruleReason, DEFAULT_SCORE_WEIGHTS, durationFitScore, engagementFromLearned, evaluateClipCompliance,
-  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, MATCH_STYLE_ID, parseCreativeSignals, parseRunStyle, planPriorityBoost, SAAS_PLANS, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
+  EXPLORATION_LEVELS, EXPLORATION_SD, fatigueOf, HIGHLIGHT_CATEGORIES, MATCH_STYLE_ID, parseCreativeSignals, parseRunStyle, planFor, planPriorityBoost, thompsonOrder, TOTAL_VALUE_WEIGHTS, totalValue,
   type ExplorationLevel, type RecentClip,
-  weightedScore, type CaptionStyleId, type ClipLengths, type PlanTier, type ScoreDimension, type ScoreWeights,
+  weightedScore, type CaptionStyleId, type ClipLengths, type ScoreDimension, type ScoreWeights,
 } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod, lapsedClipCeiling, refundClipQuota, reserveClipQuota } from '../../billing-period.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
@@ -769,6 +769,21 @@ export function waitsForRequest(video: {
  * Recordings waiting for analysis in one workspace: the ones asked for by hand first, then oldest first. With
  * `askedOnly`, none of those found by watching a channel.
  */
+/** Said on a recording that automatic clipping found and the plan does not clip by itself. */
+export const NOT_AUTOMATIC_MESSAGE = 'New videos start by themselves on Starter. Use "Find moments" to clip this one now.';
+
+/**
+ * On a plan without automation, recordings found by watching a channel do not start by themselves: the ones still
+ * waiting are set aside for "Find moments", so they never spend hours the person wanted for a video of their choice.
+ */
+export async function setAsideUnasked(prisma: PrismaClient, workspaceId: string) {
+  const { count } = await prisma.channelVideo.updateMany({
+    where: { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', requestedAt: null, analysisStartedAt: null, analysisCostJson: '{}', clips: { none: {} } },
+    data: { detectionStatus: 'SKIPPED', planHold: null, nextAutomationAttemptAt: null, automationError: NOT_AUTOMATIC_MESSAGE },
+  });
+  return count;
+}
+
 export async function readySources(prisma: PrismaClient, workspaceId: string, take = 8, askedOnly = false) {
   const now = new Date();
   const base = { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', AND: [askedOnly ? ASKED_FOR : MAY_ANALYZE] } satisfies Prisma.ChannelVideoWhereInput;
@@ -868,7 +883,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     let refinedOnly = false;
     if (!manifest && analyzer && (uploaded || isCreatorPlatformUrl(creator.platform, source.videoUrl))) {
       const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
-      const plan = SAAS_PLANS[(workspace?.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+      const plan = planFor(workspace);
       const remainingSec = plan.monthlyAnalysisHours * 3600 - (workspace?.analysisSecondsUsed ?? 0);
       // Held recordings resume by themselves once an upgrade or the monthly reset makes room (pipeline.ts). Moments-first
       // analysis makes no clips, so it still finds moments; only clipping one needs a clip left.
@@ -1070,7 +1085,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     // Moments first (the default): keep the moments and render none. A person picks which become clips
     // (clipMoment), and only those use the monthly clip quota. Autopilot renders every moment.
     // A replay pasted or a file uploaded by hand asked for clips of that one video: it is clipped whole, as before.
-    const clipMode = (await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { clipMode: true } }))?.clipMode;
+    const clipMode = (await ensureCurrentBillingPeriod(prisma, workspaceId))?.clipMode;
     const momentsFirst = clipMode !== 'AUTOPILOT' && !['UPLOAD', 'PASTED_REPLAY'].includes(source.detectionSource);
     if (!highlights.length && earlierClips.length && momentsFirst && !partial) {
       // Every moment left is one somebody already clipped: nothing new to pick.

@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient, Workspace } from '@prisma/client';
-import { SAAS_PLANS, type PlanTier, type SaasPlanDefinition } from '@clip-network/shared';
+import { FREE_PLAN_CHANGE, planFor, PREVIOUS_FREE_PLAN, SAAS_PLANS, type SaasPlanDefinition } from '@clip-network/shared';
 
 /**
  * Returns the UTC start of the current calendar month (YYYY-MM-01T00:00:00.000Z).
@@ -71,11 +71,11 @@ export interface EffectivePlan {
  * same standing rules as applyBillingStanding. Caps only block new items: nothing over a cap is removed.
  */
 export function effectivePlanFor(
-  workspace: Pick<Workspace, 'planTier' | 'subscriptionStatus'>,
+  workspace: Pick<Workspace, 'planTier' | 'subscriptionStatus' | 'createdAt'>,
   pastDueSince: Date | null,
   now = new Date(),
 ): EffectivePlan {
-  const stored = SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE;
+  const stored = planFor(workspace, now);
   if (stored.id === SAAS_PLANS.FREE.id || !isBillingLapsed(workspace.subscriptionStatus, pastDueSince, now)) {
     return { plan: stored, restricted: false };
   }
@@ -85,7 +85,7 @@ export function effectivePlanFor(
 /** effectivePlanFor, looking up when the payments started failing (only for a PAST_DUE workspace). */
 export async function effectivePlan(
   prisma: PrismaClient | Prisma.TransactionClient,
-  workspace: Pick<Workspace, 'id' | 'planTier' | 'subscriptionStatus'> | null,
+  workspace: Pick<Workspace, 'id' | 'planTier' | 'subscriptionStatus' | 'createdAt'> | null,
   now = new Date(),
 ): Promise<EffectivePlan> {
   if (!workspace) return { plan: SAAS_PLANS.FREE, restricted: false };
@@ -109,9 +109,44 @@ export async function ensureCurrentBillingPeriod(
   now = new Date(),
 ): Promise<Workspace | null> {
   const workspace = await loadCurrentBillingPeriod(prisma, workspaceId, now);
-  if (!workspace || workspace.subscriptionStatus === 'ACTIVE') return workspace;
+  if (!workspace) return null;
+  if (workspace.subscriptionStatus === 'ACTIVE') return withPlanAutomation(workspace, null, now);
   const pastDueSince = workspace.subscriptionStatus === 'PAST_DUE' ? await findPastDueSince(prisma, workspaceId) : null;
-  return applyBillingStanding(workspace, pastDueSince, now);
+  return withPlanAutomation(applyBillingStanding(workspace, pastDueSince, now), pastDueSince, now);
+}
+
+/** Autopilot reads as off on a plan without automation. The stored choice stays, so an upgrade brings it back. */
+function withPlanAutomation(workspace: Workspace, pastDueSince: Date | null, now: Date): Workspace {
+  if (effectivePlanFor(workspace, pastDueSince, now).plan.automation) return workspace;
+  return { ...workspace, autoPublishEnabled: false, autoApproveAfterHours: null, clipMode: 'MOMENTS' };
+}
+
+/** Whether the workspace's plan does work by itself: watching channels, Autopilot, posts at a set time. */
+export async function automationAllowed(db: Pick<PrismaClient, 'workspace' | 'subscriptionInvoice'>, workspaceId: string, now = new Date()) {
+  const workspace = await db.workspace.findUnique({
+    where: { id: workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true },
+  });
+  return (await effectivePlan(db as PrismaClient, workspace, now)).plan.automation;
+}
+
+const AUTOMATION_OFFERS = {
+  WATCH: 'Clipping every new stream by itself is part of Starter. On Free, paste a link and we clip it.',
+  AUTOPILOT: 'Autopilot is part of Starter. On Free, you approve each clip.',
+  SCHEDULE: 'Picking a posting time is part of Starter. On Free, you can post a clip right away.',
+} as const;
+
+/** The 402 answer when the plan does not include this automatic work, or null when it does. */
+export async function automationRefusal(db: PrismaClient, workspaceId: string, what: keyof typeof AUTOMATION_OFFERS) {
+  if (await automationAllowed(db, workspaceId)) return null;
+  return { success: false as const, errorCode: 'PLAN_LIMIT_REACHED' as const, error: AUTOMATION_OFFERS[what] };
+}
+
+/**
+ * Called when a plan with automation replaces one without: every channel is watched from this moment, so the
+ * recordings published while nobody was watching do not all start at once and spend the new plan's hours.
+ */
+export async function watchFromNow(db: Pick<PrismaClient, 'creatorAccount'>, workspaceId: string, now = new Date()) {
+  await db.creatorAccount.updateMany({ where: { workspaceId, watchNewRecordings: true, removedAt: null }, data: { watchStartedAt: now } });
 }
 
 async function loadCurrentBillingPeriod(
@@ -150,28 +185,34 @@ export async function lapsedClipCeiling(
   workspaceId: string,
   now = new Date(),
 ): Promise<number | null> {
-  const workspace = await db.workspace.findUnique({ where: { id: workspaceId }, select: { planTier: true, subscriptionStatus: true } });
+  const workspace = await db.workspace.findUnique({ where: { id: workspaceId }, select: { planTier: true, subscriptionStatus: true, createdAt: true } });
   if (!workspace || workspace.subscriptionStatus === 'ACTIVE') return null;
   const pastDueSince = workspace.subscriptionStatus === 'PAST_DUE' ? await findPastDueSince(db, workspaceId) : null;
   return effectivePlanFor(workspace, pastDueSince, now).restricted ? SAAS_PLANS.FREE.monthlyClipLimit : null;
 }
+
+type PlanLimits = Pick<SaasPlanDefinition, 'maxCreators' | 'maxSocialAccounts' | 'apiKeysAllowed'>;
 
 /**
  * The workspace as shown to its members, with the limits that apply now: a lapsed paid plan keeps its stored
  * plan (so the billing page can show it and offer to pay) but its clip limit and caps are the Free plan's.
  * limitsPlanTier names the plan whose caps apply; limitsRestricted is true while Free limits are in force.
  */
-export async function withEffectiveLimits<W extends Pick<Workspace, 'id' | 'planTier' | 'subscriptionStatus' | 'monthlyClipLimit'>>(
+export async function withEffectiveLimits<W extends Pick<Workspace, 'id' | 'planTier' | 'subscriptionStatus' | 'monthlyClipLimit' | 'createdAt'>>(
   db: PrismaClient | Prisma.TransactionClient,
   workspace: W,
   now = new Date(),
-): Promise<W & { limitsPlanTier: string; limitsRestricted: boolean }> {
+): Promise<W & { limitsPlanTier: string; limitsRestricted: boolean; automation: boolean; planChangesAt: string | null; limits: PlanLimits }> {
   const effective = await effectivePlan(db, workspace, now);
   return {
     ...workspace,
     monthlyClipLimit: effective.restricted ? Math.min(workspace.monthlyClipLimit, effective.plan.monthlyClipLimit) : workspace.monthlyClipLimit,
     limitsPlanTier: effective.plan.id,
     limitsRestricted: effective.restricted,
+    automation: effective.plan.automation,
+    limits: { maxCreators: effective.plan.maxCreators, maxSocialAccounts: effective.plan.maxSocialAccounts, apiKeysAllowed: effective.plan.apiKeysAllowed },
+    /** When this workspace's earlier Free limits end, while they still apply (FREE_PLAN_CHANGE). */
+    planChangesAt: effective.plan === PREVIOUS_FREE_PLAN ? new Date(FREE_PLAN_CHANGE.at).toISOString() : null,
   };
 }
 

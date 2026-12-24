@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { NotificationPreferencesSchema, SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { NotificationPreferencesSchema, planFor, SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { isLiveEmailConfigured, sendTransactionalEmail, type EmailClip, type EmailImage, type EmailStat } from '../integrations/email.js';
 import { emailClips, unsubscribeUrl } from './email-links.js';
 
@@ -17,7 +17,7 @@ import { emailClips, unsubscribeUrl } from './email-links.js';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 
-export type NudgeKey = 'nudge-replay' | 'nudge-autoclip' | 'nudge-autopilot';
+export type NudgeKey = 'nudge-starter' | 'nudge-replay' | 'nudge-autoclip' | 'nudge-autopilot';
 
 export interface NudgeState {
   ageMs: number;
@@ -25,12 +25,16 @@ export interface NudgeState {
   clipsReady: number;
   watchedChannels: number;
   autopilot: boolean;
+  /** Whether the plan watches channels and has Autopilot (Starter and up). */
+  automation: boolean;
 }
 
 /** The one onboarding nudge due for this state, or null. Pure, so the rules are tested on their own. */
 export function nextNudge(state: NudgeState): NudgeKey | null {
   const { ageMs } = state;
   if (ageMs >= HOUR && ageMs <= 2 * DAY && state.recordings === 0) return 'nudge-replay';
+  // Their first clips are ready and the plan stops at pasting: say once what the next plan does.
+  if (!state.automation) return ageMs >= 2 * DAY && ageMs <= 10 * DAY && state.clipsReady > 0 ? 'nudge-starter' : null;
   if (ageMs >= 2 * DAY && ageMs <= 7 * DAY && state.clipsReady > 0 && state.watchedChannels === 0) return 'nudge-autoclip';
   if (ageMs >= 5 * DAY && ageMs <= 12 * DAY && state.watchedChannels > 0 && !state.autopilot) return 'nudge-autopilot';
   return null;
@@ -41,6 +45,11 @@ export const NUDGES: Record<NudgeKey, { headline: string; message: string; label
     headline: 'Your first clip is one link away',
     message: 'Paste a link to one past stream or video. We find the strongest moment, frame it for phones and add the captions. You get an email when it is ready.',
     label: 'Paste a link', path: '/onboarding', step: 1, stepLabel: 'your first clip', image: 'clips',
+  },
+  'nudge-starter': {
+    headline: 'Your next stream could clip itself',
+    message: `Your first clips are ready. On Starter, every new stream on your channel is clipped without you pasting a link, and you get ${SAAS_PLANS.STARTER.monthlyClipLimit} clips a month for $${SAAS_PLANS.STARTER.priceMonthlyUsd}. If it is not for you, ask within 14 days and you get the money back.`,
+    label: 'See Starter', path: '/settings/billing', step: 2, stepLabel: 'clip every stream', image: 'autoClip',
   },
   'nudge-autoclip': {
     headline: 'Skip the pasting from now on',
@@ -112,7 +121,7 @@ type Send = typeof sendTransactionalEmail;
 
 interface Owner {
   userId: string; email: string; name: string; createdAt: Date; workspaceId: string; workspaceName: string;
-  autopilot: boolean; clipsUsed: number; clipLimit: number;
+  autopilot: boolean; automation: boolean; clipsUsed: number; clipLimit: number;
 }
 
 /** Whether the person left "Tips and weekly summary" on (on unless they turned it off). */
@@ -125,14 +134,14 @@ export function wantsTips(prefsJson: string) {
   }
 }
 
-async function owners(prisma: PrismaClient, where: Prisma.UserWhereInput, take: number): Promise<Owner[]> {
+async function owners(prisma: PrismaClient, where: Prisma.UserWhereInput, take: number, now = new Date()): Promise<Owner[]> {
   const users = await prisma.user.findMany({
     where: { ...where, status: 'ACTIVE', emailVerifiedAt: { not: null }, deletionScheduledAt: null },
     select: {
       id: true, email: true, name: true, createdAt: true, notificationPrefsJson: true,
       memberships: {
         where: { role: 'OWNER' }, take: 1,
-        select: { workspace: { select: { id: true, name: true, autoApproveAfterHours: true, clipsUsedThisPeriod: true, monthlyClipLimit: true, planTier: true } } },
+        select: { workspace: { select: { id: true, name: true, autoApproveAfterHours: true, clipsUsedThisPeriod: true, monthlyClipLimit: true, planTier: true, createdAt: true, subscriptionStatus: true } } },
       },
     },
     orderBy: { createdAt: 'asc' },
@@ -143,7 +152,7 @@ async function owners(prisma: PrismaClient, where: Prisma.UserWhereInput, take: 
     if (!ws || !wantsTips(u.notificationPrefsJson)) return [];
     return [{
       userId: u.id, email: u.email, name: u.name, createdAt: u.createdAt, workspaceId: ws.id, workspaceName: ws.name,
-      autopilot: ws.autoApproveAfterHours !== null, clipsUsed: ws.clipsUsedThisPeriod,
+      autopilot: ws.autoApproveAfterHours !== null, automation: ws.subscriptionStatus !== 'CANCELLED' && planFor(ws, now).automation, clipsUsed: ws.clipsUsedThisPeriod,
       clipLimit: ws.monthlyClipLimit || (SAAS_PLANS[ws.planTier as PlanTier] ?? SAAS_PLANS.FREE).monthlyClipLimit,
     }];
   });
@@ -183,14 +192,14 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
   };
 
   // Onboarding nudges: accounts between one hour and twelve days old.
-  const fresh = await owners(prisma, { createdAt: { gte: new Date(now.getTime() - 12 * DAY), lte: new Date(now.getTime() - HOUR) } }, 500);
+  const fresh = await owners(prisma, { createdAt: { gte: new Date(now.getTime() - 12 * DAY), lte: new Date(now.getTime() - HOUR) } }, 500, now);
   for (const owner of fresh) {
     const [recordings, clipsReady, watchedChannels] = await Promise.all([
       prisma.channelVideo.count({ where: { workspaceId: owner.workspaceId } }),
       prisma.clipJob.count({ where: { workspaceId: owner.workspaceId, executionStatus: 'COMPLETED' } }),
       prisma.creatorAccount.count({ where: { workspaceId: owner.workspaceId, watchNewRecordings: true } }),
     ]);
-    const key = nextNudge({ ageMs: now.getTime() - owner.createdAt.getTime(), recordings, clipsReady, watchedChannels, autopilot: owner.autopilot });
+    const key = nextNudge({ ageMs: now.getTime() - owner.createdAt.getTime(), recordings, clipsReady, watchedChannels, autopilot: owner.autopilot, automation: owner.automation });
     if (!key) continue;
     const nudge = NUDGES[key];
     if (await deliver(owner, key, nudge.headline, nudge.message, nudge.label, nudge.path, { progress: { step: nudge.step, label: nudge.stepLabel }, image: nudge.image })) result.nudges += 1;

@@ -1,5 +1,6 @@
 'use client';
 
+import { PlanOffer, useAutomationPlan } from '@/components/PlanOffer';
 import React, { useCallback, useEffect, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -38,13 +39,15 @@ export function ReviewOptions({ note, onNote, postAt, onPostAt, busy, onAskForCh
   onAskForChanges: () => void;
   onApproveOnly?: (() => void) | undefined;
 }) {
+  const automation = useAutomationPlan();
   return (
     <details className="group/more border-t border-border pt-1">
       <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronDown aria-hidden className="h-4 w-4 -rotate-90 transition-transform group-open/more:rotate-0 motion-reduce:transition-none" /> More options
       </summary>
       <div className="space-y-4 pt-2">
-        {onPostAt && (
+        {onPostAt && !automation && <PlanOffer>Clips post as soon as you approve. Picking a time is part of Starter.</PlanOffer>}
+        {onPostAt && automation && (
           <div className="space-y-1">
             <Label htmlFor="review-post-at">Post at a time</Label>
             <div className="flex flex-wrap items-center gap-2">

@@ -30,6 +30,11 @@ export interface SaasPlanDefinition {
    * LIVE_CLIPPING=youtube. Every live window is transcribed (live streams have no captions), so paid plans only.
    */
   liveClipping: boolean;
+  /**
+   * Work that happens without the person: clipping each new recording of a channel, Autopilot, and posts at a set
+   * time. Free makes the same clips, one pasted link at a time.
+   */
+  automation: boolean;
   highlighted?: boolean;
 }
 
@@ -37,21 +42,22 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
   FREE: {
     id: 'FREE',
     name: 'Free',
-    tagline: 'Try Clip Network on your first channel.',
+    tagline: 'Paste a link and see what we find.',
     priceMonthlyUsd: 0,
     priceYearlyUsd: 0,
     monthlyClipLimit: 10,
-    monthlyAnalysisHours: 5,
+    monthlyAnalysisHours: 2,
     maxRecordingHours: 2,
     workerConcurrency: 1,
-    maxCreators: 2,
-    maxSocialAccounts: 2,
+    maxCreators: 5,
+    maxSocialAccounts: 1,
     apiKeysAllowed: 1,
     liveClipping: false,
+    automation: false,
     features: [
-      '5 hours of recordings checked a month',
-      'Recordings up to 2 hours long',
-      'Every editing style, brand checks and Autopilot',
+      'Clip any video you paste or upload',
+      'Every editing style, full quality, no watermark',
+      'Post to one account when you are ready',
     ],
   },
   STARTER: {
@@ -68,10 +74,11 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     maxSocialAccounts: 10,
     apiKeysAllowed: 3,
     liveClipping: true,
+    automation: true,
     features: [
-      '40 hours of recordings checked a month',
-      'Recordings up to 6 hours long',
-      'Every editing style, brand checks and Autopilot',
+      'New streams clipped automatically',
+      'Autopilot and scheduled posts',
+      'Ahead of Free in the queue',
     ],
   },
   PRO: {
@@ -89,30 +96,54 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 10,
     highlighted: true,
     liveClipping: true,
+    automation: true,
     features: [
-      '200 hours of recordings checked a month',
-      'Recordings up to 12 hours long',
-      'Makes 2 clips at a time (Free and Starter: 1)',
+      'Everything in Starter',
+      'Makes 2 clips at a time',
+      'Ahead of Starter in the queue',
     ],
   },
   ENTERPRISE: {
     id: 'ENTERPRISE',
     name: 'Enterprise',
-    tagline: 'For networks that need up to 5,000 clips a month.',
+    tagline: 'For networks that need up to 1,500 clips a month.',
     priceMonthlyUsd: 299,
     priceYearlyUsd: 2990,
-    monthlyClipLimit: 5000,
-    monthlyAnalysisHours: 2000,
+    monthlyClipLimit: 1500,
+    monthlyAnalysisHours: 500,
     maxRecordingHours: 24,
     workerConcurrency: 4,
     maxCreators: 500,
     maxSocialAccounts: 500,
     apiKeysAllowed: 50,
     liveClipping: true,
+    automation: true,
     features: [
-      '2,000 hours of recordings checked a month',
-      'Recordings up to 24 hours long',
+      'Everything in Pro',
       'Makes 4 clips at a time',
+      'First in the queue',
     ],
   },
 };
+
+/**
+ * The Free plan changed on 25 December 2026. Workspaces that existed by then were told in the app and keep the
+ * earlier limits until the month resets on 1 January 2027; anyone who signed up later has the new ones at once.
+ */
+export const FREE_PLAN_CHANGE = {
+  signedUpBefore: Date.parse('2026-12-26T00:00:00Z'),
+  at: Date.parse('2027-01-01T00:00:00Z'),
+};
+
+/** Free as it was before FREE_PLAN_CHANGE. */
+export const PREVIOUS_FREE_PLAN: SaasPlanDefinition = {
+  ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxCreators: 2, maxSocialAccounts: 2, automation: true,
+};
+
+/** The plan a workspace has now, by its stored tier and when it signed up. An unknown tier gets Free. */
+export function planFor(workspace: { planTier?: string | null; createdAt?: Date | string | null } | null | undefined, now = new Date()): SaasPlanDefinition {
+  const plan = SAAS_PLANS[(workspace?.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+  if (plan.id !== 'FREE' || !workspace?.createdAt) return plan;
+  const early = new Date(workspace.createdAt).getTime() < FREE_PLAN_CHANGE.signedUpBefore;
+  return early && now.getTime() < FREE_PLAN_CHANGE.at ? PREVIOUS_FREE_PLAN : plan;
+}

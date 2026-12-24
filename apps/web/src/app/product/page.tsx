@@ -124,7 +124,7 @@ const FEATURES: { code: string; label: string; title: string; body: string; src:
   },
   {
     code: '00:04', label: 'Approval', title: 'Manual approval by default.',
-    body: 'Your team reviews clips in the approval queue by default. With Autopilot enabled, clips that pass your checks can post to eligible accounts. Flagged clips still wait for a person.',
+    body: 'Your team reviews clips in the approval queue by default. With Autopilot enabled (Starter and up), clips that pass your checks can post to eligible accounts. Flagged clips still wait for a person.',
     src: '/media/posted/double-coverage-2',
     overlay: (
       <div className="grid grid-cols-2 gap-2">

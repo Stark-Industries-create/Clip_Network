@@ -11,7 +11,7 @@ import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
 import { analyzeSource } from '../engines/editing/source-automation.js';
-import { hasRoomFor, nextTask, orderByPlanTurn, PLAN_TURN_HEADSTART_MS, releaseTask, type PoolTask } from '../services/worker-pool.js';
+import { hasRoomFor, nextTask, orderByPlanTurn, PLAN_TURN_HEADSTART_MS, PAID_IN_A_ROW, releaseTask, resetAskedTurns, type PoolTask } from '../services/worker-pool.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-worker-pool-plan.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -38,6 +38,7 @@ describe('Plan-tier queue priority and per-kind job caps', () => {
 
   // Every test starts from an empty queue, so only its own workspaces compete.
   beforeEach(async () => {
+    resetAskedTurns();
     await prisma.workspace.deleteMany({});
   });
 
@@ -100,32 +101,37 @@ describe('Plan-tier queue priority and per-kind job caps', () => {
     const now = Date.now();
     const at = (msAgo: number | null) => msAgo === null ? null : new Date(now - msAgo);
     const order = orderByPlanTurn([
-      { id: 'free-10s', planTier: 'FREE', lastServedAt: at(10_000) },
-      { id: 'ent-5s', planTier: 'ENTERPRISE', lastServedAt: at(5_000) },
-      { id: 'free-60s', planTier: 'FREE', lastServedAt: at(60_000) },
+      { id: 'free-2m', planTier: 'FREE', lastServedAt: at(120_000) },
+      { id: 'ent-1m', planTier: 'ENTERPRISE', lastServedAt: at(60_000) },
+      { id: 'free-1h', planTier: 'FREE', lastServedAt: at(3_600_000) },
       { id: 'pro-new', planTier: 'PRO', lastServedAt: at(null) },
       { id: 'free-new', planTier: 'FREE', lastServedAt: at(null) },
     ]).map((w) => w.id);
-    // Never served first (paid before free), then Enterprise's 18 s headstart puts it before a Free workspace served
-    // 5 s earlier, but never before one that has waited longer than the headstart.
-    expect(PLAN_TURN_HEADSTART_MS * PLAN_PRIORITY_BOOST.ENTERPRISE).toBe(18_000);
-    expect(order).toEqual(['pro-new', 'free-new', 'free-60s', 'ent-5s', 'free-10s']);
+    // Never served first (paid before free), then Enterprise's 18 min headstart puts it before a Free workspace served
+    // a minute earlier, but never before one that has waited longer than the headstart.
+    expect(PLAN_TURN_HEADSTART_MS * PLAN_PRIORITY_BOOST.ENTERPRISE).toBe(18 * 60_000);
+    expect(order).toEqual(['pro-new', 'free-new', 'free-1h', 'ent-1m', 'free-2m']);
   });
 
-  it('serves an Enterprise workspace before a Free one served a little earlier, but never starves Free', async () => {
+  it('picks paying workspaces first, however long Free has waited, and still gives Free a turn', async () => {
     const now = Date.now();
-    const free = await workspace('free', 'FREE', new Date(now - 10_000), { clips: 1 });
-    const enterprise = await workspace('ent', 'ENTERPRISE', new Date(now - 5_000), { clips: 1 });
-    expect((await take())?.workspaceId).toBe(enterprise.workspace.id);
-    expect((await take())?.workspaceId).toBe(free.workspace.id);
+    const free = await workspace('free', 'FREE', new Date(now - 24 * 3_600_000), { clips: 2 });
+    const paid = [];
+    for (let i = 0; i < PAID_IN_A_ROW + 1; i++) paid.push((await workspace(`starter${i}`, 'STARTER', new Date(now - 5_000 + i), { clips: 1 })).workspace.id);
+    const order = [];
+    for (let i = 0; i < PAID_IN_A_ROW + 2; i++) order.push((await take())?.workspaceId);
+    expect(order).toEqual([...paid.slice(0, PAID_IN_A_ROW), free.workspace.id, paid[PAID_IN_A_ROW]]);
+  });
 
-    // A Free workspace that has waited longer than the headstart goes first.
-    await prisma.workspace.deleteMany({});
-    for (const task of taken) releaseTask(task);
-    taken = [];
-    const waited = await workspace('waited', 'FREE', new Date(now - 60_000), { clips: 1 });
-    await workspace('ent2', 'ENTERPRISE', new Date(now - 5_000), { clips: 1 });
-    expect((await take())?.workspaceId).toBe(waited.workspace.id);
+  it('gives a plan whose payment lapsed no head start', async () => {
+    const now = Date.now();
+    const free = await workspace('free', 'FREE', new Date(now - 60_000), { clips: 1 });
+    const lapsed = await workspace('lapsed', 'PRO', new Date(now - 5_000), { clips: 1 });
+    await prisma.workspace.update({ where: { id: lapsed.workspace.id }, data: { subscriptionStatus: 'PAST_DUE' } });
+    await prisma.subscriptionInvoice.create({ data: { workspaceId: lapsed.workspace.id, externalEventId: 'evt_lapsed', planTier: 'PRO', amountCents: 9900,
+      status: 'FAILED', createdAt: new Date(now - 30 * 86_400_000) } });
+    expect((await take())?.workspaceId).toBe(free.workspace.id);
+    expect((await take())?.workspaceId).toBe(lapsed.workspace.id);
   });
 
   it('runs one analysis and up to the plan render cap per workspace (Pro)', async () => {

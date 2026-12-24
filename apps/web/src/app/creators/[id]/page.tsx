@@ -1,5 +1,6 @@
 'use client';
 
+import { checkoutHref } from '@/lib/upgrade';
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
@@ -116,7 +117,8 @@ export default function CreatorDetailPage() {
       // Switching watching on starts from now, the same as on the creators list.
       const watch = await apiRequest(`/api/v1/creators/${id}/watch`, { method: 'POST', token, body: { enabled: true } });
       if (!watch.ok) {
-        notify(typeof watch.json.error === 'string' ? watch.json.error : 'Could not turn on auto-clip. Try again.', 'error');
+        notify(typeof watch.json.error === 'string' ? watch.json.error : 'Could not turn on auto-clip. Try again.', 'error',
+          watch.status === 402 ? { label: 'Get Starter', href: checkoutHref('STARTER') } : undefined);
         setSaving(false);
         return;
       }

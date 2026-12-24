@@ -36,7 +36,7 @@ export const BROADCASTS_PER_DAY = 3;
 // ---------------------------------------------------------------------------------------------------------------
 // Templates
 
-type NudgeKey = 'nudge-replay' | 'nudge-autoclip' | 'nudge-autopilot';
+type NudgeKey = 'nudge-starter' | 'nudge-replay' | 'nudge-autoclip' | 'nudge-autopilot';
 
 interface TemplateSample {
   id: string;
@@ -50,6 +50,7 @@ interface TemplateSample {
 
 const NUDGE_INFO: Record<NudgeKey, { name: string; trigger: string }> = {
   'nudge-replay': { name: 'First clip nudge', trigger: 'From 1 hour to 2 days after sign-up, while no stream has been added.' },
+  'nudge-starter': { name: 'Starter nudge', trigger: 'Days 2 to 10, when clips are ready and the plan has no automatic clipping.' },
   'nudge-autoclip': { name: 'Auto-clip nudge', trigger: 'Days 2 to 7, when clips are ready but no channel is watched for new videos.' },
   'nudge-autopilot': { name: 'Autopilot nudge', trigger: 'Days 5 to 12, when a channel is watched but Autopilot is off.' },
 };

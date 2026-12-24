@@ -176,7 +176,7 @@ async function filterOptions(prisma: PrismaClient, workspaceId: string) {
 export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, query: AnalyticsQuery) {
   const { posts, clips, when } = await loadFiltered(prisma, workspaceId, query);
   const [workspace, detectedVideosCount, creators, options] = await Promise.all([
-    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, clipsUsedThisPeriod: true, monthlyClipLimit: true } })
+    prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true, clipsUsedThisPeriod: true, monthlyClipLimit: true } })
       .then((row) => row && withEffectiveLimits(prisma, row)),
     prisma.channelVideo.count({ where: {
       workspaceId, ...(query.creatorId ? { creatorId: query.creatorId } : {}), ...(when ? { detectedAt: when } : {}),

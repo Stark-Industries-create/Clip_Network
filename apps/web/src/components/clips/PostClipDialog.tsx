@@ -1,5 +1,6 @@
 'use client';
 
+import { PlanOffer, useAutomationPlan } from '@/components/PlanOffer';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { CalendarClock, Loader2, Send } from 'lucide-react';
@@ -40,6 +41,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
   onDone?: () => Promise<void> | void;
 }) {
   const { token, notify, permissions } = useAuth();
+  const automation = useAutomationPlan();
   const canReview = permissions.includes('clip.review');
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   const [already, setAlready] = useState<Set<string>>(new Set());
@@ -308,7 +310,8 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
                 </button>
               ))}
             </div>
-            {later && (
+            {later && !automation && <PlanOffer>Picking a time is part of Starter.</PlanOffer>}
+            {later && automation && (
               <div>
                 <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} disabled={busy} aria-label="Posting time"
                   min={toLocalInput(new Date().toISOString())} />

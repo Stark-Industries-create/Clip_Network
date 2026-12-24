@@ -1,5 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
-import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { planFor } from '@clip-network/shared';
 import { ensureCurrentBillingPeriod } from '../../billing-period.js';
 
 /**
@@ -79,7 +79,7 @@ export async function clipEstimate(prisma: PrismaClient, workspaceId: string, vi
   if (!video) return null;
   const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
   if (!workspace) return null;
-  const plan = SAAS_PLANS[(workspace.planTier ?? 'FREE') as PlanTier] ?? SAAS_PLANS.FREE;
+  const plan = planFor(workspace);
   const estimate = estimateClipping({
     videoId: video.id, title: video.title,
     // A pasted replay with a chosen part uses that part's length.

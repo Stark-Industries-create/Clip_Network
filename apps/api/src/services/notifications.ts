@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { NotificationPreferencesSchema, SAAS_PLANS, type NotificationPreferences, type PlanTier, type WorkspaceRole } from '@clip-network/shared';
+import { NotificationPreferencesSchema, planFor, type NotificationPreferences, type WorkspaceRole } from '@clip-network/shared';
 import { isLiveEmailConfigured, sendTransactionalEmail } from '../integrations/email.js';
 import { roleCan } from '../permissions.js';
 import { emailClips } from './email-links.js';
@@ -198,7 +198,7 @@ export async function collectEvents(
     }),
     prisma.workspace.findMany({
       where: { OR: [{ clipsUsedThisPeriod: { gt: 0 } }, { analysisSecondsUsed: { gt: 0 } }] },
-      select: { id: true, planTier: true, monthlyClipLimit: true, clipsUsedThisPeriod: true, analysisSecondsUsed: true, periodResetAt: true },
+      select: { id: true, planTier: true, createdAt: true, monthlyClipLimit: true, clipsUsedThisPeriod: true, analysisSecondsUsed: true, periodResetAt: true },
     }),
     // Recordings whose first clip just finished: one alert for the whole recording, not one per clip.
     prisma.channelVideo.findMany({
@@ -298,7 +298,7 @@ export async function collectEvents(
       events.push({
         workspaceId: workspace.id, kind: 'PLAN_NEARLY_USED', dedupeKey: `plan-clips-full:${period}`,
         title: 'You have used all your clips this month',
-        body: `All ${workspace.monthlyClipLimit} clips are used. New clips start again on ${next.toUTCString().slice(5, 16)}, or upgrade to keep clipping now.`,
+        body: `All ${workspace.monthlyClipLimit} clips are used. New clips start again on ${next.toUTCString().slice(5, 16)}, or keep clipping today with a bigger plan.`,
         link: '/settings/billing',
       });
     }
@@ -310,7 +310,7 @@ export async function collectEvents(
         link: '/settings/billing',
       });
     }
-    const hours = (SAAS_PLANS[workspace.planTier as PlanTier] ?? SAAS_PLANS.FREE).monthlyAnalysisHours;
+    const hours = planFor(workspace, now).monthlyAnalysisHours;
     if (hours > 0 && workspace.analysisSecondsUsed >= PLAN_WARNING_SHARE * hours * 3600) {
       const used = Math.round((workspace.analysisSecondsUsed / 3600) * 10) / 10;
       events.push({

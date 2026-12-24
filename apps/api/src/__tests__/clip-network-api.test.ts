@@ -12,6 +12,7 @@ import { computeWebhookSignature } from '../auth.js';
 import { syncSourceConnectorSubscriptions } from '../integrations/source-connector.js';
 import { getS3StorageConfig } from '../integrations/storage.js';
 import { processWorkspaceSources, selectHighlight } from '../engines/editing/source-automation.js';
+import { SAAS_PLANS } from '@clip-network/shared';
 import { scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
 import { recordWorkerHeartbeat, resumePlanHolds } from '../engines/distribution/pipeline.js';
 import * as renderService from '../engines/editing/render-clip.js';
@@ -1054,7 +1055,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       payload: { planTier: 'ENTERPRISE', subscriptionStatus: 'ACTIVE' },
     });
     expect(override.statusCode).toBe(200);
-    expect(override.json().data.monthlyClipLimit).toBe(5000);
+    expect(override.json().data.monthlyClipLimit).toBe(SAAS_PLANS.ENTERPRISE.monthlyClipLimit);
 
     const jobs = await app.inject({
       method: 'GET',

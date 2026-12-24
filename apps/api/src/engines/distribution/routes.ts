@@ -14,7 +14,7 @@ import {
 import { encryptSecret } from '@clip-network/shared/crypto';
 import { captionTemplateError } from '@clip-network/shared';
 import { requireAuth, requirePermission } from '../../auth.js';
-import { effectivePlan, planLimitError } from '../../billing-period.js';
+import { automationRefusal, effectivePlan, planLimitError } from '../../billing-period.js';
 import { changePlatformSchedule, ensureRoutePosts, refreshAccount, schedulingPlatform, UNCONFIRMED_MESSAGE } from './publish-clip.js';
 import { fetchDirectProfile, readDirectCredential } from '../../integrations/direct-social.js';
 import { createPresignedS3Url, getS3StorageConfig } from '../../integrations/storage.js';
@@ -551,6 +551,9 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
       if (at) {
         const problem = scheduleProblem(at);
         if (problem) return reply.status(400).send({ success: false, error: problem });
+        // A post that already has a time can be moved on any plan; giving one its first time is part of Starter.
+        const refusal = post.scheduledFor ? null : await automationRefusal(prisma, ctx.workspaceId, 'SCHEDULE');
+        if (refusal) return reply.status(402).send(refusal);
       }
       const approved = post.clipJob.approvalStatus === 'APPROVED';
       data.scheduledFor = at;
@@ -656,6 +659,8 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     if (at) {
       const problem = scheduleProblem(at);
       if (problem) return reply.status(400).send({ success: false, error: problem });
+      const refusal = await automationRefusal(prisma, ctx.workspaceId, 'SCHEDULE');
+      if (refusal) return reply.status(402).send(refusal);
     }
     const ids = [...new Set(d.socialAccountIds)];
     const accounts = inOrder(ids, await prisma.socialAccount.findMany({

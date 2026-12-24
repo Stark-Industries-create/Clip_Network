@@ -1,5 +1,6 @@
 'use client';
 
+import { useAutomationHref, useAutomationPlan } from '@/components/PlanOffer';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Plane } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,8 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
   const { token, notify, workspaceRole } = useAuth();
   const [automation, setAutomation] = useState<Automation | null>(null);
   const [busy, setBusy] = useState(false);
+  const included = useAutomationPlan();
+  const starterHref = useAutomationHref();
   const canManage = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
 
   const load = useCallback(async () => {
@@ -88,7 +91,9 @@ export function AutopilotButton({ onChange }: { onChange?: (automation: Automati
         disabled={busy || blocked}
         title={title}
         aria-pressed={on}
-        onClick={() => void (on
+        onClick={() => void (!on && !included
+          ? notify('Autopilot approves and posts clips for you. It is part of Starter.', 'info', { label: 'Get Starter', href: starterHref })
+          : on
           ? save({ autoPublishEnabled: false, autoApproveAfterHours: null }, 'Autopilot off. Clips wait for your approval.')
           // Include every account only when none is included, so accounts someone left out stay out.
           : save({ autoPublishEnabled: true, autoApproveAfterHours: hours, postToAllAccounts: automation.autoPostingAccounts === 0 },

@@ -18,15 +18,23 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 
 const included = () => <Check className="h-4 w-4" aria-label="Included" />;
 
+const automated = (plan: PlanDef) => (plan.automation ? included() : <span className="text-muted-foreground">No</span>);
+const QUEUE: Record<PlanDef['id'], string> = { FREE: 'Standard', STARTER: 'Priority', PRO: 'Higher', ENTERPRISE: 'First' };
+
 const COMPARED: { name: string; value: (plan: PlanDef) => React.ReactNode }[] = [
   { name: 'Hours of streams a month', value: (p) => streamHoursFor(p.id).toLocaleString('en-US') },
   { name: 'Longest recording', value: (p) => `${recordingHoursFor(p.id)} hours` },
   { name: 'Clips a month', value: (p) => p.monthlyClipLimit.toLocaleString('en-US') },
+  { name: 'Clips new streams automatically', value: automated },
+  { name: 'Autopilot', value: automated },
+  { name: 'Scheduled posts', value: automated },
+  { name: 'Place in the queue', value: (p) => QUEUE[p.id] },
   { name: 'Creators', value: (p) => p.maxCreators },
   { name: 'Social accounts', value: (p) => p.maxSocialAccounts },
   { name: 'Clips made at a time', value: (p) => clipsAtOnceFor(p.id) },
   { name: 'API keys', value: (p) => p.apiKeysAllowed },
   { name: 'All editing styles', value: included },
+  { name: 'No watermark', value: included },
   { name: 'Brand checks and approval', value: included },
 ];
 

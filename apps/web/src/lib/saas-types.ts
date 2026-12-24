@@ -37,6 +37,12 @@ export interface SaasWorkspace {
   limitsPlanTier?: 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
   /** True while an overdue or cancelled paid plan is held to Free limits. */
   limitsRestricted?: boolean;
+  /** False on Free: no automatic clipping, Autopilot or scheduled posts. */
+  automation?: boolean;
+  /** When this workspace's earlier Free limits end, while they still apply. */
+  planChangesAt?: string | null;
+  /** The caps that apply now. */
+  limits?: { maxCreators: number; maxSocialAccounts: number; apiKeysAllowed: number };
 }
 
 export interface PlanDef {
@@ -45,6 +51,8 @@ export interface PlanDef {
   tagline: string;
   priceMonthlyUsd: number;
   monthlyClipLimit: number;
+  monthlyAnalysisHours?: number;
+  automation?: boolean;
   maxCreators: number;
   maxSocialAccounts: number;
   apiKeysAllowed: number;

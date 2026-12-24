@@ -120,7 +120,7 @@ export default function LandingPage() {
             <div className="space-y-5">
               <h2 className={HEADING}>Nothing posts without your OK.</h2>
               <p className="max-w-md text-lg leading-relaxed text-muted-foreground">
-                Every clip is checked against your rules, then waits for you. Turn on Autopilot only for the accounts you trust it with.
+                Every clip is checked against your rules, then waits for you. Autopilot, on Starter and up, runs only for the accounts you trust it with.
               </p>
             </div>
             <ApprovalFigure />

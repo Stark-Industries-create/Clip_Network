@@ -60,7 +60,7 @@ import {
   createPresignedS3Url,
   getS3StorageConfig,
 } from '../../integrations/storage.js';
-import { effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, reserveClipQuota } from '../../billing-period.js';
+import { automationAllowed, automationRefusal, effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, reserveClipQuota } from '../../billing-period.js';
 import { clipEstimate } from './clip-estimate.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 
@@ -216,10 +216,13 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     ]);
     const clipsOf = new Map(clipCounts.map((row) => [row.creatorId, row._count._all]));
     const videosOf = new Map(videoCounts.map((row) => [row.creatorId, row._count._all]));
+    const automation = await automationAllowed(prisma, ctx.workspaceId);
     return {
       success: true,
       data: creators.map((c) => ({
         ...c,
+        // The stored choice stays for an upgrade; what shows is what happens now.
+        watchNewRecordings: c.watchNewRecordings && automation,
         _count: { clips: clipsOf.get(c.id) ?? 0, channelVideos: videosOf.get(c.id) ?? 0 },
         tags: JSON.parse(c.tagsJson) as string[],
         requiredTopics: JSON.parse(c.requiredTopicsJson) as string[],
@@ -335,6 +338,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       success: true,
       data: {
         ...creator,
+        watchNewRecordings: creator.watchNewRecordings && await automationAllowed(prisma, ctx.workspaceId),
         clipCount: await prisma.clipJob.count({ where: { creatorId: creator.id, workspaceId: ctx.workspaceId } }),
         tags: JSON.parse(creator.tagsJson) as string[],
         requiredTopics: JSON.parse(creator.requiredTopicsJson) as string[],
@@ -1161,6 +1165,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       if (parsed.data.decision !== 'APPROVED') {
         return reply.status(400).send({ success: false, error: 'Only an approval can have a posting time.' });
       }
+      const refusal = await automationRefusal(prisma, ctx.workspaceId, 'SCHEDULE');
+      if (refusal) return reply.status(402).send(refusal);
     }
     const result = await decideClip(ctx, clipId, parsed.data.decision, parsed.data.notes, scheduledFor);
     if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
@@ -2011,6 +2017,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       const problem = Number.isNaN(scheduledFor.getTime()) ? 'Pick a valid posting time.' : scheduleProblem(scheduledFor);
       if (problem) return reply.status(400).send({ success: false, error: problem });
       if (!post) return reply.status(400).send({ success: false, error: 'Only a clip that is posted can have a posting time.' });
+      const refusal = await automationRefusal(prisma, ctx.workspaceId, 'SCHEDULE');
+      if (refusal) return reply.status(402).send(refusal);
     }
     const result = await clipMoment(prisma, {
       workspaceId: ctx.workspaceId, highlightId, post, scheduledFor,
@@ -2079,7 +2087,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (video.clipJobId || !['SKIPPED', 'DETECTED'].includes(video.detectionStatus)) {
       return reply.status(409).send({ success: false, error: 'This video is already clipped or being processed.' });
     }
-    const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true } });
+    const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true } });
     const { plan } = await effectivePlan(prisma, workspace);
     const maxSec = plan.maxRecordingHours * 3600;
     const durationSec = video.durationSec ?? 0;
@@ -2334,6 +2342,14 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
     const body = (request.body ?? {}) as { creatorId?: string };
+    // Twitch and Kick are listed by the worker, which on a plan without automation reads a channel once. Asking for a
+    // check makes it read the channel again.
+    if (!await automationAllowed(prisma, ctx.workspaceId)) {
+      await prisma.creatorAccount.updateMany({
+        where: { workspaceId: ctx.workspaceId, removedAt: null, platform: { in: ['TWITCH', 'KICK'] }, ...(body.creatorId ? { id: body.creatorId } : {}) },
+        data: { discoveryCursor: null },
+      });
+    }
 
     const result = await scanWorkspaceChannels({
       prisma,

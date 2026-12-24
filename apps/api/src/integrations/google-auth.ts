@@ -1,4 +1,5 @@
 import { signupAllowed, WAITLIST_CLOSED_MESSAGE } from '../waitlist-routes.js';
+import { signupRefusal } from '../services/signup-checks.js';
 import { signupAttribution } from '../services/signup-attribution.js';
 import { linkReferral } from '../services/referrals.js';
 import { countryFromRequest } from '../services/geo-country.js';
@@ -164,6 +165,8 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     if (!(await signupAllowed(prisma, email))) {
       return reply.status(403).send({ success: false, errorCode: 'WAITLIST_ONLY', error: WAITLIST_CLOSED_MESSAGE });
     }
+    const refused = await signupRefusal(prisma, email, { google: true });
+    if (refused) return reply.status(refused.status).send({ success: false, errorCode: refused.errorCode, error: refused.error });
     const name = (profile.name?.trim() || email.split('@')[0] || 'Creator').slice(0, 100);
     const workspaceName = `${name.split(' ')[0]}'s Studio`;
     const free = SAAS_PLANS.FREE;

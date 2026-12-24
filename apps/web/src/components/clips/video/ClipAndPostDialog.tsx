@@ -1,5 +1,6 @@
 'use client';
 
+import { PlanOffer, useAutomationPlan } from '@/components/PlanOffer';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -44,6 +45,7 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
   onRetry: () => void;
   onSubmit: (moment: Moment, accountIds: string[], scheduledFor: string | null) => void;
 }) {
+  const automation = useAutomationPlan();
   const [picked, setPicked] = useState<string[]>([]);
   const [later, setLater] = useState(false);
   const [when, setWhen] = useState('');
@@ -142,7 +144,8 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
                 </Button>
               ))}
             </div>
-            {later && (
+            {later && !automation && <PlanOffer>Picking a time is part of Starter.</PlanOffer>}
+            {later && automation && (
               <div>
                 <Input type="datetime-local" value={when} onChange={(event) => { setWhen(event.target.value); setError(''); }} aria-label="Posting time" />
                 <p className="mt-1 text-xs text-muted-foreground">Your time zone: {timeZoneName()}</p>

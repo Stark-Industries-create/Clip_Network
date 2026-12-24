@@ -15,23 +15,24 @@ const DB_PATH = join(process.cwd(), 'data', 'test-billing-standing.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
 
 describe('effectivePlanFor', () => {
-  const now = new Date('2026-12-01T00:00:00Z');
+  const now = new Date('2027-02-01T00:00:00Z');
+  const signedUp = new Date('2026-11-01T00:00:00Z');
   const lapsedSince = new Date(now.getTime() - PAST_DUE_GRACE_MS - 60_000);
   const recentSince = new Date(now.getTime() - 60_000);
 
   it('keeps the paid plan while active, within the grace period, or with no failed payment on record', () => {
-    expect(effectivePlanFor({ planTier: 'PRO', subscriptionStatus: 'ACTIVE' }, null, now)).toEqual({ plan: SAAS_PLANS.PRO, restricted: false });
-    expect(effectivePlanFor({ planTier: 'PRO', subscriptionStatus: 'PAST_DUE' }, recentSince, now)).toEqual({ plan: SAAS_PLANS.PRO, restricted: false });
-    expect(effectivePlanFor({ planTier: 'PRO', subscriptionStatus: 'PAST_DUE' }, null, now)).toEqual({ plan: SAAS_PLANS.PRO, restricted: false });
+    expect(effectivePlanFor({ createdAt: signedUp, planTier: 'PRO', subscriptionStatus: 'ACTIVE' }, null, now)).toEqual({ plan: SAAS_PLANS.PRO, restricted: false });
+    expect(effectivePlanFor({ createdAt: signedUp, planTier: 'PRO', subscriptionStatus: 'PAST_DUE' }, recentSince, now)).toEqual({ plan: SAAS_PLANS.PRO, restricted: false });
+    expect(effectivePlanFor({ createdAt: signedUp, planTier: 'PRO', subscriptionStatus: 'PAST_DUE' }, null, now)).toEqual({ plan: SAAS_PLANS.PRO, restricted: false });
   });
 
   it('holds a paid plan to Free when past due beyond the grace period or cancelled', () => {
-    expect(effectivePlanFor({ planTier: 'PRO', subscriptionStatus: 'PAST_DUE' }, lapsedSince, now)).toEqual({ plan: SAAS_PLANS.FREE, restricted: true });
-    expect(effectivePlanFor({ planTier: 'ENTERPRISE', subscriptionStatus: 'CANCELLED' }, null, now)).toEqual({ plan: SAAS_PLANS.FREE, restricted: true });
+    expect(effectivePlanFor({ createdAt: signedUp, planTier: 'PRO', subscriptionStatus: 'PAST_DUE' }, lapsedSince, now)).toEqual({ plan: SAAS_PLANS.FREE, restricted: true });
+    expect(effectivePlanFor({ createdAt: signedUp, planTier: 'ENTERPRISE', subscriptionStatus: 'CANCELLED' }, null, now)).toEqual({ plan: SAAS_PLANS.FREE, restricted: true });
     // A Free workspace is never "restricted": its own limits already apply.
-    expect(effectivePlanFor({ planTier: 'FREE', subscriptionStatus: 'CANCELLED' }, null, now)).toEqual({ plan: SAAS_PLANS.FREE, restricted: false });
+    expect(effectivePlanFor({ createdAt: signedUp, planTier: 'FREE', subscriptionStatus: 'CANCELLED' }, null, now)).toEqual({ plan: SAAS_PLANS.FREE, restricted: false });
     // An unknown stored tier falls back to Free.
-    expect(effectivePlanFor({ planTier: 'LEGACY', subscriptionStatus: 'ACTIVE' }, null, now).plan).toBe(SAAS_PLANS.FREE);
+    expect(effectivePlanFor({ createdAt: signedUp, planTier: 'LEGACY', subscriptionStatus: 'ACTIVE' }, null, now).plan).toBe(SAAS_PLANS.FREE);
   });
 
   it('says the payment is overdue only when Free limits are in force', () => {
@@ -79,7 +80,7 @@ describe('Past-due workspaces on Free caps', () => {
     workspaceId = reg.json().data.workspace.id;
 
     // More than Free allows, added while the plan was paid.
-    for (const handle of ['one', 'two', 'three']) {
+    for (const handle of ['one', 'two', 'three', 'four', 'five']) {
       await prisma.creatorAccount.create({ data: {
         workspaceId, handle, displayName: handle, platform: 'TWITCH', channelUrl: `https://www.twitch.tv/${handle}`,
       } });
@@ -109,12 +110,12 @@ describe('Past-due workspaces on Free caps', () => {
   it('blocks new creators, social accounts and API keys past the grace period, and keeps existing ones', async () => {
     await setStanding('PAST_DUE', PAST_DUE_GRACE_MS + 60_000);
 
-    for (const res of [await newCreator('fourth'), await newSocialAccount('fourth'), await newApiKey()]) {
+    for (const res of [await newCreator('sixth'), await newSocialAccount('fourth'), await newApiKey()]) {
       expect(res.statusCode).toBe(402);
       expect(res.json()).toMatchObject({ errorCode: 'PLAN_LIMIT_REACHED', error: OVERDUE_FREE_LIMITS_MESSAGE });
     }
-    expect(await prisma.creatorAccount.count({ where: { workspaceId } })).toBe(3);
-    expect(await prisma.socialAccount.count({ where: { workspaceId } })).toBe(3);
+    expect(await prisma.creatorAccount.count({ where: { workspaceId } })).toBe(5);
+    expect(await prisma.socialAccount.count({ where: { workspaceId } })).toBe(5);
     expect(await prisma.apiKey.count({ where: { workspaceId, revokedAt: null } })).toBe(2);
   });
 

@@ -12,7 +12,7 @@ import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { parseChannelLink } from '@/lib/channel-link';
-import { upgradeHref } from '@/lib/upgrade';
+import { checkoutHref, upgradeHref } from '@/lib/upgrade';
 import { CHANNEL_RIGHTS_NOTE } from '@/lib/upload-recording';
 import { apiRequest, type Creator } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
@@ -136,7 +136,8 @@ export default function CreatorsPage() {
         ? `Auto-clip is on for ${creator.displayName}.`
         : `${creator.displayName} paused. No checks, clipping or auto-posting until you turn it back on.`, 'info');
     } else {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change auto-clip. Try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change auto-clip. Try again.', 'error',
+        res.status === 402 ? { label: 'Get Starter', href: checkoutHref('STARTER') } : undefined);
     }
     await load();
   }

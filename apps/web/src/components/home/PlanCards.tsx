@@ -4,8 +4,8 @@ import type { PlanDef } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 
 /**
- * The four plans side by side, on the home and pricing pages: price, who it is for, the hours that decide the
- * plan, the three other limits, one button. Everything else is in the comparison table on the pricing page.
+ * The four plans side by side, on the home and pricing pages: price, who it is for, the hours and clips that
+ * decide the plan, what it adds, one button. Everything else is in the comparison table on the pricing page.
  */
 export function PlanCards({ plans, action, badge }: {
   plans: PlanDef[];
@@ -33,8 +33,7 @@ export function PlanCards({ plans, action, badge }: {
             <ul className="space-y-1.5 border-t border-border pt-5 text-sm tabular-nums text-muted-foreground">
               <li className="text-base font-semibold text-foreground">{streamHoursLabel(p.id)}</li>
               <li>{p.monthlyClipLimit.toLocaleString('en-US')} clips</li>
-              <li>{p.maxCreators} creators</li>
-              <li>{p.maxSocialAccounts} social accounts</li>
+              {p.features.map((feature) => <li key={feature}>{feature}</li>)}
             </ul>
             <div className="mt-auto">{action(p)}</div>
           </li>
