@@ -596,7 +596,7 @@ function OneClip({ id }: { id: string }) {
 
                 {editable && (
                   <Fold id="clip-style" title="Edit style" defaultOpen summary={shown.editingStyle?.name ?? `${humanize(shown.captionStyle)} captions`}>
-                    <EditStylePanel key={shown.currentVersion ?? 1} clip={shown} backdropUrl={shown.sourceVideo?.thumbnailUrl ?? null} busyElsewhere={versionPending} onQueued={load} />
+                    <EditStylePanel key={shown.currentVersion ?? 1} clip={shown} busyElsewhere={versionPending} onQueued={load} />
                   </Fold>
                 )}
                 {editable && (

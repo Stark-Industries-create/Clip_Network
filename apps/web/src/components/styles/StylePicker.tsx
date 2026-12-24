@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Check, LayoutGrid } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,7 @@ const FIRST_STYLES = ['gaming', 'reaction-stream', 'podcast-premium', 'viral-pac
 
 export interface StyleChoice { value: string; onChange: (id: string, style?: EditingStyle) => void; disabled?: boolean }
 
-function useStyles() {
+export function useStyles() {
   const { token, workspace } = useAuth();
   const [list, setList] = useState<EditingStyleList | null>(null);
   const [failed, setFailed] = useState(false);
@@ -91,18 +91,56 @@ export function StyleDetail({ style, children, pictureClassName }: { style: Edit
   );
 }
 
-/** Every style with its example, by kind: pressing one shows it large with all it does, and a button picks it. */
-function StyleDialog({ list, value, onChange, open, onClose }: StyleChoice & { list: EditingStyleList; open: boolean; onClose: () => void }) {
+/**
+ * Every style with its example, by kind, and the one being looked at large beside them with all it does. `children` draws
+ * the button under it. Opens on `value`; `labelFor` can add a word to a name, such as "Current: ".
+ * `compact` keeps the pictures small enough for the button to stay in view inside a page section.
+ */
+export function StyleBrowser({ list, value, labelFor, compact = false, children }: {
+  list: EditingStyleList; value: string; labelFor?: (style: EditingStyle) => string; compact?: boolean; children: (shown: EditingStyle) => React.ReactNode;
+}) {
   const groups = [
     ...(list.custom.length ? [{ label: 'Your styles', styles: list.custom }] : []),
     ...groupStyles(list.builtIn),
   ];
   const [picked, setPicked] = useState('');
   const [looking, setLooking] = useState('');
-  useEffect(() => { if (open) { setPicked(''); setLooking(''); } }, [open]);
+  const detail = useRef<HTMLDivElement>(null);
   const own = groups.find((group) => group.styles.some((style) => style.id === value))?.label;
   const current = groups.find((group) => group.label === (picked || own)) ?? groups.find((group) => group.styles.length > 1) ?? groups[0];
   const shown = current?.styles.find((style) => style.id === looking) ?? current?.styles.find((style) => style.id === value) ?? current?.styles[0];
+  if (!current || !shown) return null;
+
+  function look(id: string) {
+    setLooking(id);
+    // On a narrow screen the large example sits above the grid: bring it back into view.
+    if (window.matchMedia('(max-width: 767px)').matches) {
+      detail.current?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+    }
+  }
+
+  return (
+    <>
+      <ToggleGroup type="single" value={current.label} onValueChange={(label) => { if (label) setPicked(label); }}
+        aria-label="Kind of style" className="-mx-1 flex-nowrap justify-start overflow-x-auto p-1 md:flex-wrap [&>*]:shrink-0">
+        {groups.map((group) => <ToggleGroupItem key={group.label} value={group.label}>{group.label}</ToggleGroupItem>)}
+      </ToggleGroup>
+      <div className="mt-5 grid gap-6 md:grid-cols-[minmax(0,1fr)_17rem] md:items-start">
+        <div ref={detail} className="scroll-mt-20 md:sticky md:top-5 md:order-2">
+          <StyleDetail style={shown} pictureClassName={compact ? 'md:w-44' : undefined}>{children(shown)}</StyleDetail>
+        </div>
+        <ul className={cn('grid grid-cols-2 content-start gap-x-4 gap-y-5 sm:grid-cols-3', compact && 'xl:grid-cols-4')}>
+          {current.styles.map((style) => (
+            <li key={style.id}><StyleTile style={style} label={labelFor?.(style)} selected={style.id === shown.id} onSelect={() => look(style.id)} autoPlay /></li>
+          ))}
+        </ul>
+      </div>
+    </>
+  );
+}
+
+/** The styles in a dialog, where a button picks the one being looked at. */
+function StyleDialog({ list, value, onChange, open, onClose }: StyleChoice & { list: EditingStyleList; open: boolean; onClose: () => void }) {
   const pick = (id: string, style?: EditingStyle) => { onChange(id, style); onClose(); };
   return (
     <Dialog open={open} onClose={onClose} title="Pick a style" className="max-w-5xl"
@@ -112,25 +150,14 @@ function StyleDialog({ list, value, onChange, open, onClose }: StyleChoice & { l
         <Button size="sm" variant="ghost" asChild><Link href="/styles">Make your own</Link></Button>
         <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
       </>}>
-      <ToggleGroup type="single" value={current?.label ?? ''} onValueChange={(label) => { if (label) setPicked(label); }}
-        aria-label="Kind of style" className="-mx-1 flex-nowrap justify-start overflow-x-auto p-1 md:flex-wrap [&>*]:shrink-0">
-        {groups.map((group) => <ToggleGroupItem key={group.label} value={group.label}>{group.label}</ToggleGroupItem>)}
-      </ToggleGroup>
-      {open && shown && (
-        <div className="mt-5 grid gap-6 md:grid-cols-[minmax(0,1fr)_17rem] md:items-start">
-          <div className="md:sticky md:top-5 md:order-2">
-            <StyleDetail style={shown}>
-              <Button size="sm" className="w-full" onClick={() => pick(shown.id, shown)}>
-                {shown.id === value ? 'Keep this style' : 'Use this style'}
-              </Button>
-            </StyleDetail>
-          </div>
-          <ul className="grid grid-cols-2 content-start gap-x-4 gap-y-5 sm:grid-cols-3">
-            {current?.styles.map((style) => (
-              <li key={style.id}><StyleTile style={style} selected={style.id === shown.id} onSelect={() => setLooking(style.id)} autoPlay /></li>
-            ))}
-          </ul>
-        </div>
+      {open && (
+        <StyleBrowser list={list} value={value}>
+          {(shown) => (
+            <Button size="sm" className="w-full" onClick={() => pick(shown.id, shown)}>
+              {shown.id === value ? 'Keep this style' : 'Use this style'}
+            </Button>
+          )}
+        </StyleBrowser>
       )}
     </Dialog>
   );
