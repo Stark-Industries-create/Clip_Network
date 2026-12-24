@@ -20,6 +20,9 @@ describe('clip quotes', () => {
     expect(clipQuote('And you need to have a very...')).toBe('');
     expect(clipQuote('You can\'t burn another 15 minutes on another move, because time.', 'You can\'t burn another 15 minutes on another move')).toBe('');
     expect(clipQuote('')).toBe('');
+    // ">>" marks a new speaker: a quote stays with one voice and never shows the mark.
+    expect(clipQuote("SEE, >> LET'S GET HER >> teamwork makes the dream work.")).toBe('');
+    expect(clipQuote("I don't >> I'm telling y'all the dominoes are starting to fall.")).toBe("“I'm telling y'all the dominoes are starting to fall.”");
   });
   it('fills {quote} and leaves no gap when there is none', () => {
     expect(renderCaptionTemplate('{hook}\n\n{quote}\n\n{tags}', { ...values, quote: '“A line.”' })).toBe('Clutch final round\n\n“A line.”\n\n#gta #clips');

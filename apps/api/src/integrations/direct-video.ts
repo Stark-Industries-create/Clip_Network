@@ -229,9 +229,10 @@ export async function finishInstagramVideo(credential: DirectCredential, contain
 /**
  * The caption as a YouTube title and description: the first line is the title (YouTube takes at most 100
  * characters), the lines after it the description. A one-line caption is both, as before.
+ * YouTube refuses the whole upload over a "<" or ">": speaker marks (">>") go, single ones become look-alikes.
  */
 export function youtubeSnippet(caption: string): { title: string; description: string } {
-  const text = caption.trim();
+  const text = caption.replace(/[ \t]*>>+[ \t]*/g, ' ').replace(/</g, '‹').replace(/>/g, '›').trim();
   const end = text.indexOf('\n');
   const firstLine = (end === -1 ? text : text.slice(0, end)).trim();
   const rest = end === -1 ? '' : text.slice(end + 1).trim();

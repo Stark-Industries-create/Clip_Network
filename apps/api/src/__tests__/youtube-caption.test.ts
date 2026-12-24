@@ -94,6 +94,8 @@ describe('YouTube captions', () => {
   it('uploads the first line as the title and the rest as the description', () => {
     expect(youtubeSnippet(caption)).toEqual({ title, description: description.join('\n').trim() });
     expect(youtubeSnippet('One line #a')).toEqual({ title: 'One line #a', description: 'One line #a' });
+    // YouTube refuses the upload when either holds "<" or ">".
+    expect(youtubeSnippet('We won <3\n“SEE, >> LET\'S GET HER.”')).toEqual({ title: 'We won ‹3', description: '“SEE, LET\'S GET HER.”' });
   });
 
   it('keeps the title and description layout when a person picks hashtags', () => {

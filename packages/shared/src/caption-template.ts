@@ -57,11 +57,12 @@ export function renderCaptionTemplate(template: string, values: { hook: string; 
 
 /**
  * One full sentence the clip says, for a post's description: word for word, in quotation marks, never reworded.
- * The longest whole sentence of 5 to 25 words that does not repeat the title; empty when the clip has none. Pure.
+ * The longest whole sentence of 5 to 25 words that does not repeat the title; empty when the clip has none. Caption
+ * tracks mark a new speaker with ">>": a quote never runs across one, so it is never two people's words. Pure.
  */
 export function clipQuote(transcript: string, title = ''): string {
   const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
-  const sentences = (transcript.replace(/\s+/g, ' ').match(/[^.!?।॥]+[.!?।॥]+["')\]]?/gu) ?? [])
+  const sentences = transcript.replace(/\s+/g, ' ').split(/>>+/).flatMap((turn) => turn.match(/[^.!?।॥]+[.!?।॥]+["')\]]?/gu) ?? [])
     .map((sentence) => sentence.trim().replace(/^[-\u2013\u2014>\s]+/, ''))
     .filter((sentence) => {
       const words = sentence.split(' ').length;
