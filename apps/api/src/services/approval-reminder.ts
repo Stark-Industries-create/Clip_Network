@@ -13,8 +13,8 @@ type Send = typeof sendTransactionalEmail;
 
 /** The reminder's words (also previewed in the admin Email page). */
 export const APPROVAL_REMINDER_EMAIL = {
-  headline: 'Your Clip Network spot is still waiting',
-  message: 'You were let into the beta a few days ago. Create your workspace, paste one past stream and your first clip is made in minutes. This is the only reminder we will send.',
+  headline: 'Your beta spot is still open',
+  message: 'You were let in a few days ago. Create your workspace, paste a link to one past stream or video, and we make your first clip. This is the only reminder we send.',
   actionLabel: 'Create my workspace',
   image: 'paste',
 } as const;

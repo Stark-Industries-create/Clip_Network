@@ -9,7 +9,8 @@ import { journeyReport } from './admin-console-routes.js';
 import { renderBrandedEmail, sendTransactionalEmail, type EmailTemplateKind } from './integrations/email.js';
 import { settingPreview, settingSource } from './platform-settings.js';
 import { SharedRateLimiter } from './services/rate-limit.js';
-import { NUDGES, TIPS_FOOTER, digestEmail, digestMessage, wantsTips, winbackEmail } from './services/lifecycle-emails.js';
+import { NUDGES, TIPS_FOOTER, digestEmail, digestMessage, digestStats, wantsTips, winbackEmail } from './services/lifecycle-emails.js';
+import { unsubscribeUrl } from './services/email-links.js';
 import { APPROVAL_REMINDER_EMAIL } from './services/approval-reminder.js';
 import { WAITLIST_APPROVED_EMAIL, WAITLIST_JOINED_EMAIL } from './waitlist-routes.js';
 
@@ -40,7 +41,7 @@ type NudgeKey = 'nudge-replay' | 'nudge-autoclip' | 'nudge-autopilot';
 interface TemplateSample {
   id: string;
   name: string;
-  group: 'Account' | 'Billing' | 'Onboarding' | 'Waitlist';
+  group: 'Account' | 'Billing' | 'Clips' | 'Onboarding' | 'Waitlist';
   /** When it is sent, in plain words. */
   trigger: string;
   kind: EmailTemplateKind;
@@ -52,6 +53,13 @@ const NUDGE_INFO: Record<NudgeKey, { name: string; trigger: string }> = {
   'nudge-autoclip': { name: 'Auto-clip nudge', trigger: 'Days 2 to 7, when clips are ready but no channel is watched for new videos.' },
   'nudge-autopilot': { name: 'Autopilot nudge', trigger: 'Days 5 to 12, when a channel is watched but Autopilot is off.' },
 };
+
+/** Stand-ins for a person's own clips: stills of our style examples. */
+const sampleClips = (appUrl: string, siteUrl: string) => [
+  { title: 'Nobody tells you this about starting', durationSec: 41, imageUrl: `${siteUrl}/media/email/sample-podcast-premium.jpg`, url: `${appUrl}/clips` },
+  { title: 'The clock was at zero', durationSec: 28, imageUrl: `${siteUrl}/media/email/sample-sports-hype.jpg`, url: `${appUrl}/clips` },
+  { title: 'One hit left and we win', durationSec: 34, imageUrl: `${siteUrl}/media/email/sample-gaming.jpg`, url: `${appUrl}/clips` },
+];
 
 /** Every email Clip Network sends, with the same words the real send uses and sample values for the rest. */
 export const EMAIL_TEMPLATES: TemplateSample[] = [
@@ -85,6 +93,14 @@ export const EMAIL_TEMPLATES: TemplateSample[] = [
     trigger: 'When a subscription ends and the workspace is back on Free.',
     params: ({ appUrl, name }) => ({ recipientName: name, workspaceName: 'Sample Studio', actionUrl: `${appUrl}/billing` }),
   },
+  {
+    id: 'clips-ready', name: 'Clips ready', group: 'Clips', kind: 'ACTIVITY',
+    trigger: 'When clips are ready to review, at most once an hour, to people who left Approvals on. Shows their own clips.',
+    params: ({ appUrl, siteUrl, name }) => ({
+      recipientName: name, headline: '3 clips from your recording are ready', message: 'Friday podcast, episode 12. The strongest one is first; the rest follow as they finish.',
+      actionLabel: 'Watch and review', actionUrl: `${appUrl}/approvals`, clips: sampleClips(appUrl, siteUrl),
+    }),
+  },
   ...(Object.keys(NUDGE_INFO) as NudgeKey[]).map((key): TemplateSample => {
     const nudge = NUDGES[key];
     return {
@@ -98,11 +114,12 @@ export const EMAIL_TEMPLATES: TemplateSample[] = [
   {
     id: 'digest', name: 'Monday summary', group: 'Onboarding', kind: 'ACTIVITY',
     trigger: 'Mondays from 09:00 UTC, to owners whose workspace made clips in the past week.',
-    params: ({ appUrl, name }) => {
+    params: ({ appUrl, siteUrl, name }) => {
       const copy = digestEmail(12, 3);
+      const numbers = { made: 12, approved: 8, posted: 6, waiting: 3, clipsUsed: 42, clipLimit: SAAS_PLANS.STARTER.monthlyClipLimit };
       return {
         recipientName: name, headline: copy.headline, actionLabel: copy.label, actionUrl: `${appUrl}${copy.path}`, footnote: TIPS_FOOTER,
-        message: digestMessage({ made: 12, approved: 8, posted: 6, waiting: 3, clipsUsed: 42, clipLimit: SAAS_PLANS.STARTER.monthlyClipLimit }) ?? '',
+        message: digestMessage(numbers) ?? '', stats: digestStats(numbers), statsIntro: copy.statsIntro, clips: sampleClips(appUrl, siteUrl),
       };
     },
   },
@@ -203,7 +220,8 @@ export async function broadcastAudience(prisma: PrismaClient, filters: Broadcast
 
 const WAITLIST_FOOTNOTE = 'You get this because you were let into the Clip Network beta.';
 
-function broadcastParams(audience: BroadcastAudience, message: { [K in keyof BroadcastMessage]?: string | undefined }, name: string | null) {
+function broadcastParams(audience: BroadcastAudience, message: { [K in keyof BroadcastMessage]?: string | undefined }, name: string | null, userId: string | null) {
+  const stop = userId ? unsubscribeUrl(userId) : null;
   const { appUrl } = urls();
   const path = message.actionPath?.trim() || (audience.audience === 'waitlist' ? '/register' : '/dashboard');
   return {
@@ -214,6 +232,7 @@ function broadcastParams(audience: BroadcastAudience, message: { [K in keyof Bro
     actionLabel: message.actionLabel?.trim() || (audience.audience === 'waitlist' ? 'Create my workspace' : 'Open Clip Network'),
     actionUrl: `${appUrl}${path}`,
     footnote: audience.audience === 'waitlist' ? WAITLIST_FOOTNOTE : TIPS_FOOTER,
+    ...(stop && audience.audience !== 'waitlist' ? { unsubscribeUrl: stop } : {}),
   };
 }
 
@@ -427,7 +446,7 @@ export function registerAdminEmailRoutes(
       broadcastAudience(prisma, audience),
       prisma.user.findUnique({ where: { id: ctx.userId }, select: { name: true } }),
     ]);
-    const rendered = renderBrandedEmail('ACTIVITY', broadcastParams(audience, message, me?.name || null));
+    const rendered = renderBrandedEmail('ACTIVITY', broadcastParams(audience, message, me?.name || null, ctx.userId));
     return {
       success: true,
       data: {
@@ -483,7 +502,7 @@ export function registerAdminEmailRoutes(
       try {
         for (const [i, person] of result.recipients.entries()) {
           if (i > 0 && gapMs > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
-          const sent = await send({ to: person.email, ...broadcastParams(audience, message, person.name) }).catch(() => ({ delivered: false }));
+          const sent = await send({ to: person.email, ...broadcastParams(audience, message, person.name, person.userId) }).catch(() => ({ delivered: false }));
           if (sent.delivered) delivered += 1; else failed += 1;
         }
       } finally {

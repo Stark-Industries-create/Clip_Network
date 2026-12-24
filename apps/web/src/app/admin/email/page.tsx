@@ -23,7 +23,7 @@ import { Alert } from '@/components/ui/alert';
 
 // Shapes from apps/api/src/admin-email-routes.ts.
 interface AutomaticEmail { id: string; name: string; trigger: string; sent7: number; sent30: number; lastSentAt: string | null }
-interface TemplateInfo { id: string; name: string; group: 'Account' | 'Billing' | 'Onboarding' | 'Waitlist'; trigger: string }
+interface TemplateInfo { id: string; name: string; group: 'Account' | 'Billing' | 'Clips' | 'Onboarding' | 'Waitlist'; trigger: string }
 interface Audience { audience: 'accounts' | 'waitlist'; plan?: string; from?: string; to?: string; noClip: boolean; hitLimit: boolean }
 interface BroadcastRow {
   id: string; startedAt: string; headline: string; recipients: number; delivered: number | null; failed: number | null;
@@ -51,7 +51,7 @@ interface PreviewResult {
 }
 
 const PLANS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE'] as const;
-const GROUPS: TemplateInfo['group'][] = ['Onboarding', 'Waitlist', 'Account', 'Billing'];
+const GROUPS: TemplateInfo['group'][] = ['Clips', 'Onboarding', 'Waitlist', 'Account', 'Billing'];
 const people = (n: number) => `${formatNumber(n)} ${n === 1 ? 'person' : 'people'}`;
 
 /**
@@ -431,7 +431,7 @@ function BroadcastHistory({ rows }: { rows: BroadcastRow[] }) {
 /** A rendered email, isolated from the page: no scripts, no same-origin access. */
 function EmailFrame({ html, title }: { html: string | null; title: string }) {
   if (!html) return <Skeleton aria-busy="true" className="h-[560px] rounded-none bg-secondary/40 motion-reduce:animate-none" />;
-  return <iframe title={title} sandbox="" srcDoc={html} className="block h-[560px] w-full bg-[#0B0B0D]" />;
+  return <iframe title={title} sandbox="" srcDoc={html} className="block h-[560px] w-full bg-[#F3F2EE]" />;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

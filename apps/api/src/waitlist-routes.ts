@@ -32,17 +32,17 @@ export const REFERRAL_JUMP = 5;
 
 /** The email sent when someone joins the waitlist (also previewed in the admin Email page). */
 export const WAITLIST_JOINED_EMAIL = {
-  headline: 'You are on the Clip Network waitlist',
-  message: `Open your page to see your place in line and get your invite link. Every friend who joins with your link and confirms their email moves you up ${REFERRAL_JUMP} places. We will email you again when your spot opens.`,
-  actionLabel: 'See my place in line',
+  headline: 'You are on the waitlist',
+  message: `We will email you when your spot opens. Want it sooner? Each friend who joins with your invite link and confirms their email moves you up ${REFERRAL_JUMP} places.`,
+  actionLabel: 'See my place and invite link',
 } as const;
 
 /** The email sent when an admin approves someone from the waitlist. */
 export const WAITLIST_APPROVED_EMAIL = {
-  headline: 'Your Clip Network beta spot is ready',
-  message: 'Your spot is open. Create your workspace with this email address, paste one past stream and your first clip is ready in minutes.',
+  headline: 'Your beta spot is open',
+  message: 'Create your workspace with this email address, then paste a link to one past stream or video. We find the moments worth posting and turn them into clips.',
   actionLabel: 'Create my workspace',
-  image: 'paste',
+  image: 'clips',
 } as const;
 
 // No 0/O or 1/I/L, so a code read aloud or retyped still works.

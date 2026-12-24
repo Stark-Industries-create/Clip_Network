@@ -17,6 +17,9 @@ export function isLiveEmailConfigured(): boolean {
   return Boolean(process.env['RESEND_API_KEY']?.trim());
 }
 
+/** A clip as an email shows it: its still frame, title and length, opening the clip's page. */
+export interface EmailClip { title: string; durationSec: number; imageUrl: string; url: string }
+
 type EmailParams = {
   recipientName?: string;
   actionUrl?: string;
@@ -26,23 +29,36 @@ type EmailParams = {
   headline?: string;
   message?: string;
   actionLabel?: string;
+  /** The line shown next to the subject in the inbox; the message's first sentence when left out. */
+  preview?: string;
   /** Small print under the card, such as why the person gets this email. */
   footnote?: string;
+  /** Where the person turns these emails off without signing in. Also sent as the mail app's own Unsubscribe. */
+  unsubscribeUrl?: string;
   /** Onboarding emails: which step of the setup this is, shown as a short progress bar. */
   progressStep?: number;
   progressTotal?: number;
   progressLabel?: string;
-  /** A screenshot of the app that shows what the button leads to. */
+  /** A picture under the button that shows what it leads to. */
   image?: EmailImage;
+  /** The person's own clips (at most three), shown instead of `image`. */
+  clips?: EmailClip[];
+  /** The week in numbers, for the Monday summary, with a line above them. The text part says `message` instead. */
+  stats?: EmailStat[];
+  statsIntro?: string;
 };
 
+export interface EmailStat { value: string; label: string }
+
 /**
- * Screenshots of our own app, served from the public site (apps/web/public/media/email).
- * They show no customer channel or account, only the controls the email points to.
+ * Pictures served from the public site (apps/web/public/media/email). The stills are our own style examples; the
+ * screenshots show no customer channel or account, only the controls the email points to.
  */
 const IMAGES = {
+  clips: { path: '/media/email/clips.jpg', width: 1120, height: 620, alt: 'Three finished clips, each in a different editing style' },
+  clips2: { path: '/media/email/clips-2.jpg', width: 1120, height: 620, alt: 'Three more clips in other editing styles' },
   paste: { path: '/media/email/paste-a-stream.png', width: 810, height: 252, alt: 'The Clip Network box where you paste a stream link to get clips' },
-  autoClip: { path: '/media/email/auto-clip.png', width: 381, height: 206, alt: 'The switch that watches a channel for new videos' },
+  autoClip: { path: '/media/email/auto-clip.png', width: 381, height: 230, alt: 'The switch that watches a channel for new videos' },
 } as const;
 
 export type EmailImage = keyof typeof IMAGES;
@@ -56,18 +72,22 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Escapes every text in the values, also inside lists (clip titles are user-supplied too). */
+function escapeAll<T>(value: T): T {
+  if (typeof value === 'string') return escapeHtml(value) as T;
+  if (Array.isArray(value)) return value.map(escapeAll) as T;
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, escapeAll(v)])) as T;
+  return value;
+}
+
 /**
- * Names and workspace names are user-supplied, so the HTML part is rendered from escaped values
+ * Names, workspace names and clip titles are user-supplied, so the HTML part is rendered from escaped values
  * (otherwise a sign-up could inject links into mail sent from our domain). Subject and text keep
  * the raw values because they are plain text.
  */
 export function renderBrandedEmail(kind: EmailTemplateKind, params: EmailParams): RenderedEmail {
   const plain = renderEmailParts(kind, params);
-  const escaped: EmailParams = {};
-  for (const [key, value] of Object.entries(params) as [keyof EmailParams, unknown][]) {
-    (escaped as Record<string, unknown>)[key] = typeof value === 'string' ? escapeHtml(value) : value;
-  }
-  return { subject: plain.subject, text: plain.text, html: renderEmailParts(kind, escaped).html };
+  return { subject: plain.subject, text: plain.text, html: renderEmailParts(kind, escapeAll(params)).html };
 }
 
 /** The public site, for the logo and footer links. */
@@ -75,17 +95,29 @@ function siteBase(): string {
   return (process.env['PUBLIC_SITE_URL']?.trim() || 'https://clipnetwork.io').replace(/\/$/, '');
 }
 
-// Broadcast control room palette. Email clients ignore web fonts often, so the stacks fall back cleanly.
+/**
+ * The look (docs/EMAIL_DESIGN.md has the research behind it): a white card on warm paper, one headline, one or two
+ * sentences, one lime button, and only then a picture. Light first, because Gmail and Outlook recolour mail
+ * themselves in dark mode and do it badly to mail that is already dark; Apple Mail gets our own dark colours.
+ * Mail apps drop web fonts, so the stacks fall back cleanly.
+ */
 const INK = '#0B0B0D';
-const PANEL = '#141417';
-const LINE = '#26262B';
-const TEXT = '#F4F4F5';
-const BODY = '#B4B4BB';
-const MUTED = '#7C7C85';
-const LIME = '#D4FF00';
+const PAPER = '#F3F2EE';
+const CARD = '#FFFFFF';
+const LINE = '#E2E0D9';
+const BODY = '#46464C';
+const MUTED = '#6B6A66';
+const LIME = '#BFFA0F';
 const SANS = "'IBM Plex Sans',-apple-system,'Segoe UI',Helvetica,Arial,sans-serif";
 const DISPLAY = "Archivo,'Helvetica Neue',Helvetica,Arial,sans-serif";
 const MONO = "'IBM Plex Mono',Menlo,Consolas,monospace";
+
+/** Dark colours by class. `sel` prefixes each rule: Apple Mail reads the media query, Outlook's apps the attribute. */
+const darkCss = (sel: string) => [
+  `${sel}.bg{background:#0B0B0D !important}`, `${sel}.card{background:#141417 !important;border-color:#2A2A30 !important}`,
+  `${sel}.t{color:#F4F4F5 !important}`, `${sel}.b{color:#B8B8BF !important}`, `${sel}.m{color:#94949C !important}`,
+  `${sel}.ln{border-color:#2A2A30 !important}`, `${sel}.on{background:${LIME} !important}`, `${sel}.off{background:#2A2A30 !important}`,
+].join('');
 
 interface Layout {
   /** Shown in the inbox list next to the subject. */
@@ -94,91 +126,126 @@ interface Layout {
   /** Paragraphs, already HTML-safe. */
   paragraphs: string[];
   cta?: { label: string; url: string } | undefined;
-  /** A quieter line under the button, already HTML-safe. */
+  /** Spell the link out under the button: for account emails, where the link is the only way on. */
+  showLink?: boolean;
+  /** A quieter line at the foot of the card, already HTML-safe. */
   note?: string;
   footnote?: string | undefined;
+  unsubscribeUrl?: string | undefined;
   progress?: { step: number; total: number; label: string } | undefined;
   image?: EmailImage | undefined;
+  clips?: EmailClip[] | undefined;
+  stats?: EmailStat[] | undefined;
 }
 
-/** The card's inner width is 480px; narrower shots keep their own size. Clicking the shot does what the button does. */
+/** The card's inner width is 480px; narrower shots keep their own size. Clicking the picture does what the button does. */
 function imageHtml(key: EmailImage, href?: string): string {
   const img = IMAGES[key];
   if (!img) return '';
   const width = Math.min(480, img.width);
   const height = Math.round((img.height * width) / img.width);
-  const tag = `<img src="${siteBase()}${img.path}" width="${width}" height="${height}" alt="${img.alt}" style="display:block;width:100%;max-width:${width}px;height:auto;border:1px solid ${LINE};border-radius:6px;">`;
-  return `<div style="margin:8px 0 28px 0;">${href ? `<a href="${href}" target="_blank" style="text-decoration:none;">${tag}</a>` : tag}</div>`;
+  const tag = `<img src="${siteBase()}${img.path}" width="${width}" height="${height}" alt="${img.alt}" style="display:block;width:100%;max-width:${width}px;height:auto;border:0;border-radius:6px;">`;
+  return `<div style="margin:32px 0 0 0;">${href ? `<a href="${href}" target="_blank" style="text-decoration:none;">${tag}</a>` : tag}</div>`;
+}
+
+const clock = (sec: number) => `${Math.floor(Math.round(sec) / 60)}:${String(Math.round(sec) % 60).padStart(2, '0')}`;
+
+/** The person's clips in a row of three. Fewer than three keep the same size and leave the rest of the row empty. */
+function clipsHtml(clips: readonly EmailClip[]): string {
+  const cells = [0, 1, 2].map((i) => {
+    const clip = clips[i];
+    const pad = i === 0 ? '0 8px 0 0' : i === 1 ? '0 4px' : '0 0 0 8px';
+    if (!clip) return `<td width="33%" style="padding:${pad};font-size:0;">&nbsp;</td>`;
+    return `<td width="33%" valign="top" style="padding:${pad};">
+      <a href="${clip.url}" target="_blank" style="text-decoration:none;">
+        <img src="${clip.imageUrl}" width="149" alt="${clip.title}" class="t" style="display:block;width:100%;max-width:149px;height:auto;border:0;border-radius:6px;font-family:${SANS};font-size:13px;color:${INK};">
+        <span class="t" style="display:block;margin-top:10px;font-family:${SANS};font-size:13px;font-weight:600;line-height:1.4;color:${INK};">${clip.title}</span>
+        <span class="m" style="display:block;margin-top:2px;font-family:${MONO};font-size:12px;line-height:1.4;color:${MUTED};">${clock(clip.durationSec)}</span>
+      </a></td>`;
+  }).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:32px 0 0 0;table-layout:fixed;"><tr>${cells}</tr></table>`;
+}
+
+/** The week as a short list: what happened on the left, how many on the right. */
+function statsHtml(stats: readonly EmailStat[]): string {
+  const rows = stats.map((stat) => `<tr>
+    <td class="b ln" style="padding:11px 0;border-top:1px solid ${LINE};font-family:${SANS};font-size:15px;line-height:1.4;color:${BODY};">${stat.label}</td>
+    <td class="t ln" align="right" style="padding:11px 0;border-top:1px solid ${LINE};font-family:${MONO};font-size:15px;font-weight:600;line-height:1.4;color:${INK};">${stat.value}</td></tr>`).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 0 0;">${rows}</table>`;
 }
 
 function progressHtml(progress: NonNullable<Layout['progress']>): string {
   const total = Math.max(1, Math.min(6, Math.round(progress.total)));
   const step = Math.max(1, Math.min(total, Math.round(progress.step)));
   const cells = Array.from({ length: total }, (_, i) =>
-    `<td width="${Math.floor(100 / total)}%" style="height:4px;line-height:4px;font-size:0;background:${i < step ? LIME : LINE};border-radius:2px;">&nbsp;</td>${i < total - 1 ? '<td width="6" style="font-size:0;">&nbsp;</td>' : ''}`).join('');
-  return `<p style="margin:0 0 10px 0;font-family:${MONO};font-size:12px;line-height:1.4;color:${BODY};">Step ${step} of ${total}: ${progress.label}</p>
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 28px 0;"><tr>${cells}</tr></table>`;
+    `<td width="${Math.floor(100 / total)}%" class="${i < step ? 'on' : 'off'}" style="height:4px;line-height:4px;font-size:0;background:${i < step ? INK : LINE};border-radius:2px;">&nbsp;</td>${i < total - 1 ? '<td width="6" style="font-size:0;">&nbsp;</td>' : ''}`).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 10px 0;"><tr>${cells}</tr></table>
+            <p class="m" style="margin:0 0 24px 0;font-family:${MONO};font-size:12px;line-height:1.4;color:${MUTED};">Step ${step} of ${total}: ${progress.label}</p>`;
 }
 
 function layoutHtml(layout: Layout): string {
   const site = siteBase();
   const paragraphs = layout.paragraphs
     .filter(Boolean)
-    .map((p, i) => `<p style="margin:0 0 16px 0;font-family:${SANS};font-size:16px;line-height:1.6;color:${i === 0 ? TEXT : BODY};">${p}</p>`)
+    .map((p) => `<p class="b" style="margin:0 0 16px 0;font-family:${SANS};font-size:16px;line-height:1.6;color:${BODY};">${p}</p>`)
     .join('');
   const cta = layout.cta
-    ? `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${layout.cta.url}" style="height:48px;v-text-anchor:middle;width:260px;" arcsize="13%" stroke="f" fillcolor="${LIME}"><center style="color:${INK};font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">${layout.cta.label}</center></v:roundrect><![endif]-->
-      <!--[if !mso]><!--><table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn" style="margin:8px 0 0 0;">
+    ? `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${layout.cta.url}" style="height:50px;v-text-anchor:middle;width:260px;" arcsize="12%" stroke="f" fillcolor="${LIME}"><center style="color:${INK};font-family:Arial,sans-serif;font-size:16px;font-weight:bold;">${layout.cta.label}</center></v:roundrect><![endif]-->
+      <!--[if !mso]><!--><table role="presentation" cellpadding="0" cellspacing="0" border="0" class="btn" style="margin:24px 0 0 0;">
         <tr><td bgcolor="${LIME}" style="border-radius:6px;background:${LIME};">
-          <a href="${layout.cta.url}" target="_blank" class="btn-a" style="display:inline-block;padding:16px 30px;font-family:${DISPLAY};font-size:16px;font-weight:700;line-height:1;color:${INK};text-decoration:none;border-radius:6px;">${layout.cta.label}&nbsp;&rarr;</a>
+          <a href="${layout.cta.url}" target="_blank" class="btn-a" style="display:inline-block;padding:17px 28px;font-family:${DISPLAY};font-size:16px;font-weight:700;line-height:1;color:${INK};text-decoration:none;border-radius:6px;">${layout.cta.label}</a>
         </td></tr>
-      </table><!--<![endif]-->
-      <p style="margin:20px 0 0 0;font-family:${SANS};font-size:12px;line-height:1.5;color:${MUTED};">Button not working? Paste this link into your browser:<br><a href="${layout.cta.url}" style="font-family:${MONO};font-size:12px;color:${BODY};word-break:break-all;text-decoration:underline;">${layout.cta.url}</a></p>`
+      </table><!--<![endif]-->${layout.showLink ? `
+      <p class="m" style="margin:20px 0 0 0;font-family:${SANS};font-size:12px;line-height:1.5;color:${MUTED};">Button not working? Paste this link into your browser:<br><a href="${layout.cta.url}" class="b" style="font-family:${MONO};font-size:12px;color:${BODY};word-break:break-all;">${layout.cta.url}</a></p>` : ''}`
     : '';
   const note = layout.note
-    ? `<tr><td style="padding:0 40px 32px 40px;" class="pad"><div style="border-top:1px solid ${LINE};padding-top:20px;font-family:${SANS};font-size:13px;line-height:1.6;color:${MUTED};">${layout.note}</div></td></tr>`
+    ? `<tr><td style="padding:0 40px 32px 40px;" class="pad"><div class="m ln" style="border-top:1px solid ${LINE};padding-top:20px;font-family:${SANS};font-size:13px;line-height:1.6;color:${MUTED};">${layout.note}</div></td></tr>`
     : '';
+  const picture = layout.clips?.length ? clipsHtml(layout.clips) : layout.image ? imageHtml(layout.image, layout.cta?.url) : '';
+  const small = (href: string, label: string) => `<a href="${href}" class="m" style="color:${MUTED};text-decoration:underline;">${label}</a>`;
   return `<!doctype html>
 <html lang="en" xmlns:v="urn:schemas-microsoft-com:vml">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="supported-color-schemes" content="dark">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
 <title>${layout.headline}</title>
 <style>
-  @media (max-width:600px){ .pad{padding-left:24px !important;padding-right:24px !important;} .h1{font-size:24px !important;} .btn{width:100% !important;} .btn-a{display:block !important;text-align:center !important;} }
-  a{color:${TEXT};}
+  :root{color-scheme:light dark;supported-color-schemes:light dark;}
+  @media (max-width:600px){ .pad{padding-left:24px !important;padding-right:24px !important;} .h1{font-size:25px !important;} .btn{width:100% !important;} .btn-a{display:block !important;text-align:center !important;} }
+  @media (prefers-color-scheme:dark){${darkCss('')}}
+  ${darkCss('[data-ogsc] ')}
 </style>
 </head>
-<body style="margin:0;padding:0;background:${INK};">
-<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:${INK};font-size:1px;line-height:1px;">${layout.preview}&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;&#8199;&#65279;&#847;</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${INK}" style="background:${INK};">
-  <tr><td align="center" style="padding:40px 16px;">
+<body class="bg" style="margin:0;padding:0;background:${PAPER};">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;">${layout.preview}${'&#8199;&#65279;&#847;'.repeat(24)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg" bgcolor="${PAPER}" style="background:${PAPER};">
+  <tr><td align="center" style="padding:32px 16px 40px 16px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
-      <tr><td style="padding:0 0 20px 4px;">
+      <tr><td style="padding:0 0 20px 0;">
         <a href="${site}" target="_blank" style="text-decoration:none;">
-          <img src="${site}/brand/mark-lime.png" width="28" height="28" alt="" style="display:inline-block;vertical-align:middle;border:0;border-radius:6px;">
-          <span style="display:inline-block;vertical-align:middle;margin-left:10px;font-family:${DISPLAY};font-size:17px;font-weight:700;letter-spacing:-0.01em;color:${TEXT};">Clip Network</span>
+          <img src="${site}/brand/logo-512.png" width="32" height="32" alt="" style="display:inline-block;vertical-align:middle;border:0;border-radius:6px;">
+          <span class="t" style="display:inline-block;vertical-align:middle;margin-left:10px;font-family:${DISPLAY};font-size:17px;font-weight:700;letter-spacing:-0.01em;color:${INK};">Clip Network</span>
         </a>
       </td></tr>
-      <tr><td bgcolor="${PANEL}" style="background:${PANEL};border:1px solid ${LINE};border-radius:6px;">
+      <tr><td class="card" bgcolor="${CARD}" style="background:${CARD};border:1px solid ${LINE};border-radius:6px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-          <tr><td style="height:3px;line-height:3px;font-size:0;background:${LIME};border-radius:6px 6px 0 0;">&nbsp;</td></tr>
-          <tr><td class="pad" style="padding:36px 40px 32px 40px;">
+          <tr><td class="pad" style="padding:40px 40px 40px 40px;">
             ${layout.progress ? progressHtml(layout.progress) : ''}
-            <h1 class="h1" style="margin:0 0 20px 0;font-family:${DISPLAY};font-size:28px;font-weight:800;line-height:1.2;letter-spacing:-0.02em;color:${TEXT};">${layout.headline}</h1>
+            <h1 class="h1 t" style="margin:0 0 16px 0;font-family:${DISPLAY};font-size:30px;font-weight:800;line-height:1.15;letter-spacing:-0.025em;color:${INK};">${layout.headline}</h1>
             ${paragraphs}
-            ${layout.image ? imageHtml(layout.image, layout.cta?.url) : ''}
+            ${layout.stats?.length ? `${statsHtml(layout.stats)}<div style="height:12px;line-height:12px;font-size:0;">&nbsp;</div>` : ''}
             ${cta}
+            ${picture}
           </td></tr>
           ${note}
         </table>
       </td></tr>
-      <tr><td style="padding:24px 4px 0 4px;font-family:${SANS};font-size:12px;line-height:1.6;color:${MUTED};">
-        ${layout.footnote ? `<p style="margin:0 0 8px 0;">${layout.footnote}</p>` : ''}
-        <p style="margin:0;">Clip Network finds the best moments in your streams and posts them as clips.<br>
-        <a href="${site}" style="color:${MUTED};text-decoration:underline;">clipnetwork.io</a> &nbsp;&nbsp; <a href="${site}/privacy" style="color:${MUTED};text-decoration:underline;">Privacy</a> &nbsp;&nbsp; <a href="${site}/terms" style="color:${MUTED};text-decoration:underline;">Terms</a></p>
+      <tr><td class="m" style="padding:24px 0 0 0;font-family:${SANS};font-size:12px;line-height:1.7;color:${MUTED};">
+        ${layout.footnote ? `<p style="margin:0 0 8px 0;">${layout.footnote}${layout.unsubscribeUrl ? ` ${small(layout.unsubscribeUrl, 'Unsubscribe')}` : ''}</p>` : ''}
+        <p style="margin:0;">Clip Network finds the best moments in your streams and videos and turns them into clips.<br>
+        ${small(site, 'clipnetwork.io')} &nbsp;&nbsp; ${small(`${site}/privacy`, 'Privacy')} &nbsp;&nbsp; ${small(`${site}/terms`, 'Terms')}</p>
       </td></tr>
     </table>
   </td></tr>
@@ -211,7 +278,7 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
 
   switch (kind) {
     case 'VERIFY_EMAIL': {
-      const lines = ['One click and your account is ready. Confirm your email, then paste a past stream and get your first clip in minutes.'];
+      const lines = ['Confirm this address and your account is ready. Then paste one past stream or video, and we find the moments worth posting.'];
       return {
         subject: 'Verify your Clip Network email address',
         html: layoutHtml({
@@ -219,7 +286,8 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
           headline: 'Confirm your email',
           paragraphs: [hi, ...lines],
           cta: button('Confirm my email'),
-          image: 'paste',
+          showLink: true,
+          image: 'clips',
           note: 'Did not sign up for Clip Network? Ignore this email and no account will be made.',
         }),
         text: layoutText(name, ['Verify your Clip Network email address.', ...lines], { label: 'Confirm my email', url }),
@@ -234,13 +302,14 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
           headline: 'Reset your password',
           paragraphs: [hi, ...lines],
           cta: button('Choose a new password'),
+          showLink: true,
           note: 'This link works for 60 minutes and only once. If you did not ask for it, ignore this email: your password stays the same.',
         }),
         text: layoutText(name, lines, { label: 'Choose a new password (works for 60 minutes)', url }),
       };
     }
     case 'WORKSPACE_INVITE': {
-      const lines = [`You have been invited to <strong style="color:${TEXT};">${workspace}</strong> on Clip Network, where the team reviews clips, sets posting rules and tracks how each one does.`];
+      const lines = [`You have been invited to <strong class="t" style="color:${INK};">${workspace}</strong> on Clip Network, where the team reviews clips, sets posting rules and tracks how each one does.`];
       const textLines = [`You have been invited to ${workspace} on Clip Network, where the team reviews clips, sets posting rules and tracks how each one does.`];
       return {
         subject: `You have been invited to ${params.workspaceName ?? 'a Clip Network workspace'}`,
@@ -249,27 +318,28 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
           headline: `Join ${params.workspaceName ?? 'the team'}`,
           paragraphs: [hi, ...lines],
           cta: button('Accept invitation'),
+          showLink: true,
           note: 'Not expecting this? You can ignore it. Nothing happens unless you accept.',
         }),
         text: layoutText(name, textLines, { label: 'Accept invitation', url }),
       };
     }
     case 'SUBSCRIPTION_ACTIVATED': {
-      const line = `<strong style="color:${TEXT};">${workspace}</strong> is now on the <strong style="color:${TEXT};">${plan}</strong> plan. Your new clip and creator limits work right away.`;
+      const line = `<strong class="t" style="color:${INK};">${workspace}</strong> is now on the <strong class="t" style="color:${INK};">${plan}</strong> plan. Your new clip and creator limits work right away.`;
       const textLine = `${workspace} is now on the ${plan} plan. Your new clip and creator limits work right away.`;
       return {
         subject: `Clip Network ${params.planName ?? ''} plan activated`,
         html: layoutHtml({
           preview: 'Your new limits are live.',
           headline: `Welcome to ${plan}`,
-          paragraphs: [hi, line, 'Thank you for backing Clip Network. Add your next channel and let every stream clip itself.'],
+          paragraphs: [hi, line, 'Thank you for backing Clip Network. Add your next channel and new videos on it are clipped for you.'],
           cta: button('Open billing'),
         }),
         text: layoutText(name, [textLine], { label: 'Open billing', url }),
       };
     }
     case 'PAYMENT_FAILED': {
-      const line = `The latest payment for <strong style="color:${TEXT};">${workspace}</strong> did not go through. Update your card to keep clipping without a break.`;
+      const line = `The latest payment for <strong class="t" style="color:${INK};">${workspace}</strong> did not go through. Update your card to keep clipping without a break.`;
       const textLine = `The latest payment for ${workspace} did not go through. Update your card to keep clipping without a break.`;
       return {
         subject: 'Action required: Clip Network payment failed',
@@ -284,7 +354,7 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
       };
     }
     case 'SUBSCRIPTION_CANCELLED': {
-      const line = `The subscription for <strong style="color:${TEXT};">${workspace}</strong> is cancelled and the workspace is back on the Free plan. Your clips and settings are kept.`;
+      const line = `The subscription for <strong class="t" style="color:${INK};">${workspace}</strong> is cancelled and the workspace is back on the Free plan. Your clips and settings are kept.`;
       const textLine = `The subscription for ${workspace} is cancelled and the workspace is back on the Free plan. Your clips and settings are kept.`;
       return {
         subject: 'Clip Network subscription cancelled',
@@ -305,17 +375,21 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
       return {
         subject: headline,
         html: layoutHtml({
-          preview: firstSentence,
+          preview: params.preview ?? firstSentence,
           headline,
-          paragraphs: [hi, ...toParagraphs(message)],
+          paragraphs: [hi, ...toParagraphs(params.stats?.length ? params.statsIntro ?? '' : message)],
           cta: button(label),
           footnote: params.footnote,
+          unsubscribeUrl: params.unsubscribeUrl,
           image: params.image,
+          clips: params.clips?.slice(0, 3),
+          stats: params.stats,
           progress: params.progressStep && params.progressTotal && params.progressLabel
             ? { step: params.progressStep, total: params.progressTotal, label: params.progressLabel }
             : undefined,
         }),
-        text: layoutText(name, [message], { label, url }, params.footnote),
+        text: layoutText(name, [message, ...(params.clips?.slice(0, 3) ?? []).map((clip) => `${clip.title} (${clock(clip.durationSec)}): ${clip.url}`)], { label, url },
+          [params.footnote, params.unsubscribeUrl ? `Unsubscribe: ${params.unsubscribeUrl}` : ''].filter(Boolean).join(' ')),
       };
     }
   }
@@ -325,22 +399,7 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
  * Dispatches transactional email via Resend REST API when RESEND_API_KEY is configured.
  * Never logs raw verification/reset tokens!
  */
-export async function sendTransactionalEmail(params: {
-  to: string;
-  kind: EmailTemplateKind;
-  recipientName?: string;
-  actionUrl?: string;
-  planName?: string;
-  workspaceName?: string;
-  headline?: string;
-  message?: string;
-  actionLabel?: string;
-  footnote?: string;
-  progressStep?: number;
-  progressTotal?: number;
-  progressLabel?: string;
-  image?: EmailImage;
-}): Promise<{ delivered: boolean; mode: 'RESEND_LIVE' | 'SANDBOX_LOG'; providerId?: string; error?: string }> {
+export async function sendTransactionalEmail(params: { to: string; kind: EmailTemplateKind } & EmailParams): Promise<{ delivered: boolean; mode: 'RESEND_LIVE' | 'SANDBOX_LOG'; providerId?: string; error?: string }> {
   const rendered = renderBrandedEmail(params.kind, params);
   const apiKey = process.env['RESEND_API_KEY']?.trim();
   const from = process.env['EMAIL_FROM']?.trim() || 'Clip Network <noreply@clipnetwork.io>';
@@ -371,6 +430,10 @@ export async function sendTransactionalEmail(params: {
           subject: rendered.subject,
           html: rendered.html,
           text: rendered.text,
+          // Gmail and Yahoo show their own Unsubscribe for these, which people use instead of "Report spam".
+          ...(params.unsubscribeUrl ? {
+            headers: { 'List-Unsubscribe': `<${params.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+          } : {}),
         }),
         // A stalled connection must not hold the caller (the billing webhook waits for its receipt email).
         signal: AbortSignal.timeout(RESEND_TIMEOUT_MS),

@@ -91,6 +91,7 @@ import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
 import { registerAdminConsoleRoutes } from './admin-console-routes.js';
 import { registerAdminEmailRoutes } from './admin-email-routes.js';
+import { registerEmailLinkRoutes } from './services/email-links.js';
 import { registerMarketingRoutes } from './marketing-routes.js';
 import { registerCaptionOptionRoutes } from './engines/trends/caption-routes.js';
 import { countryFromRequest } from './services/geo-country.js';
@@ -2122,6 +2123,7 @@ export function buildServer(prisma: PrismaClient, options: {
   registerAdminIntegrationRoutes(app, prisma, logAudit);
   registerAdminConsoleRoutes(app, prisma, { logAudit, executePublishPost });
   registerAdminEmailRoutes(app, prisma, { logAudit });
+  registerEmailLinkRoutes(app, prisma);
   registerMarketingRoutes(app, prisma, { logAudit });
 
   return app;

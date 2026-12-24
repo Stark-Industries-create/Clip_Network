@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from '@prisma/client';
 import { NotificationPreferencesSchema, SAAS_PLANS, type NotificationPreferences, type PlanTier, type WorkspaceRole } from '@clip-network/shared';
 import { isLiveEmailConfigured, sendTransactionalEmail } from '../integrations/email.js';
 import { roleCan } from '../permissions.js';
+import { emailClips } from './email-links.js';
 
 /**
  * Notifications are derived from what is already in the database: a pass looks at clips, versions and
@@ -372,8 +373,13 @@ const SUMMARY: Record<NotificationKind, (count: number) => string> = {
   PLAN_NEARLY_USED: () => 'Your plan is nearly used up',
   SECURITY: (count) => `${count} security changes in Clip Network`,
 };
+/** The button when the email is about one thing: it says what opens. */
+const SINGLE_ACTION: Record<NotificationKind, string> = {
+  CLIP_NEEDS_REVIEW: 'Watch and review', MOMENTS_READY: 'Pick moments', CLIP_FAILED: 'See what happened',
+  POST_FAILED: 'See what happened', PLAN_NEARLY_USED: 'See plans', SECURITY: 'Open in Clip Network',
+};
 const ACTION: Record<NotificationKind, { label: string; path: string }> = {
-  CLIP_NEEDS_REVIEW: { label: 'Open the approval queue', path: '/approvals' },
+  CLIP_NEEDS_REVIEW: { label: 'Review clips', path: '/approvals' },
   MOMENTS_READY: { label: 'Pick moments', path: '/sources' },
   // The Needs a fix filter on the clips library, so a summary of failed clips lands on exactly those clips.
   // The classic library ignores the unknown status and shows every clip, so the link never breaks.
@@ -382,6 +388,13 @@ const ACTION: Record<NotificationKind, { label: string; path: string }> = {
   PLAN_NEARLY_USED: { label: 'Open billing', path: '/settings/billing' },
   SECURITY: { label: 'Open Clip Network', path: '/settings/profile' },
 };
+
+/** The clips a group of review notifications is about: the ones named, or else those of the recording. */
+async function clipsOf(prisma: PrismaClient, workspaceId: string, dedupeKeys: readonly string[]) {
+  const ids = (prefix: string) => dedupeKeys.flatMap((key) => (key.startsWith(prefix) ? [key.slice(prefix.length).split(':')[0]!] : []));
+  const video = [...ids('recording-ready:'), ...ids('stream-summary:')][0];
+  return video ? emailClips(prisma, workspaceId, { sourceVideoId: video }) : emailClips(prisma, workspaceId, { clipIds: ids('clip-review:') });
+}
 
 type Send = typeof sendTransactionalEmail;
 
@@ -398,7 +411,7 @@ export async function deliverEmails(
     orderBy: { createdAt: 'asc' },
     take: 1000,
     select: {
-      id: true, userId: true, workspaceId: true, kind: true, title: true, body: true, link: true, createdAt: true,
+      id: true, userId: true, workspaceId: true, kind: true, title: true, body: true, link: true, createdAt: true, dedupeKey: true,
       user: { select: { email: true, name: true, emailVerifiedAt: true, notificationPrefsJson: true } },
       workspace: { select: { name: true } },
     },
@@ -454,13 +467,17 @@ export async function deliverEmails(
     }
     const lead = rows[0]!;
     const single = rows.length === 1;
+    // The clips themselves say more than any sentence about them. Without pictures the email still goes.
+    const clips = kind === 'CLIP_NEEDS_REVIEW'
+      ? await clipsOf(prisma, lead.workspaceId, rows.map((row) => row.dedupeKey)).catch(() => []) : [];
     const result = await send({
       to: lead.user.email, kind: 'ACTIVITY', recipientName: lead.user.name, workspaceName: lead.workspace.name,
       headline: single ? lead.title : SUMMARY[kind](rows.length),
       message: single ? lead.body
         : rows.slice(0, 5).map((row) => row.body).join(' · ') + (rows.length > 5 ? ` and ${rows.length - 5} more.` : ''),
-      actionLabel: single && lead.link ? 'Open in Clip Network' : ACTION[kind].label,
+      actionLabel: single && lead.link ? SINGLE_ACTION[kind] : ACTION[kind].label,
       actionUrl: `${appUrl}${single && lead.link ? lead.link : ACTION[kind].path}`,
+      ...(clips.length ? { clips } : {}),
     }).catch(() => ({ delivered: false }));
     await prisma.notification.updateMany({
       where: { id: { in: ids }, emailStatus: 'SENDING' },

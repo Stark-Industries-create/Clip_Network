@@ -132,7 +132,7 @@ describe('referrals and lifecycle emails', () => {
     const result = await runLifecycleEmails(prisma, now, send as never);
     expect(result.nudges).toBeGreaterThanOrEqual(1);
     expect(to('quiet@funnel.test')).toHaveLength(1);
-    expect(to('quiet@funnel.test')[0]![0].headline).toBe('Get your first clip in a few minutes');
+    expect(to('quiet@funnel.test')[0]![0].headline).toBe('Your first clip is one link away');
 
     send.mockClear();
     await runLifecycleEmails(prisma, now, send as never);

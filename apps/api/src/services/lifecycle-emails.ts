@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { NotificationPreferencesSchema, SAAS_PLANS, type PlanTier } from '@clip-network/shared';
-import { isLiveEmailConfigured, sendTransactionalEmail, type EmailImage } from '../integrations/email.js';
+import { isLiveEmailConfigured, sendTransactionalEmail, type EmailClip, type EmailImage, type EmailStat } from '../integrations/email.js';
+import { emailClips, unsubscribeUrl } from './email-links.js';
 
 /**
  * Lifecycle emails (docs/FUNNEL_PLAN.md, phase 3), each sent at most once per person and key (LifecycleEmail):
@@ -37,23 +38,23 @@ export function nextNudge(state: NudgeState): NudgeKey | null {
 
 export const NUDGES: Record<NudgeKey, { headline: string; message: string; label: string; path: string; step: number; stepLabel: string; image?: EmailImage }> = {
   'nudge-replay': {
-    headline: 'Get your first clip in a few minutes',
-    message: 'Paste a link to one past stream or video. Clip Network finds the best moment and makes that clip first, captioned and ready to post.',
-    label: 'Paste a stream', path: '/onboarding', step: 1, stepLabel: 'your first clip', image: 'paste',
+    headline: 'Your first clip is one link away',
+    message: 'Paste a link to one past stream or video. We find the strongest moment, frame it for phones and add the captions. You get an email when it is ready.',
+    label: 'Paste a link', path: '/onboarding', step: 1, stepLabel: 'your first clip', image: 'clips',
   },
   'nudge-autoclip': {
-    headline: 'Let every stream clip itself',
-    message: 'You have clips ready. Turn on auto-clip for your channel and each new broadcast is clipped as soon as it is found, without you pasting anything.',
+    headline: 'Skip the pasting from now on',
+    message: 'Your clips are ready. Turn on auto-clip for your channel, and each new video on it is clipped without you doing anything.',
     label: 'Turn on auto-clip', path: '/creators', step: 2, stepLabel: 'clip every stream', image: 'autoClip',
   },
   'nudge-autopilot': {
-    headline: 'Let clips that pass every check post themselves',
-    message: 'Autopilot approves clips that pass every check if nobody reviewed them within the time you choose. Flagged clips still wait for you.',
+    headline: 'Let the good clips approve themselves',
+    message: 'Choose how long you want to review a clip. If it passes every check and that time is up, Autopilot approves it. Flagged clips always wait for you.',
     label: 'Set up Autopilot', path: '/settings/workspace', step: 3, stepLabel: 'post on autopilot',
   },
 };
 
-export const TIPS_FOOTER = 'You get these because Tips and weekly summary is on. Turn it off in Settings, Notifications.';
+export const TIPS_FOOTER = 'You get this because Tips and weekly summary is on in your settings.';
 
 /** Monday (UTC) of the week a date is in, as YYYY-MM-DD. */
 export function weekKey(date: Date) {
@@ -66,19 +67,31 @@ export function weekKey(date: Date) {
 export function winbackEmail(waiting: number): { headline: string; message: string; label: string; path: string; image?: EmailImage } {
   return waiting
     ? {
-      headline: 'Your clips are waiting', label: 'Review clips', path: '/approvals',
-      message: `${waiting} ${waiting === 1 ? 'clip is' : 'clips are'} still waiting for your review. Approve the good ones and they can be posted today.`,
+      headline: `You have ${waiting} ${waiting === 1 ? 'clip' : 'clips'} waiting`, label: 'Review clips', path: '/approvals',
+      message: 'They are finished and only need your yes or no. Keep the ones you like and leave the rest.',
     }
     : {
-      headline: 'Your clips are waiting', label: 'Paste a stream', path: '/dashboard', image: 'paste',
-      message: 'Paste your latest stream and the strongest moment is clipped first, in a few minutes. Your account and settings are as you left them.',
+      headline: 'Made a new video lately?', label: 'Paste a link', path: '/dashboard', image: 'clips2',
+      message: 'Paste the link and we find the moments worth posting. Your account and settings are as you left them. This is the only reminder we send.',
     };
+}
+
+/** The Monday summary's numbers as a short list; only what happened, so a quiet row never says 0. */
+export function digestStats(n: DigestNumbers): EmailStat[] {
+  return [
+    { label: 'Clips made', value: String(n.made) },
+    ...(n.approved ? [{ label: 'Approved', value: String(n.approved) }] : []),
+    ...(n.posted ? [{ label: 'Posts published', value: String(n.posted) }] : []),
+    ...(n.waiting ? [{ label: 'Waiting for your review', value: String(n.waiting) }] : []),
+    ...(n.clipLimit > 0 ? [{ label: 'Clips used this month', value: `${n.clipsUsed} of ${n.clipLimit}` }] : []),
+  ];
 }
 
 /** The Monday summary's headline and button. */
 export function digestEmail(made: number, waiting: number) {
   return {
-    headline: `Your week on Clip Network: ${made} ${made === 1 ? 'clip' : 'clips'}`,
+    headline: `Your week: ${made} ${made === 1 ? 'clip' : 'clips'} made`,
+    statsIntro: waiting ? 'The newest ones still need your yes or no.' : 'Everything is reviewed. Nothing is waiting for you.',
     ...(waiting ? { label: 'Review waiting clips', path: '/approvals' } : { label: 'Open Clip Network', path: '/dashboard' }),
   };
 }
@@ -151,13 +164,20 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
   const appUrl = (process.env['PUBLIC_APP_URL'] ?? '').replace(/\/$/, '');
   if (!appUrl || (send === sendTransactionalEmail && !isLiveEmailConfigured())) return { nudges: 0, digests: 0, winbacks: 0 };
   const result = { nudges: 0, digests: 0, winbacks: 0 };
-  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string, extra: { progress?: { step: number; label: string }; image?: EmailImage | undefined } = {}) => {
+  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string, extra: { progress?: { step: number; label: string }; image?: EmailImage | undefined; stats?: EmailStat[]; statsIntro?: string; showWaiting?: boolean } = {}) => {
     if (!(await claim(prisma, owner.userId, key))) return false;
+    // Their own waiting clips when they have some; a failure here must not stop the email.
+    const clips: EmailClip[] = extra.showWaiting ? await emailClips(prisma, owner.workspaceId, { waiting: true }).catch(() => []) : [];
+    const stop = unsubscribeUrl(owner.userId);
     const sent = await send({
       to: owner.email, kind: 'ACTIVITY', recipientName: owner.name, workspaceName: owner.workspaceName,
       headline, message, footnote: TIPS_FOOTER, actionLabel: label, actionUrl: `${appUrl}${path}`,
       ...(extra.progress ? { progressStep: extra.progress.step, progressTotal: 3, progressLabel: extra.progress.label } : {}),
       ...(extra.image ? { image: extra.image } : {}),
+      ...(extra.stats ? { stats: extra.stats } : {}),
+      ...(extra.statsIntro ? { statsIntro: extra.statsIntro } : {}),
+      ...(clips.length ? { clips } : {}),
+      ...(stop ? { unsubscribeUrl: stop } : {}),
     }).catch(() => ({ delivered: false }));
     return sent.delivered;
   };
@@ -192,10 +212,11 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
         prisma.publishPost.count({ where: { workspaceId: owner.workspaceId, status: { in: ['PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'] }, publishedAt: { gte: since } } }),
         prisma.clipJob.count({ where: { workspaceId: owner.workspaceId, executionStatus: 'COMPLETED', approvalStatus: { in: ['AWAITING_APPROVAL', 'NEEDS_REVIEW'] } } }),
       ]);
-      const message = digestMessage({ made, approved, posted, waiting, clipsUsed: owner.clipsUsed, clipLimit: owner.clipLimit });
+      const numbers = { made, approved, posted, waiting, clipsUsed: owner.clipsUsed, clipLimit: owner.clipLimit };
+      const message = digestMessage(numbers);
       if (!message) continue;
       const copy = digestEmail(made, waiting);
-      if (await deliver(owner, key, copy.headline, message, copy.label, copy.path)) result.digests += 1;
+      if (await deliver(owner, key, copy.headline, message, copy.label, copy.path, { stats: digestStats(numbers), statsIntro: copy.statsIntro, showWaiting: waiting > 0 })) result.digests += 1;
     }
   }
 
@@ -209,7 +230,7 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
   for (const owner of quiet) {
     const waiting = await prisma.clipJob.count({ where: { workspaceId: owner.workspaceId, executionStatus: 'COMPLETED', approvalStatus: { in: ['AWAITING_APPROVAL', 'NEEDS_REVIEW'] } } });
     const copy = winbackEmail(waiting);
-    if (await deliver(owner, 'winback', copy.headline, copy.message, copy.label, copy.path, copy.image ? { image: copy.image } : {})) result.winbacks += 1;
+    if (await deliver(owner, 'winback', copy.headline, copy.message, copy.label, copy.path, { image: copy.image, showWaiting: waiting > 0 })) result.winbacks += 1;
   }
   return result;
 }
