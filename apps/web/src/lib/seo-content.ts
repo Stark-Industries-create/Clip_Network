@@ -164,6 +164,8 @@ const HUB_UPDATED = '2026-12-11';
 const SEO_REFRESH = '2026-12-14';
 /** Pages rewritten from the first 18 days of Search Console data (December 3 to 20, 2026). */
 const SEARCH_DATA_REFRESH = '2026-12-23';
+/** Pages retitled and relinked from Search Console data up to December 22, 2026; their figures were not rechecked. */
+const SEARCH_DATA_REFRESH_2 = '2026-12-24';
 /** When the OpusClip alternatives roundup was checked against each product’s own pages. */
 const ROUNDUP_CHECKED = '2026-12-17';
 const ROUNDUP_CHECKED_LABEL = 'December 17, 2026';
@@ -333,7 +335,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'What formats can it make?', a: 'Vertical 9:16 for Shorts, TikTok and Reels, plus square 1:1, portrait 4:5 and landscape 16:9.' },
       { q: 'Is there a free plan?', a: PLAN_LINE },
     ],
-    related: ['/twitch-clip-maker', '/kick-clips-to-tiktok', '/auto-post-clips', '/guides/what-is-stream-clipping'],
+    related: ['/twitch-clip-maker', '/kick-clips-to-tiktok', '/guides/youtube-shorts-size', '/guides/what-is-stream-clipping'],
     updated: UPDATED,
   },
   {
@@ -715,12 +717,12 @@ export const LANDING_PAGES: LandingPage[] = [
         cta: 'Try one recording free',
       },
       {
-        heading: 'Free Opus Clip alternatives compared',
-        paragraphs: [`If you are weighing OpusClip against more than one tool, here are the free plans and stream support of Clip Network, OpusClip, [Klap](/klap-alternative) and [Submagic](/submagic-alternative) side by side. OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}, against each product’s own pages.`],
+        heading: 'Free plans compared',
+        paragraphs: [`If you are weighing more than two tools, start with the [Opus Clip alternatives for streams](/opus-clip-alternative). Here are the free plans and stream support of Clip Network, OpusClip, [Klap](/klap-alternative) and [Submagic](/submagic-alternative) side by side. OpusClip checked ${COMPARISON_CHECKED_LABEL}; Klap and Submagic checked ${ALTERNATIVES_CHECKED_LABEL}, against each product’s own pages.`],
         table: FREE_PLANS_TABLE,
       },
       {
-        heading: 'Which alternative fits',
+        heading: 'Which tool fits',
         paragraphs: ['Match the tool to where your footage comes from and who has to sign off:'],
         bullets: [
           'Twitch, Kick or YouTube streams every week, free exports, rules and approval: Clip Network',
@@ -792,11 +794,11 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Which tool can follow recurring stream recordings?', a: 'Clip Network follows Twitch, YouTube and Kick channels and picks up each new recording once it is available. OpusClip imports automatically from a verified YouTube account on Starter and above.' },
       { q: 'Does either tool clip a stream while it is live?', a: 'Clip Network starts once a recording is available on the channel. OpusClip works from video links and uploads.' },
       { q: 'Can I review clips before they are published?', a: 'In Clip Network, yes: clips wait for approval by default, and flagged clips always wait for a person even with Autopilot on.' },
-      { q: 'What is the best free Opus Clip alternative?', a: `It depends on your footage. For Twitch, YouTube or Kick streams with free exports and no watermark, Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month. Klap and Submagic offer free trials, but exporting needs a paid plan.` },
+      { q: 'Which free plan is best for streams?', a: `It depends on your footage. For Twitch, YouTube or Kick streams with free exports and no watermark, Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month. Klap and Submagic offer free trials, but exporting needs a paid plan.` },
       { q: 'Can I finish clips in Premiere Pro or DaVinci Resolve?', a: 'Both offer it. OpusClip lists editor export on Pro. Clip Network exports an XML timeline with captions from the clip page.' },
     ],
-    related: ['/klap-alternative', '/submagic-alternative', '/free-clipping-tool', '/guides/what-is-stream-clipping'],
-    updated: HUB_UPDATED,
+    related: ['/opus-clip-alternative', '/klap-alternative', '/submagic-alternative', '/free-clipping-tool'],
+    updated: SEARCH_DATA_REFRESH_2,
     competitors: [OPUS, KLAP, SUBMAGIC],
   },
   {
@@ -829,7 +831,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'What is a Vizard alternative for Twitch and Kick?', a: 'Clip Network watches Twitch, YouTube and Kick channels, clips each new recording automatically and posts approved clips to short-video platforms.' },
       { q: 'Is there a free alternative with no watermark?', a: `Clip Network’s Free plan includes ${FREE.monthlyClipLimit} clips a month and adds no watermark on any plan.` },
     ],
-    related: ['/vs-opusclip', '/auto-clipper', '/free-clipping-tool', '/clipping-agency-software'],
+    related: ['/opus-clip-alternative', '/auto-clipper', '/free-clipping-tool', '/clipping-agency-software'],
     updated: UPDATED,
   },
   {
@@ -883,23 +885,23 @@ export const LANDING_PAGES: LandingPage[] = [
   {
     path: '/opus-clip-alternative',
     comparison: true,
-    title: 'OpusClip alternatives for Twitch and Kick streams',
-    description: `OpusClip alternatives for streams compared: Clip Network, Klap, StreamLadder and EasyClippers on Twitch and Kick, free plans, watermarks and price per stream hour, checked ${ROUNDUP_CHECKED_LABEL}.`,
+    title: 'Opus Clip alternatives for Twitch and Kick streams',
+    description: `Opus Clip alternatives for streams compared: Clip Network, Klap, StreamLadder and EasyClippers on Twitch and Kick, free plans, watermarks and price per stream hour, checked ${ROUNDUP_CHECKED_LABEL}.`,
     disclosure: `Clip Network publishes this page and is one of the tools listed. It is based on each product’s public pricing and help pages, checked ${ROUNDUP_CHECKED_LABEL}. We have not run a side-by-side test of output quality or speed, so the page makes no claims about either. OpusClip, Klap, StreamLadder and EasyClippers are trademarks of their owners; Clip Network is not affiliated with them.`,
     label: 'Alternatives',
-    h1: 'An OpusClip alternative built for streams',
+    h1: 'An Opus Clip alternative built for streams',
     answer: `If you clip the same Twitch, Kick or YouTube channels every week, Clip Network follows them for you, finds the moments, checks every clip against your rules and posts the ones you approve. Its Free plan includes ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month with no watermark, and paid plans are priced by hours of stream rather than credits per minute. OpusClip remains the stronger choice for prompting one exact moment or editing in a timeline.`,
     steps: TRY_BOTH_STEPS,
     blocks: [
       {
-        heading: 'Why people look for an OpusClip alternative',
+        heading: 'Why people look for an Opus Clip alternative',
         paragraphs: [
           'OpusClip is built around one video at a time: you bring a link or a file, and it suggests clips you can edit in depth. Streams are different. A streamer who goes live four times a week produces four long recordings, and OpusClip’s automatic import works only from your own YouTube channel, with Twitch links on its Pro plan.',
           `Long recordings also cost more in credits. OpusClip counts about one credit per minute of video, so a 3-hour stream uses about 180 credits, more than its Starter month. On Clip Network the same stream uses 3 of Starter’s ${STARTER.monthlyAnalysisHours} hours.`,
         ],
       },
       {
-        heading: 'OpusClip alternatives for streams at a glance',
+        heading: 'Opus Clip alternatives for streams at a glance',
         paragraphs: [`US dollar prices on monthly billing, checked ${ROUNDUP_CHECKED_LABEL} against each product’s own pages.`],
         table: {
           caption: 'OpusClip and four alternatives compared for stream clipping',
@@ -940,7 +942,7 @@ export const LANDING_PAGES: LandingPage[] = [
       },
     ],
     faqs: [
-      { q: 'What is the best free OpusClip alternative for streams?', a: `For Twitch, Kick or YouTube streams, Clip Network’s Free plan gives ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, with no watermark and no card. OpusClip’s Free plan gives 60 credits a month, with a watermark, and clips can be exported for three days.` },
+      { q: 'What is the best free Opus Clip alternative for streams?', a: `For Twitch, Kick or YouTube streams, Clip Network’s Free plan gives ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of stream a month, with no watermark and no card. OpusClip’s Free plan gives 60 credits a month, with a watermark, and clips can be exported for three days.` },
       { q: 'Does Clip Network work with Twitch and Kick?', a: 'Yes, on every plan. Follow a Twitch, Kick or YouTube channel and each new recording is picked up, or paste a single past broadcast link.' },
       { q: 'How is pricing different from OpusClip credits?', a: `OpusClip counts about one credit per minute of video, so a 3-hour stream uses about 180 credits. Clip Network counts hours of stream: the same stream uses 3 of Starter’s ${STARTER.monthlyAnalysisHours} hours a month.` },
       { q: 'Can Clip Network clip a stream while it is live?', a: 'Not yet. It clips each stream as soon as its recording is available.' },
@@ -948,7 +950,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'When is OpusClip the better choice?', a: 'When you want to prompt for one exact moment, edit in a timeline with B-roll, or import from sources such as Zoom or Riverside. OpusClip is built around editing single videos; Clip Network around clipping the same channels every week.' },
     ],
     related: ['/vs-opusclip', '/klap-alternative', '/vizard-alternative', '/free-clipping-tool'],
-    updated: ROUNDUP_CHECKED,
+    updated: SEARCH_DATA_REFRESH_2,
     competitors: [OPUS, KLAP, { name: 'StreamLadder', url: 'https://streamladder.com/' }, { name: 'EasyClippers', url: 'https://easyclippers.com/' }],
   },
   {
@@ -1126,7 +1128,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Which costs less, Klap or Clip Network?', a: `Both entry plans are $29 a month for 100 clips on monthly billing. Klap’s yearly billing halves its price; Clip Network has a free plan with ${FREE.monthlyClipLimit} clips a month.` },
       { q: 'Does Klap post to X?', a: 'Klap’s pages list TikTok, YouTube, Instagram, LinkedIn and Facebook. Clip Network posts to X, YouTube Shorts, Instagram Reels and Facebook Reels, and sends TikTok posts to the account’s inbox.' },
     ],
-    related: ['/vs-opusclip', '/submagic-alternative', '/auto-clipper', '/free-clipping-tool'],
+    related: ['/opus-clip-alternative', '/submagic-alternative', '/auto-clipper', '/free-clipping-tool'],
     updated: ALTERNATIVES_CHECKED,
     competitors: [KLAP],
   },
@@ -1196,7 +1198,7 @@ export const LANDING_PAGES: LandingPage[] = [
       { q: 'Does Submagic clip Twitch streams?', a: 'Its pages list uploads, Google Drive and YouTube links, and do not mention Twitch or Kick. Clip Network follows Twitch, YouTube and Kick channels.' },
       { q: 'Can Submagic post to X and Facebook?', a: 'Its scheduler page lists TikTok, Instagram and YouTube Shorts, with LinkedIn, Facebook and X coming soon. Clip Network posts to X, Facebook Reels, Instagram Reels and YouTube Shorts.' },
     ],
-    related: ['/vs-opusclip', '/klap-alternative', '/free-clipping-tool', '/auto-clipper'],
+    related: ['/opus-clip-alternative', '/klap-alternative', '/free-clipping-tool', '/auto-clipper'],
     updated: ALTERNATIVES_CHECKED,
     competitors: [SUBMAGIC],
   },
@@ -1445,7 +1447,7 @@ export const GUIDES: Guide[] = [
       { q: 'Does Clip Network post to TikTok for me?', a: 'Approved clips are sent to the connected account’s TikTok inbox, where you finish the post in the TikTok app. You can also download the MP4.' },
       { q: 'Can I paste a Twitch clip link instead of a VOD?', a: 'Not in Clip Network: it works from the past broadcast (twitch.tv/videos/…). If you already have a Twitch clip, reframe and caption it in an editor.' },
     ],
-    related: ['/twitch-clip-maker', '/guides/what-is-stream-clipping', '/youtube-live-clips', '/guides/how-to-clip-kick-streams-for-tiktok'],
+    related: ['/twitch-clip-maker', '/guides/what-is-stream-clipping', '/guides/twitch-clip-to-mp4', '/guides/how-to-clip-kick-streams-for-tiktok'],
   },
   {
     slug: 'clip-approval-workflow',
@@ -1625,7 +1627,7 @@ export const GUIDES: Guide[] = [
       { q: 'What rules should a clipping campaign have?', a: 'Permission and scope, required topics, banned words, truthful titles, a logo rule, sponsorship disclosure, the accounts clips post to and how views are reported.' },
       { q: 'How do you stop off-brand clips from posting?', a: 'Make the rules checkable (lists of topics and words, a clear logo rule) and check every clip before it posts. Clip Network blocks clips that break a rule.' },
     ],
-    related: ['/guides/clip-approval-workflow', '/clipping-campaigns', '/clipping-agency-software', '/guides/what-is-stream-clipping'],
+    related: ['/guides/clip-approval-workflow', '/clipping-campaigns', '/clipping-agency-software', '/guides/vyro-clipping'],
   },
   {
     slug: 'how-to-clip-kick-streams-for-tiktok',
@@ -1735,19 +1737,19 @@ export const GUIDES: Guide[] = [
       { q: 'Why was my clip not paid?', a: 'Most often it broke a campaign rule: a missing required mention, a banned word, a clickbait title, an added logo or missing disclosure.' },
       { q: 'Do I need permission to clip a creator?', a: 'Yes. Clip only content you have permission for, such as a creator’s own clipping campaign, and follow its rules.' },
     ],
-    related: ['/guides/clipping-campaign-rules-checklist', '/free-clipping-tool', '/guides/what-is-stream-clipping', '/clipping-campaigns'],
+    related: ['/guides/clipping-campaign-rules-checklist', '/free-clipping-tool', '/guides/clipping-websites-that-pay', '/clipping-campaigns'],
   },
   {
     slug: 'whop-clipping-campaigns',
-    title: 'Whop clipping campaigns: how Content Rewards works and pays',
-    description: 'How Whop clipping campaigns (Content Rewards) work for clippers: per-view rates, the 10% fee, payout rounds, per-clip limits and platforms, with November 2026 figures.',
-    h1: 'Whop clipping campaigns, explained',
+    title: 'Whop clipping: how Content Rewards campaigns work and pay',
+    description: 'How clipping on Whop works: joining a Content Rewards campaign, rates per 1,000 views, the 10% fee, payout rounds and limits, with November 2026 figures.',
+    h1: 'Whop clipping, explained',
     answer: 'Whop clipping campaigns are the Content Rewards marketplace, where creators and brands list campaigns that pay clippers for short clips of their content, mostly per 1,000 views. Content Rewards is its own company and Whop processes the payouts. In November 2026 the median listed rate was $1.00 per 1,000 views, Content Rewards took a 10% fee on per-view pay, and pay came in rounds of 7 days of earning followed by a 3-day check for fake views.',
     published: RATES_CHECKED,
-    updated: '2026-12-11',
+    updated: SEARCH_DATA_REFRESH_2,
     blocks: [
       {
-        heading: 'How it works for a clipper',
+        heading: 'How to join a Whop clipping campaign',
         paragraphs: ['The usual path, from campaign to payout:'],
         ordered: [
           'Pick a campaign and read its brief: what to clip, the rate, the platforms it counts, and the minimum and maximum payout per clip. Most campaigns need no application; in one November 2026 count, 502 of 559 did not.',
@@ -1791,13 +1793,15 @@ export const GUIDES: Guide[] = [
       },
     ],
     faqs: [
+      { q: 'What is Whop clipping?', a: 'Making short clips of a creator’s or brand’s content and getting paid for their views through Content Rewards, a clipping marketplace whose payouts Whop processes.' },
+      { q: 'Is Whop clipping legit?', a: 'The campaigns are real paid work: each publishes its rate and its minimum and maximum pay per clip, and Whop processes the payouts. Pay is not guaranteed. A clip that breaks the brief or stays under the campaign’s minimum earns nothing, and views are checked for bots before you are paid.' },
       { q: 'What are Whop clipping campaigns?', a: 'Campaigns on Content Rewards, a clipping marketplace whose payouts Whop processes. Creators and brands pay clippers for short clips of their content, mostly per 1,000 views.' },
       { q: 'How much do Whop clipping campaigns pay?', a: 'In November 2026 the median listed rate was $1.00 per 1,000 views, with half of campaigns between $1.00 and $2.00. A 10% fee comes off per-view pay.' },
       { q: 'How often do clippers get paid?', a: 'In rounds: 7 days of earning, then a 3-day check for fake views, about every 10 days until 30 days after the clip is submitted. Cash-outs start at $1.' },
       { q: 'Do I need to apply to a campaign?', a: 'Usually not. In one November 2026 count, 502 of 559 campaigns needed no application.' },
       { q: 'Does Clip Network work with Whop?', a: 'Not directly. Clip Network makes, checks and posts the clips; you submit them to the campaign yourself.' },
     ],
-    related: ['/guides/vyro-clipping', '/guides/clipping-pay-rates', '/clipping-pay-calculator', '/clipping-campaigns'],
+    related: ['/guides/clipping-websites-that-pay', '/guides/vyro-clipping', '/clipping-pay-calculator', '/clipping-campaigns'],
   },
   {
     slug: 'vyro-clipping',
@@ -1992,7 +1996,7 @@ export const GUIDES: Guide[] = [
       { q: 'Are listed rates what clippers earn?', a: 'No. Fees, per-clip caps and minimums, and views that do not count all lower what a clip earns.' },
       { q: 'Do crypto clipping campaigns pay more?', a: 'Sometimes, but there is no published median for crypto. In November 2026 finance campaigns had a median of $1.50 per 1,000 views and technology $2.00, against $1.00 overall. Crypto clips also have the strictest disclosure rules.' },
     ],
-    related: ['/clipping-pay-calculator', '/guides/whop-clipping-campaigns', '/guides/how-to-start-clipping-for-free', '/clipping-campaigns'],
+    related: ['/clipping-pay-calculator', '/guides/whop-clipping-campaigns', '/guides/how-to-start-clipping-for-free', '/guides/clipping-websites-that-pay'],
   },
   {
     slug: 'what-is-a-clipping-agency',
@@ -2142,7 +2146,7 @@ export const GUIDES: Guide[] = [
       { q: 'Do I need permission to clip someone?', a: 'Yes. Clip only content you have permission for, such as a creator who agreed to it or a clipping campaign, and follow its rules.' },
       { q: 'How long until I earn money clipping?', a: 'It varies with the niche and how many clips you post. Most campaigns pay about $1.00 per 1,000 views, so a few weeks of steady posting usually comes before the first payouts.' },
     ],
-    related: ['/guides/how-to-make-money-clipping', '/clipping-pay-calculator', '/guides/whop-clipping-campaigns', '/free-clipping-tool'],
+    related: ['/guides/how-to-make-money-clipping', '/guides/clipping-websites-that-pay', '/guides/whop-clipping-campaigns', '/free-clipping-tool'],
   },
   {
     slug: 'how-to-clip-a-youtube-video',
@@ -2383,15 +2387,15 @@ export const GUIDES: Guide[] = [
   },
   {
     slug: 'clipping-websites-that-pay',
-    title: 'Clipping websites that pay: where to find paid clipping work',
-    description: 'Where clippers find paid work: campaign marketplaces such as Content Rewards on Whop, creator platforms such as Vyro, streamers’ own programs and clipping agencies, and how each pays.',
+    title: 'Clipping websites that pay: campaign sites, platforms, agencies',
+    description: 'Clipping websites compared by how they pay: campaign sites such as Content Rewards on Whop, platforms such as Vyro, streamers’ own programs and agencies.',
     h1: 'Clipping websites that pay',
     answer: 'Clippers find paid work in four places: campaign marketplaces such as Content Rewards (whose payouts Whop processes), where creators and brands pay per 1,000 views; creator-run platforms such as Vyro; streamers’ own clipping programs; and clipping agencies that pay per clip or a wage. On Content Rewards the median listed rate in November 2026 was $1.00 per 1,000 views, before a 10% fee.',
     published: HUB_UPDATED,
-    updated: HUB_UPDATED,
+    updated: SEARCH_DATA_REFRESH_2,
     blocks: [
       {
-        heading: 'Where the paid work is',
+        heading: 'Clipping campaign websites and other places that pay',
         paragraphs: [`Figures checked against each platform’s own pages, ${VYRO_CHECKED_LABEL}. Campaign briefs set their own rates and rules.`],
         table: {
           caption: 'Places clippers get paid, and how each pays',
@@ -2436,12 +2440,13 @@ export const GUIDES: Guide[] = [
       },
     ],
     faqs: [
+      { q: 'How do I get paid to clip streamers?', a: 'Join a campaign on a clipping marketplace, or the streamer’s own clipping program if they run one. Follow its brief, post the clips on your own accounts and submit them. Most campaigns pay per 1,000 counted views.' },
       { q: 'What is the best clipping website to earn money?', a: 'It depends on the campaigns you can find for content you like. Content Rewards on Whop lists campaigns from many creators and brands, Vyro runs campaigns funded by brands, and streamers’ own programs and agencies pay more steadily once you have a portfolio.' },
       { q: 'How much do clipping websites pay?', a: 'Most pay per 1,000 views. On Content Rewards the median listed rate in November 2026 was $1.00 per 1,000 views, before a 10% fee.' },
       { q: 'Do clipping websites take a fee?', a: 'Content Rewards takes 10% of per-view pay. Vyro’s pages do not state a fee taken from clippers. Be wary of any site that asks for money up front.' },
       { q: 'Can I make money clipping with no followers?', a: 'Yes. Campaigns pay for counted views on the clips you post, and Vyro’s creator page states no follower minimum. Each campaign sets a minimum number of views before a post earns.' },
     ],
-    related: ['/guides/how-to-make-money-clipping', '/guides/clipping-pay-rates', '/clipping-pay-calculator', '/guides/whop-clipping-campaigns'],
+    related: ['/guides/how-to-make-money-clipping', '/guides/clipping-pay-rates', '/guides/how-to-start-a-clipping-agency', '/guides/whop-clipping-campaigns'],
   },
 ];
 
