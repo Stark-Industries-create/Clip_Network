@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { SECTION_DOWNLOAD_TIMEOUT_MS, sectionInputArgs } from '../engines/editing/render-clip.js';
+import { missingPictureSec, SECTION_DOWNLOAD_TIMEOUT_MS, sectionInputArgs } from '../engines/editing/render-clip.js';
 
 const run = promisify(execFile);
 
@@ -17,6 +17,21 @@ describe('Reading a remote section', () => {
     expect(sectionInputArgs(false)).toContain('-reconnect 1');
     expect(SECTION_DOWNLOAD_TIMEOUT_MS).toBeGreaterThan(300_000);
   });
+
+  it('notices a section whose picture ends before its sound', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'section-short-'));
+    try {
+      await run('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=30:d=4', '-f', 'lavfi', '-i', 'sine=d=6',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', 'source.mp4'], { cwd: directory });
+      const source = join(directory, 'source.mp4');
+      expect(await missingPictureSec(source, 6)).toBeCloseTo(2, 1);
+      expect(await missingPictureSec(source, 4.1)).toBe(0);
+      // A file that cannot be read is left to the render's own checks.
+      expect(await missingPictureSec(join(directory, 'none.mp4'), 6)).toBe(0);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }, 20_000);
 
   it('picks a frozen YouTube download up where it stopped, with every frame', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'section-download-'));

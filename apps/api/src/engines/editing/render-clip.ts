@@ -771,29 +771,70 @@ export function pickCachedSection(keys: readonly string[], fromSec: number, toSe
   return best;
 }
 
+/** How much picture a section may miss at its end: the finished clip's length may be this far off too. */
+const SECTION_SHORT_SEC = 0.25;
+
+/** Seconds of picture missing before `needSec` (seconds in the file); 0 when it is all there or cannot be read. */
+export async function missingPictureSec(path: string, needSec: number) {
+  try {
+    const { stdout } = await promisify(execFile)('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
+      'stream=start_time,duration', '-of', 'json', path], { timeout: cpuStepMs(15_000), maxBuffer: 16_384 });
+    const [video] = (JSON.parse(stdout) as { streams?: { start_time?: string; duration?: string }[] }).streams ?? [];
+    const endSec = (Number(video?.start_time) || 0) + Number(video?.duration);
+    return Number.isFinite(endSec) && needSec - endSec > SECTION_SHORT_SEC ? needSec - endSec : 0;
+  } catch (error) {
+    warnOnce('Section length check', error);
+    return 0;
+  }
+}
+
 /**
  * `source.mp4` for [fromSec, toSec] of a platform recording: from the section cache when an earlier clip,
  * version or retry already fetched it, otherwise downloaded and then cached. Returns where the file starts
- * in the recording and whether the cache was used. A cache failure never fails the render.
+ * in the recording, whether the cache was used, and how much picture is missing before `needSec`. A cache failure
+ * never fails the render.
+ *
+ * A download can end early without an error (a lost connection, a replay still being written). Such a file is
+ * downloaded once more and never cached, because every later try of the clip would get the same short file.
  */
-async function fetchSection(storage: S3StorageConfig, url: string, fromSec: number, toSec: number, directory: string, live = false) {
+async function fetchSection(storage: S3StorageConfig, url: string, fromSec: number, toSec: number, directory: string,
+  { live = false, needSec = toSec }: { live?: boolean; needSec?: number } = {}) {
+  const source = join(directory, 'source.mp4');
   try {
     const cached = pickCachedSection(await listObjectKeys(storage, sectionCacheFolder(url)), fromSec, toSec);
     if (cached) {
-      await downloadSource(storage, cached.key, join(directory, 'source.mp4'), MAX_SOURCE_BYTES);
-      return { startSec: cached.fromSec, cached: true };
+      await downloadSource(storage, cached.key, source, MAX_SOURCE_BYTES);
+      const missingSec = await missingPictureSec(source, needSec - cached.fromSec);
+      if (!missingSec) return { startSec: cached.fromSec, cached: true, missingSec };
+      console.warn(`Cached section ends ${missingSec.toFixed(1)} s early; downloading it again`);
     }
   } catch (error) {
     warnOnce('Section cache read', error);
   }
+  await clearSection(directory);
   // An HLS section (live, Twitch, Kick) starts on a segment boundary, at most one segment before fromSec.
-  const startSec = await downloadSection(url, fromSec, toSec, directory, live);
+  let startSec = await downloadSection(url, fromSec, toSec, directory, live);
+  let missingSec = await missingPictureSec(source, needSec - startSec);
+  if (missingSec) {
+    console.warn(`Downloaded section ends ${missingSec.toFixed(1)} s early; downloading it once more`);
+    await clearSection(directory);
+    startSec = await downloadSection(url, fromSec, toSec, directory, live);
+    missingSec = await missingPictureSec(source, needSec - startSec);
+    if (missingSec) return { startSec, cached: false, missingSec };
+  }
   try {
-    await putFile(storage, sectionCacheKey(url, startSec, toSec), join(directory, 'source.mp4'), 'video/mp4');
+    await putFile(storage, sectionCacheKey(url, startSec, toSec), source, 'video/mp4');
   } catch (error) {
     warnOnce('Section cache write', error);
   }
-  return { startSec, cached: false };
+  return { startSec, cached: false, missingSec };
+}
+
+/** Removes what an earlier section download left: yt-dlp and ffmpeg both refuse to write over it. */
+async function clearSection(directory: string) {
+  for (const name of await readdir(directory)) {
+    if (name === 'source.mp4' || name.startsWith('section.')) await rm(join(directory, name), { force: true });
+  }
 }
 
 /**
@@ -892,6 +933,9 @@ export function reviewCaptionTiming(cues: readonly { startSec: number; endSec: n
   if (last && last.endSec >= durationSec - 0.02 && !/[.!?…।॥]["')\]]?$/.test(last.text.trim())) return 'The closing phrase is cut off.';
   return undefined;
 }
+
+/** Why a clip without a heard word waits for a person instead of posting by itself. */
+export const NO_SPEECH_ISSUE = 'No words were heard, so this clip has no captions.';
 
 export interface RenderOverrides {
   /** Captions typed by a person, timed from the start of the clip; they replace generated captions. */
@@ -1180,6 +1224,8 @@ export async function produceClipMedia(
   // Where source.mp4 starts in the recording: a cached section may start earlier than this clip's own.
   let offset = clip.sourceOffsetSec;
   let sectionCache: 'HIT' | 'MISS' | null = null;
+  // Seconds of the clip's picture the downloaded section does not have.
+  let missingSec = 0;
   if (clip.sourceSectionUrl && overrides.section) {
     await copyFile(overrides.section.path, source);
     offset = overrides.section.startSec;
@@ -1187,8 +1233,9 @@ export async function produceClipMedia(
   } else if (clip.sourceSectionUrl) {
     stage.message = SECTION_DOWNLOAD_FAILURE;
     const section = await fetchSection(storage, clip.sourceSectionUrl, clip.sourceOffsetSec, clip.endSec + 1, directory,
-      clip.liveWindowIndex !== null && clip.liveWindowIndex !== undefined);
+      { live: clip.liveWindowIndex !== null && clip.liveWindowIndex !== undefined, needSec: clip.endSec });
     offset = section.startSec;
+    missingSec = section.missingSec;
     sectionCache = section.cached ? 'HIT' : 'MISS';
     stage.message = DEFAULT_RENDER_FAILURE;
   }
@@ -1364,12 +1411,14 @@ export async function produceClipMedia(
   }
   if (timedCues) {
     const cues = timedCues;
-    if (!cues.length && clip.contentType !== 'GAMEPLAY') throw new Error('No timed speech in the clip');
-    qualityIssue = reviewCaptionTiming(cues, clip.durationSec) ??
+    // Music, a crowd or a language the recogniser misses: the clip is made without captions and a person decides.
+    const unheard = !cues.length && clip.contentType !== 'GAMEPLAY';
+    if (unheard) notes.push('Heard no words, so the clip has no captions.');
+    qualityIssue = (unheard ? NO_SPEECH_ISSUE : undefined) ?? reviewCaptionTiming(cues, clip.durationSec) ??
       (cues.some(cue => containsDevanagari(cue.text)) && await hasCaptionFont(DEVANAGARI_CAPTION_FONT, 'hi') === false
         ? `Devanagari captions need the ${DEVANAGARI_CAPTION_FONT} font (Debian fonts-noto-core).` : undefined) ??
       (look?.captions.enabled ? await missingDisplayFont(look) ?? undefined : undefined);
-    captionUpdate = { assScript: captionsFor(cues), transcript: cues.map(({ text }) => text).join(' ') };
+    captionUpdate = { assScript: captionsFor(cues), transcript: unheard ? clip.transcript : cues.map(({ text }) => text).join(' ') };
     // Brand and campaign checks run in the campaign engine on `clip.ready`, against the new transcript.
     stage.message = DEFAULT_RENDER_FAILURE;
   }
@@ -1428,7 +1477,7 @@ export async function produceClipMedia(
     speakerShots.splice(0, speakerShots.length, ...redPodcastShots(soloShots(speakerShots), finalDuration, signal ? undefined : at));
     if (captionUpdate && timeline.finishedCues) captionUpdate.assScript = captionsFor(timeline.finishedCues);
   }
-  if (timeline.cues && timeline.finishedCues && captionUpdate && (cut || timeline.fillersCut)) {
+  if (timeline.cues?.length && timeline.finishedCues && captionUpdate && (cut || timeline.fillersCut)) {
     captionUpdate = { assScript: captionsFor(timeline.finishedCues), transcript: timeline.cues.map(({ text }) => text).join(' ') };
   }
   const stillAt = overrides.still ? timeline.toFinished(overrides.still.atSec) : null;
@@ -1697,7 +1746,14 @@ export async function produceClipMedia(
     }
     step('depth');
   }
-  await renderVerticalShortWithSfx(render);
+  try {
+    await renderVerticalShortWithSfx(render);
+  } catch (error) {
+    if (!missingSec) throw error;
+    // The recording's picture ran out, not the edit: say so and fetch it again later, with the same layout.
+    stage.message = SECTION_DOWNLOAD_FAILURE;
+    throw new Error(`The downloaded section ends ${missingSec.toFixed(1)} s before the clip does`, { cause: error });
+  }
   if (overrides.still) {
     step('render');
     return { style, objectKey: '', thumbnailKey: null, captionUpdate, qualityIssue, durationSec: finalDuration, footageLogos: null, notes, editReview, retentionRisk, ...(styleFormat ? { format: styleFormat } : {}) };

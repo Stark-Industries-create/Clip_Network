@@ -40,7 +40,7 @@ describe('render failures', () => {
     expect(isTimedOut(slow)).toBe(true);
     expect(isTemporaryRenderFailure(slow)).toBe(true);
     expect(isTimedOut(failed(LONG, 'Invalid data found when processing input'))).toBe(false);
-    expect(isTimedOut(new Error('No timed speech in the clip'))).toBe(false);
+    expect(isTimedOut(new Error('Nothing is left of the clip after the cuts'))).toBe(false);
   });
 
   it('waits for failures that pass, not for a removed recording or our own checks', () => {
@@ -51,7 +51,7 @@ describe('render failures', () => {
     expect(isTemporaryDownloadFailure(new Error('Recording section is too large'))).toBe(false);
     expect(isTemporaryRenderFailure(failed(LONG, 'x'))).toBe(true);
     expect(isTemporaryRenderFailure(new TypeError('fetch failed'))).toBe(true);
-    expect(isTemporaryRenderFailure(new Error('No timed speech in the clip'))).toBe(false);
+    expect(isTemporaryRenderFailure(new Error('Nothing is left of the clip after the cuts'))).toBe(false);
   });
 
   it('knows a deleted recording from one the platform only refused for now', () => {

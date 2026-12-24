@@ -9,7 +9,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { getS3StorageConfig } from '../integrations/storage.js';
-import { produceClipMedia } from '../engines/editing/render-clip.js';
+import { NO_SPEECH_ISSUE, produceClipMedia } from '../engines/editing/render-clip.js';
 import { editorCaptions } from '../engines/editing/editor-captions.js';
 import { createClipVersion, ensureOriginalVersion, parseSpec, renderClipVersion } from '../engines/editing/clip-versions.js';
 import {
@@ -229,6 +229,35 @@ describe('Editing engine v3: jump cuts, transitions, media, templates, crop', ()
       expect(readFileSync(join(directory, 'templates.ass'), 'utf8')).toContain('}Pause test');
       expect(stored.some((path) => path.endsWith('.mp4'))).toBe(true);
     }, 180_000);
+
+    it('makes a clip nobody is heard speaking in without captions, and asks a person to look at it', async () => {
+      // Runs after the test above: same database and source. The recogniser's stored answer for this cut is "no words".
+      vi.stubEnv('CLIP_FINAL_CAPTION_MODEL', 'ggml-base.bin');
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') return new Response(null, { status: 200 });
+        return new URL(String(input)).pathname.includes('/captions/') ? new Response('[]') : new Response(null, { status: 404 });
+      }));
+      const own = mkdtempSync(join(tmpdir(), 'clip-network-v3-quiet-'));
+      try {
+        const workspace = await prisma.workspace.findFirstOrThrow();
+        const creator = await prisma.creatorAccount.findFirstOrThrow();
+        const clip = await prisma.clipJob.create({ data: {
+          workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', sourceSectionUrl: 'https://www.twitch.tv/videos/1', automationSourceKey: 'test:quiet',
+          title: 'A song', startSec: 0, endSec: 6, durationSec: 6, transcript: 'Words from the platform.', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL',
+          assScript: '', compliancePassed: true, complianceScore: 90, complianceReportJson: '{}', editingStyleId: 'custom', styleJson: JSON.stringify(DEFAULT_EDITING_STYLE_SPEC),
+          contentType: 'CONVERSATION', executionStatus: 'RUNNING',
+        } });
+        const result = await produceClipMedia(prisma, clip, getS3StorageConfig()!, own, { message: '' },
+          { section: { path: join(media, 'source.mp4'), startSec: 0 } });
+        expect(result.durationSec).toBeCloseTo(6, 0);
+        expect(result.qualityIssue).toBe(NO_SPEECH_ISSUE);
+        expect(result.captionUpdate?.transcript).toBe('Words from the platform.');
+        expect(result.captionUpdate?.assScript).not.toContain('Dialogue:');
+      } finally {
+        vi.stubEnv('CLIP_FINAL_CAPTION_MODEL', '');
+        rmSync(own, { recursive: true, force: true });
+      }
+    }, 120_000);
 
     it('exports a version in each shape at that size, and keeps the shape for later versions', async () => {
       // Runs after the test above: same database and stored source; uploads are kept so their size can be checked.

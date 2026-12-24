@@ -59,8 +59,8 @@ export function isTemporaryDownloadFailure(error: unknown) {
 }
 
 /**
- * True when a render may succeed later: a program or the network failed. Our own checks ("No timed speech in the
- * clip") are plain errors and would only say the same again.
+ * True when a render may succeed later: a program or the network failed. Our own checks ("Nothing is left of the
+ * clip after the cuts") are plain errors and would only say the same again.
  */
 export function isTemporaryRenderFailure(error: unknown) {
   if (isOutOfResources(error)) return true;
