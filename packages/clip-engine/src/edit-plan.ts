@@ -1,3 +1,4 @@
+import { wordCardEvents, type WordCard } from './word-cards.js';
 import { withScriptFonts } from './script-fonts.js';
 import type { TemplateLook, Transition } from '@clip-network/shared';
 import { sequenceEvents, studioEvents, type StudioBeat } from './studio-scenes.js';
@@ -294,7 +295,7 @@ function assText(text: string) {
   return text.replace(/[{}\\]/g, '').replace(/\s+/g, ' ').trim();
 }
 
-function assTime(sec: number) {
+export function assTime(sec: number) {
   const centis = Math.round(Math.max(0, sec) * 100);
   const h = Math.floor(centis / 360000);
   const m = Math.floor((centis % 360000) / 6000);
@@ -417,6 +418,8 @@ export function buildTemplateAss(
     highlightColor?: string | undefined;
     /** Numbers to show on cards (statCardsFor), and where the captions sit so the cards keep clear of them. */
     statCards?: readonly StatCard[] | undefined;
+    /** Phrases that take the whole frame (chooseWordCards), when the style has word cards. */
+    wordCards?: readonly WordCard[] | undefined;
     beats?: readonly StudioBeat[];
     speech?: readonly TimedSpeechCue[];
     seamCaptions?: boolean;
@@ -430,13 +433,14 @@ export function buildTemplateAss(
   const midX = Math.round(frame.width / 2);
   const texts = (input.texts ?? []).filter((box) => assText(box.text) && box.endSec - box.startSec >= 0.1);
   const stats = input.statCards ?? [];
+  const cards = templates?.wordCards ? input.wordCards ?? [] : [];
   const events = templates?.sequence && input.sequence?.length
     ? sequenceEvents(input.sequence, input.highlightColor ?? '#FFFFFF', { assTime, assText, roundedRect, overrideColour })
     : templates?.studio && frame.width === 1080 && frame.height === 1920 &&
     !texts.length && !stats.length && !templates.hookTitle && !templates.lowerThird && !templates.endCard &&
     input.captionPosition !== 'TOP'
     ? studioEvents(templates.studio, input, { assTime, assText, roundedRect, overrideColour }) : [];
-  if (!events.length && (!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length && !stats.length) return null;
+  if (!events.length && (!templates || (!templates.hookTitle && !templates.lowerThird && !templates.endCard)) && !texts.length && !stats.length && !cards.length) return null;
   const duration = input.durationSec;
   // Free text boxes from the editor, centred where they were placed, fading in and out.
   for (const box of texts) {
@@ -479,6 +483,9 @@ export function buildTemplateAss(
     events.push(`Dialogue: 2,${from},${to},TemplateStatBox,,0,0,0,,{\\an5\\pos(${midX},${statY})${pop}\\p1}${roundedRect(w, h, 36)}{\\p0}`);
     events.push(`Dialogue: 3,${from},${to},TemplateStat,,0,0,0,,{\\an5\\pos(${midX},${statY})${pop}\\c${statColour}}${card.text}`);
   }
+  if (templates?.wordCards && cards.length) {
+    events.push(...wordCardEvents(cards, templates.wordCards, { highlightColor: input.highlightColor ?? '#FFE600', style: 'WordCard', time: assTime }, frame));
+  }
   if (templates?.endCard && assText(templates.endCard) && duration > 6) {
     events.push(`Dialogue: 2,${assTime(duration - 2.2)},${assTime(duration)},TemplateEnd,,0,0,0,,{\\an5\\pos(${midX},${Math.round(frame.height / 2)})\\fad(250,0)\\fscx70\\fscy70\\t(0,300,\\fscx100\\fscy100)}${assText(templates.endCard).slice(0, 60)}`);
   }
@@ -493,6 +500,7 @@ export function buildTemplateAss(
     'Style: TemplateEnd,DejaVu Sans,78,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,3,24,0,5,80,80,0,1',
     'Style: TemplateStatBox,DejaVu Sans,20,&H33141414,&H33141414,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
     'Style: TemplateStat,DejaVu Sans,118,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,-2,0,1,0,0,5,0,0,0,1',
+    'Style: WordCard,Noto Sans,80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1',
     'Style: TextPlain,DejaVu Sans,64,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,6,2,5,40,40,0,1',
     'Style: TextCard,DejaVu Sans,58,&H00FFFFFF,&H00FFFFFF,&H00000000,&HB4000000,-1,0,0,0,100,100,0,0,3,16,0,5,40,40,0,1',
     'Style: TextLabel,DejaVu Sans,52,&H00111111,&H00111111,&H00FFFFFF,&H00FFFFFF,-1,0,0,0,100,100,0,0,3,14,0,5,40,40,0,1',

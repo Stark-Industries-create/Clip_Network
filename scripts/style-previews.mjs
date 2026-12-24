@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { BUILT_IN_EDITING_STYLES } from '../packages/shared/dist/index.js';
 import {
+  assTime, canvasPictureFilter, chooseWordCards, hideCaptionsDuring, withCanvas, wordCardBlurFilter,
   LUT_FILE_NAME, buildLutCube, buildStyledAss, buildTemplateAss, chooseDepthWords, choosePunchIns, colorFilter, monoPunchFilter, planStoryBeats,
   planZoomRhythm, punchInFilter, punchShotRanges, statCardsFor, wordPictureAss, WORD_PICTURE_SIZE, zoomShotsFilter,
 } from '../packages/clip-engine/dist/index.js';
@@ -25,7 +26,7 @@ const footageDir = resolve(footageArg);
 const out = resolve('apps/web/public/media/looks');
 mkdirSync(out, { recursive: true });
 /** Styles that open on a title need time for the word after it. */
-const lengthOf = ({ templates }) => templates?.hookTitle || templates?.studio ? 8 : 5;
+const lengthOf = ({ templates }) => templates?.hookTitle || templates?.studio || templates?.wordCards ? 8 : 5;
 
 /** One stock video per style (https://www.pexels.com/video/<number>/), with sample words that fit the picture, and where in it to start. */
 const SCENES = {
@@ -75,6 +76,15 @@ const SCENES = {
   'stacked-statement': [8716996, 'Say less. Mean every word of it.', ['less']],
   'one-word': [8814493, 'Try again. Make it effortless.', ['effortless']],
   'condensed-caps': [8847881, 'Know your power. Then make the first move.', ['power']],
+  'card-cuts': [8048476, 'Everybody wants the result at the end. But almost nobody loves the boring middle. That is where it gets made.', ['boring', 'made']],
+  'lights-down': [6100901, 'We planned for every single thing. Then the whole plan changed. That was the lucky part.', ['changed', 'lucky']],
+  'night-frame': [13929852, 'He read one page a day. A year later he had finished twelve books.', ['page'], 0.5, 'One page a day changed everything'],
+  'paper-frame': [5008935, 'Paint what you see. Then paint what you remember.', ['remember'], 0.5, 'What a year of painting teaches you'],
+  'colour-block': [18503899, 'Cut the first ten seconds. Nobody needs your intro.', ['intro'], 0.5, 'Three edits that keep people watching'],
+  'soft-pill': [8048475, 'Put the phone in another room. Your focus comes back in a week.', ['focus']],
+  'note-and-shout': [8134925, 'You already know the answer. You need the courage to say it.', ['courage']],
+  'film-subtitles': [10640539, 'Nobody saw the early mornings. They only saw the dance.', ['dance']],
+  'pastel-pop': [13929662, 'This is your sign to rest. Take the long lunch today.', ['rest']],
 };
 
 /** Sample words spread evenly over the clip, one cue per sentence. */
@@ -94,13 +104,13 @@ function speechOf(text, DURATION) {
 const run = promisify(execFile);
 
 /** The words of a depth style over the graded picture: the worker's own depth-words.py, on the same plate. */
-async function depthInserts(id, work, cues, keywords, { captions, motion, templates }, punches) {
+async function depthInserts(id, work, cues, keywords, { captions, motion, templates }, punches, cards) {
   const DURATION = lengthOf({ templates });
   const look = motion.depthWords;
   const words = chooseDepthWords(cues, DURATION, { keywords, cuts: punches.flatMap((p) => [p.startSec, p.endSec]), limit: look.limit,
     // Never at the same time as a title or a number card, as in the app.
-    avoid: [...(templates?.studio && templates.studio !== 'RED' ? [{ startSec: DURATION - 1.5, endSec: DURATION }] : []),
-      ...(DURATION > 5 ? [{ startSec: 0, endSec: templates.studio && templates.studio !== 'RED' ? 2.7 : 4.5 }] : []),
+    avoid: [...cards.map((card) => ({ startSec: card.atSec, endSec: card.atSec + card.durationSec })), ...(templates?.studio && templates.studio !== 'RED' ? [{ startSec: DURATION - 1.5, endSec: DURATION }] : []),
+      ...(DURATION > 5 && !templates.wordCards ? [{ startSec: 0, endSec: templates.studio && templates.studio !== 'RED' ? 2.7 : 4.5 }] : []),
       ...statCardsFor(templates, cues, DURATION).map((card) => ({ startSec: card.atSec, endSec: card.atSec + card.durationSec }))] });
   await Promise.all(words.map(async ({ word, spoken, atSec, durationSec }, index) => {
     writeFileSync(join(work, `w${index}.ass`), wordPictureAss({ word, spoken }, look.font ?? 'Anton', captions.font));
@@ -135,25 +145,30 @@ async function render(style) {
   const beats = planStoryBeats(cues, DURATION, keywords);
   const shots = planZoomRhythm(cues, DURATION, { rhythm: motion.zoomRhythm, punchZoom: motion.punchInZoomPct / 100, keywords });
   const punches = shots.length ? [] : choosePunchIns(cues, DURATION, motion, keywords);
+  const cards = templates?.wordCards ? chooseWordCards(cues, DURATION, { ...templates.wordCards, keywords }) : [];
+  const title = scene[4] ?? text.split(/(?<=[.?!])/)[0].replace(/[.!]$/, '');
+  const drawn = (ass) => (templates?.canvas ? withCanvas(ass, templates.canvas, { title, captions, keywords }) : hideCaptionsDuring(ass, cards, assTime));
   const overlay = buildTemplateAss(templates, {
-    title: text.split(/(?<=[.?!])/)[0].replace(/[.!]$/, ''), creatorName: 'Your show', durationSec: DURATION, beats, speech: cues,
+    title, wordCards: cards, creatorName: 'Your show', durationSec: DURATION, beats, speech: cues,
     highlightColor: captions.highlightColor, captionPosition: captions.position, statCards: statCardsFor(templates, cues, DURATION),
     seamCaptions: captions.position === 'MIDDLE',
   });
   const work = mkdtempSync(join(tmpdir(), 'look-'));
   try {
-    writeFileSync(join(work, 'captions.ass'), buildStyledAss(cues, captions, { keywords }));
+    writeFileSync(join(work, 'captions.ass'), drawn(buildStyledAss(cues, captions, { keywords })));
     if (overlay) writeFileSync(join(work, 'art.ass'), overlay);
     if (color.lut) writeFileSync(join(work, LUT_FILE_NAME), buildLutCube(color.lut, color.lutStrength ?? 100));
     // A drive letter's colon ends an option in a filter, so it is escaped.
     const fonts = resolve(fontsDir).replace(/\\/g, '/').replace(':', '\\:');
     const picture = [
-      'fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1', colorFilter(color),
+      'fps=30,scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,setsar=1', colorFilter(color), wordCardBlurFilter(cards, templates?.wordCards),
       motion.monoPunchIns ? monoPunchFilter(shots.length ? punchShotRanges(shots) : punches) : null,
       shots.length ? zoomShotsFilter(shots) : punchInFilter(punches, motion.punchInZoomPct),
+      templates?.canvas ? canvasPictureFilter(captions) : null,
     ].filter(Boolean).join(',');
     const lettering = [
-      overlay && `ass=art.ass:fontsdir='${fonts}'`, `ass=captions.ass:fontsdir='${fonts}'`, 'scale=540:960:flags=lanczos,format=yuv420p',
+      overlay && !cards.length && `ass=art.ass:fontsdir='${fonts}'`, `ass=captions.ass:fontsdir='${fonts}'`,
+      overlay && cards.length && `ass=art.ass:fontsdir='${fonts}'`, 'scale=540:960:flags=lanczos,format=yuv420p',
     ].filter(Boolean).join(',');
     const video = join(out, `${id}.mp4`);
     let input = ['-stream_loop', '-1', '-ss', String(start), '-i', join(footageDir, `${footage}.mp4`)];
@@ -161,7 +176,7 @@ async function render(style) {
     let graph = `[0:v]${picture},${lettering}[v]`;
     if (motion.depthWords) {
       await run('ffmpeg', ['-v', 'error', '-y', ...input, '-t', String(DURATION), '-an', '-vf', picture, '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '4', '-crf', '10', 'plate.mp4'], { cwd: work });
-      const inserts = await depthInserts(id, work, cues, keywords, style.spec, punches);
+      const inserts = await depthInserts(id, work, cues, keywords, style.spec, punches, cards);
       if (inserts.length) stillAt = inserts[0].atSec + 0.9;
       input = ['-i', 'plate.mp4', ...inserts.flatMap(({ file }) => ['-i', file])];
       graph = inserts.map(({ atSec }, i) => `[${i + 1}:v]setpts=PTS-STARTPTS+${atSec.toFixed(4)}/TB[d${i}];`

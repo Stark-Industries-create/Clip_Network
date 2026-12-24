@@ -240,9 +240,9 @@ describe('Editing styles API', () => {
 
   it('lists the built-ins and lets only admins save, default and delete styles', async () => {
     const list = await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers: owner });
-    expect(list.json().data.builtIn).toHaveLength(46);
+    expect(list.json().data.builtIn).toHaveLength(55);
     expect(list.json().data.builtIn).toContainEqual(expect.objectContaining({ id: 'builtin:studio-context' }));
-    expect(list.json().data.builtIn.slice(-4).map((style: { id: string }) => style.id)).toEqual([
+    expect(list.json().data.builtIn.slice(42, 46).map((style: { id: string }) => style.id)).toEqual([
       'builtin:studio-red', 'builtin:studio-ink', 'builtin:studio-pulse', 'builtin:studio-air',
     ]);
     expect(list.json().data).toMatchObject({ custom: [], defaultStyleId: null });

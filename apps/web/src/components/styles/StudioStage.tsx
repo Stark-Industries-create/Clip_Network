@@ -143,6 +143,15 @@ export function StudioStage({ spec, aspect, onAspect, onPosition, editable }: {
               : <span className="block rounded-lg bg-[#10131c] py-2">{templates.sequence.trigger === 'MEASURE' ? '42%' : 'STEP 01'}</span>}
           </div>
         )}
+        {templates?.canvas && aspect === '9:16' && c.position === 'BOTTOM' && (
+          <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="absolute left-[6.5%] top-[20.2%] h-[48%] w-[87%]" style={{ borderRadius: 46 * scale, boxShadow: `0 0 0 100vmax ${c.backgroundColor}` }} />
+            <p className="absolute inset-x-[7%] bottom-[81%] text-center leading-none"
+              style={{ color: c.textColor, fontFamily: fontStack(templates.canvas.font), fontSize: 84 * scale, textTransform: templates.canvas.uppercase ? 'uppercase' : 'none' }}>
+              3 years of testing, <span style={{ color: c.highlightColor }}>one surprise</span>
+            </p>
+          </div>
+        )}
         {templates?.progressBar && (
           <div aria-hidden className={`absolute inset-x-0 h-1 bg-white/20 ${templates.progressBar === 'TOP' ? 'top-0' : 'bottom-0'}`}>
             <div className="h-full" style={{

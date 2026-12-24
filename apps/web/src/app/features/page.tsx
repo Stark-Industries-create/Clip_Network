@@ -31,7 +31,7 @@ const GROUPS: { code: string; icon: typeof Upload; title: string; points: string
     icon: Captions,
     title: 'Edited for you',
     points: [
-      'Captions timed to every word, in more than 40 styles or one you describe',
+      'Captions timed to every word, in more than 50 styles or one you describe',
       'Sound effects on the cuts; vertical, square or landscape',
       'Export to Premiere Pro or DaVinci Resolve when you want to finish by hand',
     ],

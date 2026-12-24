@@ -16,8 +16,8 @@ export const ZOOM_RHYTHM_LABELS: Record<ZoomRhythm, string> = {
 export const VIRAL_PACE_STYLE_ID = 'builtin:viral-pace';
 
 /** The accent colours HIGHLIGHT captions rotate through, phrase by phrase (as `highlightAccents` in the renderer). */
-export function highlightAccents(first: string) {
-  return [...new Set([first, '#FF3B5C', '#2EE6FF', '#FF4FD8', '#7CFF4F', '#FFE600'].map((c) => c.toUpperCase()))];
+export function highlightAccents(first: string, others: readonly string[] = ['#FF3B5C', '#2EE6FF', '#FF4FD8', '#7CFF4F', '#FFE600']) {
+  return [...new Set([first, ...others].map((c) => c.toUpperCase()))];
 }
 export const COLOR_PROFILES = ['NONE', 'NATURAL', 'VIVID', 'WARM', 'COOL', 'MONO', 'FILM'] as const;
 export const SFX_PROFILES = ['OFF', 'SUBTLE', 'PUNCHY'] as const;
@@ -36,6 +36,10 @@ export interface TemplateLook {
   statCards?: boolean;
   /** How the hook title is drawn: a one-line card (default) or a big two-line story headline with its key word lit. */
   headline?: 'CARD' | 'STORY';
+  /** Strong phrases take the whole frame: on a flat colour, or over the picture blurred and dimmed. */
+  wordCards?: { look: 'CUT' | 'VEIL'; limit: number; font: (typeof CAPTION_FONTS)[number] } | undefined;
+  /** The picture in a rounded card on the caption box colour, with the clip's title above it. */
+  canvas?: { font: (typeof CAPTION_FONTS)[number]; uppercase: boolean } | undefined;
 }
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
 export const LUT_LABELS: Record<LutId, string> = {
@@ -99,6 +103,8 @@ export interface CaptionLook {
   starWord?: boolean;
   /** How the star word is set apart (font, italic, size, glow, own line); setting it also picks a star word per page. */
   accent?: CaptionAccent | null;
+  /** The colours phrases take turns in (HIGHLIGHT), after the highlight colour. */
+  phraseColors?: string[] | undefined;
 }
 
 /**
@@ -188,6 +194,8 @@ export function styleFacts(spec: EditingStyleSpec): { label: string; value: stri
     templates?.hookTitle && (templates.headline === 'STORY' ? 'story headline' : 'title at the start'),
     templates?.lowerThird && 'name tag',
     templates?.statCards && 'number cards',
+    templates?.wordCards && (templates.wordCards.look === 'CUT' ? 'full-screen words' : 'dimmed full-screen words'),
+    templates?.canvas && 'framed speaker with title',
     templates?.studio && 'studio graphics',
     templates?.sequence && 'animated steps',
     templates?.progressBar && 'progress bar',

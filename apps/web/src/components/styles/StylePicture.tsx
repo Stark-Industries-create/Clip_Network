@@ -37,7 +37,7 @@ export function StylePicture({ style, active = false, autoPlay = false, closeUp 
   const example = styleExample(style.id);
   const src = example?.video;
   const art = style.spec.templates;
-  const wholeFrame = Boolean(art && (art.studio || art.sequence || art.hookTitle || art.lowerThird || art.statCards));
+  const wholeFrame = Boolean(art && (art.studio || art.sequence || art.hookTitle || art.lowerThird || art.statCards || art.wordCards || art.canvas));
   const near = closeUp && !wholeFrame ? { transform: 'scale(1.3)', transformOrigin: CAPTION_ORIGIN[style.spec.captions.position] } : undefined;
   useEffect(() => { setTouch(window.matchMedia('(hover: none)').matches); }, []);
   useEffect(() => {

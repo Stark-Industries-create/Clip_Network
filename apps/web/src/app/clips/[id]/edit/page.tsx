@@ -76,6 +76,8 @@ interface EditorCaptions {
   /** The export opens with a repeat of the peak line: these parts first, then the clip (absent from an older API). */
   coldOpen?: ColdOpen | null;
   colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
+  /** The picture stands in a card on a canvas (the canvas itself is part of `ass`); absent from an older API. */
+  canvas?: { scale: number; x: number; y: number } | null;
   /** The export's frame in pixels (absent from an older API: 9:16). */
   frame?: { width: number; height: number };
   /** The wide picture between blurred bands, as the export draws it (absent from an older API, null otherwise). */
@@ -659,7 +661,8 @@ export default function ClipEditorPage() {
     return {
       scene: landscape ? { kind: 'whole' } : captions?.scene && captions.scene.kind !== 'whole' ? captions.scene : wide,
       closeUp,
-      pair,
+      // On a canvas the export keeps the wide picture for these moments.
+      pair: captions?.canvas ? undefined : pair,
       zoom: (t) => {
         const at = layerTime(t);
         const shot = captions?.zoomShots?.find((s) => at >= s.startSec && at < s.endSec);
@@ -667,6 +670,7 @@ export default function ClipEditorPage() {
         return { scale: captions?.punchIns.some((p) => at >= p.startSec && at <= p.endSec) ? captions.zoom : 1, originY: 0.5 };
       },
       vignetteAngle: captions?.colour?.vignetteAngle ?? null,
+      place: captions?.canvas ?? null,
     };
   }, [captions, previewFailed, landscape, closeUp, pair, layerTime]);
 

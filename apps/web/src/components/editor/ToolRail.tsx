@@ -93,7 +93,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
                   <Colour label="Text" value={spec.captions.textColor} onChange={(v) => captions('textColor', v)} />
                   <Colour label="Highlight" value={spec.captions.highlightColor} onChange={(v) => captions('highlightColor', v)} />
                   <Colour label="Outline" value={spec.captions.outlineColor} onChange={(v) => captions('outlineColor', v)} />
-                  <Range label="Outline width" min={0} max={12} value={spec.captions.outlinePx} onChange={(v) => captions('outlinePx', v)} />
+                  <Range label="Outline width" min={0} max={24} value={spec.captions.outlinePx} onChange={(v) => captions('outlinePx', v)} />
                   <Range label="Shadow" min={0} max={8} value={spec.captions.shadowPx} onChange={(v) => captions('shadowPx', v)} />
                   <Toggle label="Box behind the words" checked={spec.captions.background} onChange={(v) => captions('background', v)} />
                   {spec.captions.background && (

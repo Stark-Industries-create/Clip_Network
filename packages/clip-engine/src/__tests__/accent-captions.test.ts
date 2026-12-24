@@ -87,8 +87,8 @@ describe('REVEAL', () => {
     const lines = dialogue(buildStyledAss([cue], grey));
     expect(lines).toHaveLength(5);
     // First event: the first word bright, the other four dimmed but present.
-    expect(lines[0]!.match(/\\alpha&HA8&/g)).toHaveLength(4);
-    expect(lines[4]).not.toContain('\\alpha&HA8&');
+    expect(lines[0]!.match(/\\1a&HA8&/g)).toHaveLength(4);
+    expect(lines[4]).not.toContain('\\1a&HA8&');
     for (const line of lines) expect(line).not.toContain('\\alpha&HFF&');
   });
 });

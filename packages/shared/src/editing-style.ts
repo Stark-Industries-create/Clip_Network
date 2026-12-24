@@ -114,7 +114,7 @@ export const CaptionLookSchema = z.object({
   textColor: hex,
   highlightColor: hex,
   outlineColor: hex,
-  outlinePx: z.number().int().min(0).max(12),
+  outlinePx: z.number().int().min(0).max(24),
   shadowPx: z.number().int().min(0).max(8),
   /** A solid box behind the words instead of (or as well as) an outline. */
   background: z.boolean(),
@@ -137,6 +137,8 @@ export const CaptionLookSchema = z.object({
   starWord: z.boolean().optional(),
   /** How the star word is set apart; setting it also picks a star word on every page. Absent: colour and a little size only. */
   accent: AccentLookSchema.nullable().optional(),
+  /** The colours phrases take turns in (HIGHLIGHT), after the highlight colour. Absent: a fixed set of bright ones. */
+  phraseColors: z.array(hex).min(1).max(5).optional(),
 }).strict();
 export type CaptionLook = z.infer<typeof CaptionLookSchema>;
 
@@ -211,6 +213,22 @@ export const MotionLookSchema = z.object({
   }).strict().optional(),
 }).strict();
 
+/**
+ * Word cards: at most `limit` strong phrases take the whole frame as they are said. CUT cuts to a flat colour (the
+ * highlight colour, ink and paper in turn); VEIL blurs and darkens the picture behind the phrase.
+ */
+export const WordCardsLookSchema = z.object({
+  look: z.enum(['CUT', 'VEIL']), limit: z.number().int().min(1).max(4), font: z.enum(CAPTION_FONTS),
+}).strict();
+export type WordCardsLook = z.infer<typeof WordCardsLookSchema>;
+
+/**
+ * A canvas: the picture in a rounded card on the captions' box colour, the clip's title above it for the whole clip and
+ * the captions below. Used on 9:16 clips with bottom captions and no split screen; other clips fill the frame as usual.
+ */
+export const CanvasLookSchema = z.object({ font: z.enum(CAPTION_FONTS), uppercase: z.boolean() }).strict();
+export type CanvasLook = z.infer<typeof CanvasLookSchema>;
+
 /** Animated graphics drawn over the clip. */
 export const TemplateLookSchema = z.object({
   sequence: z.object({
@@ -236,6 +254,8 @@ export const TemplateLookSchema = z.object({
   progressBar: z.enum(['TOP', 'BOTTOM']).nullable().optional(),
   /** Numbers the speaker says ("$50,000", "70%", "3 years") pop up big on a card as they are said. Absent: off. */
   statCards: z.boolean().optional(),
+  wordCards: WordCardsLookSchema.optional(),
+  canvas: CanvasLookSchema.optional(),
 }).strict();
 export type TemplateLook = z.infer<typeof TemplateLookSchema>;
 export const NO_TEMPLATES: TemplateLook = { hookTitle: false, lowerThird: false, endCard: null };
@@ -300,6 +320,9 @@ const DEPTH_WORDS: Record<string, NonNullable<MotionLook['depthWords']>> = {
   'studio-signal': { look: 'LIGHT', limit: 1 }, 'studio-context': { look: 'MONO', limit: 1 }, 'studio-red': { look: 'NEON', limit: 1 },
   'studio-ink': { look: 'CLEAN', limit: 1, font: 'Instrument Serif' }, 'studio-pulse': { look: 'NEON', limit: 2 },
   'studio-air': { look: 'LIGHT', limit: 1 },
+  'card-cuts': { look: 'POSTER', limit: 1 }, 'lights-down': { look: 'LIGHT', limit: 1, font: 'Instrument Serif' },
+  'soft-pill': { look: 'CLEAN', limit: 1, font: 'Caveat' }, 'note-and-shout': { look: 'POSTER', limit: 2, font: 'Permanent Marker' },
+  'film-subtitles': { look: 'CLEAN', limit: 1, font: 'Noto Serif' }, 'pastel-pop': { look: 'NEON', limit: 2, font: 'Noto Sans' },
 };
 
 const style = (
@@ -540,6 +563,59 @@ export const BUILT_IN_EDITING_STYLES: readonly BuiltInEditingStyle[] = [
   style('studio-air', 'Studio Air', 'Clean interviews with a topic label, phrase captions and a compact takeaway.',
     { uppercase: false, wordsPerLine: 4, lines: 1, animation: 'REVEAL', highlightColor: '#83E9FF', background: true, backgroundOpacity: 70, sizePx: 70 },
     { sfx: 'OFF' }, { profile: 'NATURAL', intensity: 30 }, { punchIns: 0, punchInZoomPct: 105 }, { ...NO_TEMPLATES, studio: 'AIR' }),
+  // Full-screen words, framed pictures and quieter captions (docs/research/opusclip-producer-styles-2026-12.md says which
+  // ideas from current talking-head edits work on any recording, with no footage or drawings to supply).
+  style('card-cuts', 'Card Cuts', 'Opinions and explainers: the strongest lines cut to a flat colour with one huge word, then straight back to the speaker.',
+    { font: 'Noto Sans', sizePx: 84, uppercase: false, outlinePx: 5, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 3, lines: 1,
+      animation: 'WORD_BY_WORD', highlightColor: '#FF4B2B' },
+    { denoise: true, sfx: 'PUNCHY' }, { profile: 'NATURAL', intensity: 45 },
+    { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, zoomRhythm: 'STEADY' },
+    { ...NO_TEMPLATES, wordCards: { look: 'CUT', limit: 3, font: 'Anton' } }),
+  style('lights-down', 'Lights Down', 'Confessions and big ideas: the picture blurs and dims while the line that matters arrives in a large serif, word by word.',
+    { font: 'Noto Sans', sizePx: 76, uppercase: false, outlinePx: 3, shadowPx: 3, position: 'BOTTOM', wordsPerLine: 4, lines: 1,
+      animation: 'REVEAL', highlightColor: '#F3C98B' },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'FILM', intensity: 35, lut: 'GOLDEN_HOUR', lutStrength: 25 },
+    { punchIns: 1, punchInZoomPct: 108, removePauses: true, removeFillers: true, transition: 'FADE_BLACK' },
+    { ...NO_TEMPLATES, wordCards: { look: 'VEIL', limit: 3, font: 'Instrument Serif' } }),
+  style('night-frame', 'Night Frame', 'Podcasts and commentary: the speaker in a rounded frame on near-black, the title above for the whole clip, captions below.',
+    { font: 'Noto Sans', sizePx: 88, uppercase: false, outlinePx: 0, shadowPx: 0, background: true, backgroundColor: '#0D0E12', backgroundOpacity: 100,
+      position: 'BOTTOM', wordsPerLine: 3, lines: 1, animation: 'REVEAL', textColor: '#FFFFFF', highlightColor: '#8EA8FF', keywordHighlight: true },
+    { denoise: true, sfx: 'OFF' }, { profile: 'NATURAL', intensity: 45 },
+    { punchIns: 2, punchInZoomPct: 112, removePauses: true, removeFillers: true, transition: 'FADE', zoomRhythm: 'STEADY' },
+    { ...NO_TEMPLATES, canvas: { font: 'Noto Sans', uppercase: false } }),
+  style('paper-frame', 'Paper Frame', 'Essays and interviews: the speaker framed on warm paper under a serif title, with dark captions like a printed page.',
+    { font: 'Noto Serif', sizePx: 80, bold: false, uppercase: false, outlinePx: 0, shadowPx: 0, background: true, backgroundColor: '#F4EDDF', backgroundOpacity: 100,
+      position: 'BOTTOM', wordsPerLine: 4, lines: 1, animation: 'NONE', textColor: '#1D1A16', highlightColor: '#B5381F' },
+    { denoise: true, sfx: 'OFF' }, { profile: 'WARM', intensity: 25, lut: 'FADED_MATTE', lutStrength: 30 },
+    { punchIns: 1, punchInZoomPct: 108, removePauses: true, removeFillers: true, transition: 'FADE' },
+    { ...NO_TEMPLATES, canvas: { font: 'Instrument Serif', uppercase: false } }),
+  style('colour-block', 'Colour Block', 'Tips and lists: the speaker framed on one loud colour, a headline in tall capitals that stays, and fast reframes.',
+    { font: 'Anton', sizePx: 110, bold: false, uppercase: true, outlinePx: 0, shadowPx: 0, background: true, backgroundColor: '#1F3BFF', backgroundOpacity: 100,
+      position: 'BOTTOM', wordsPerLine: 3, lines: 1, animation: 'POP', textColor: '#FFFFFF', highlightColor: '#FFE24A' },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'VIVID', intensity: 35 },
+    { punchIns: 3, punchInZoomPct: 116, removePauses: true, removeFillers: true, transition: 'SLIDE', zoomRhythm: 'FAST' },
+    { ...NO_TEMPLATES, canvas: { font: 'Anton', uppercase: true } }),
+  style('soft-pill', 'Soft Pill', 'Explainers at a desk: dark words on a soft white pill, each one filling in from grey as it is said.',
+    { font: 'Noto Sans', sizePx: 76, uppercase: false, outlineColor: '#FDFCF9', outlinePx: 22, shadowPx: 0,
+      position: 'BOTTOM', wordsPerLine: 3, lines: 1, animation: 'REVEAL', textColor: '#17181A', highlightColor: '#17181A' },
+    { denoise: true, sfx: 'OFF' }, { profile: 'NATURAL', intensity: 55 },
+    { punchIns: 1, punchInZoomPct: 108, removePauses: true, removeFillers: true, transition: 'FADE' }),
+  style('note-and-shout', 'Note and Shout', 'Advice and pep talks: a handwritten line leads in, then the key word lands below it in huge mint capitals.',
+    { font: 'Caveat', sizePx: 92, bold: true, uppercase: false, outlinePx: 2, shadowPx: 3, position: 'BOTTOM', wordsPerLine: 4, lines: 1,
+      animation: 'WORD_BY_WORD', highlightColor: '#7DFFC4', accent: { font: 'Anton', italic: false, scalePct: 200, glow: false, ownLine: true, uppercase: true } },
+    { sfx: 'PUNCHY' }, { profile: 'COOL', intensity: 25, lut: 'BLEACH_BYPASS', lutStrength: 25 },
+    { punchIns: 2, punchInZoomPct: 114, removePauses: true, removeFillers: true, transition: 'ZOOM', zoomRhythm: 'STEADY' }),
+  style('film-subtitles', 'Film Subtitles', 'Travel and slow stories: two quiet lines of pale yellow serif, like a foreign film, over a warm and faded picture.',
+    { font: 'Noto Serif', sizePx: 68, bold: false, uppercase: false, outlinePx: 3, shadowPx: 2, position: 'BOTTOM', wordsPerLine: 4, lines: 2,
+      animation: 'NONE', textColor: '#FFEFA8', highlightColor: '#FFEFA8' },
+    { denoise: true, sfx: 'OFF' }, { profile: 'WARM', intensity: 20, lut: 'CROSS_PROCESS', lutStrength: 20 },
+    { punchIns: 0, punchInZoomPct: 106, removePauses: true, transition: 'FADE' }),
+  style('pastel-pop', 'Pastel Pop', 'Chats and lifestyle: rounded pastel key words in lilac, mint, peach and sky that change with every phrase.',
+    { font: 'Noto Sans', sizePx: 74, uppercase: false, outlinePx: 4, shadowPx: 2, position: 'MIDDLE', wordsPerLine: 4, lines: 1,
+      animation: 'HIGHLIGHT', highlightColor: '#CDB4FF', phraseColors: ['#A8F0D0', '#FFC4A8', '#A9DCFF', '#FFB3D1'],
+      accent: { font: 'Noto Serif', italic: true, scalePct: 165, glow: false, ownLine: true } },
+    { denoise: true, sfx: 'SUBTLE' }, { profile: 'VIVID', intensity: 20 },
+    { punchIns: 2, punchInZoomPct: 112, removePauses: true, removeFillers: true, transition: 'FADE', zoomRhythm: 'FAST' }),
 ];
 
 /** The built-in style the clip page suggests first. */

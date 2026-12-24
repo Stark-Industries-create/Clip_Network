@@ -168,6 +168,8 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
   frame: FrameSize = VERTICAL_FRAME) {
   const position = { ...POSITION[look.position], marginV: atHeight(POSITION[look.position].marginV, frame) };
   const box = look.background;
+  // On a box, or an outline wide enough to be one, only the letters of the coming words are dimmed.
+  const solid = box || look.outlinePx >= 12;
   // BorderStyle 3 draws an opaque box in the outline colour; the outline width becomes the box padding.
   const outlineColour = box ? assColour(look.backgroundColor, look.backgroundOpacity) : assColour(look.outlineColor);
   const outline = box ? Math.max(8, Math.round(look.sizePx / 5)) : look.outlinePx;
@@ -198,7 +200,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
   // A single-weight accent font drops bold while it is on, and plain bold words get it back after.
   const unbold = accent && look.bold && SINGLE_WEIGHT_CAPTION_FONTS.has(accent.font) && !SINGLE_WEIGHT_CAPTION_FONTS.has(look.font);
   // HIGHLIGHT gives each phrase the next accent colour, so consecutive captions never look the same.
-  const accents = highlightAccents(look.highlightColor).map(tagColour);
+  const accents = highlightAccents(look.highlightColor, look.phraseColors).map(tagColour);
   let phrase = 0;
   for (const cue of cues) {
     if (cue.endSec <= cue.startSec || !cue.text.trim()) continue;
@@ -312,7 +314,7 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
           const rest = restPct(word);
           if (look.animation === 'WORD_BY_WORD' && index > at) return `${separator(index)}${dressed(word, '\\alpha&HFF&', rest, true)}`;
           // REVEAL: words still to come are drawn at about a third of their strength, so the line reads ahead.
-          if (look.animation === 'REVEAL' && index > at) return `${separator(index)}${dressed(word, `\\alpha&HA8&\\c${text}`, rest, true)}`;
+          if (look.animation === 'REVEAL' && index > at) return `${separator(index)}${dressed(word, `${solid ? '\\1a' : '\\alpha'}&HA8&\\c${text}`, rest, true)}`;
           const colour = look.animation === 'REVEAL' ? (word.key ? highlight : text) : index === at || word.key ? highlight : text;
           const pop = look.animation === 'POP' && index === at ? `${size(Math.round(rest * 1.25))}\\t(0,120,${size(rest)})` : sized(rest);
           return `${separator(index)}${wrap(word, `\\alpha&H00&\\c${colour}`, pop)}`;
@@ -321,12 +323,24 @@ export function buildStyledAss(cues: readonly TimedSpeechCue[], look: CaptionLoo
       });
     }
   }
-  return `${lines.join('\n')}\n`;
+  return `${withoutOverlaps(lines).join('\n')}\n`;
 }
 
-/** The accent colours HIGHLIGHT captions rotate through: the style's own highlight first, then fixed bright ones. */
-export function highlightAccents(first: string) {
-  return [...new Set([first, '#FF3B5C', '#2EE6FF', '#FF4FD8', '#7CFF4F', '#FFE600'].map((c) => c.toUpperCase()))];
+/** Words timed on top of each other would put two captions on screen at once, one pushed above the other: the earlier one ends. */
+function withoutOverlaps(lines: readonly string[]) {
+  const timing = /^(Dialogue: 0,)([^,]+),([^,]+)(,.*)$/s;
+  return lines.flatMap((line, index) => {
+    const own = timing.exec(line);
+    const next = own && timing.exec(lines[index + 1] ?? '');
+    // Times are written alike (h:mm:ss.cc), so they compare as text.
+    if (!own || !next || own[3]! <= next[2]!) return [line];
+    return own[2]! < next[2]! ? [`${own[1]}${own[2]},${next[2]}${own[4]}`] : [];
+  });
+}
+
+/** The accent colours HIGHLIGHT captions rotate through: the style's own highlight first, then its phrase colours or fixed bright ones. */
+export function highlightAccents(first: string, others: readonly string[] = ['#FF3B5C', '#2EE6FF', '#FF4FD8', '#7CFF4F', '#FFE600']) {
+  return [...new Set([first, ...others].map((c) => c.toUpperCase()))];
 }
 
 /**

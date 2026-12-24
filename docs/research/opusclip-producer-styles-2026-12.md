@@ -128,7 +128,13 @@ What was built from this (2026-12-21):
    ("zoom in on his face here") would match their editing loop.
 4. **Split-screen layouts** with a graphic panel above the speaker (we already have stream layouts for face
    cameras over gameplay).
-5. **Full-screen word cards** between shots on the strongest word, and the **rounded card on black** framing.
+
+Built on 2026-12-24 after a second look at all 82 presets: **full-screen words** (`templates.wordCards`), a **framed
+speaker with the title above** (`templates.canvas`) and **phrase colours** (`captions.phraseColors`), with nine
+built-in styles that use them or a quieter caption look. The looks, names and colours are our own. Left out because an
+automatic clip has nothing to make them from: styles built on the creator's app or screen recordings, B-roll and drone
+footage, photo and paper collages, illustrations, product shots, 3D objects and custom charts; and captions coloured
+per speaker, because our speaker labels are not reliable enough.
 
 ## Sources
 

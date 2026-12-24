@@ -35,7 +35,7 @@ const PIPELINE_STAGES = [
     name: 'Captions timed to every word',
     tech: 'Sound effects on every cut',
     detail:
-      'Captions pop up in time with each spoken word, in one of more than 40 editing styles. Sound effects such as whooshes, pops, risers and booms are added on cuts to keep viewers watching.',
+      'Captions pop up in time with each spoken word, in one of more than 50 editing styles. Sound effects such as whooshes, pops, risers and booms are added on cuts to keep viewers watching.',
   },
   {
     step: '05',
@@ -101,7 +101,7 @@ const chip = 'inline-flex items-center gap-1.5 rounded-md border border-border b
 const FEATURES: { code: string; label: string; title: string; body: string; src: string; overlay: React.ReactNode }[] = [
   {
     code: '00:02', label: 'Captions', title: 'Captions on every word.',
-    body: 'Captions pop up in time with each spoken word, in one of more than 40 editing styles. Sound effects land on the cuts so viewers keep watching.',
+    body: 'Captions pop up in time with each spoken word, in one of more than 50 editing styles. Sound effects land on the cuts so viewers keep watching.',
     src: '/media/posted/double-coverage-1',
     overlay: (
       <div className="flex flex-wrap justify-center gap-1.5">

@@ -1,6 +1,6 @@
 import type { ClipJob, PrismaClient } from '@prisma/client';
 import {
-  alignTranscriptToSpeechWindows, buildTemplateAss, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, statCardsFor, TRANSITION_SEC,
+  alignTranscriptToSpeechWindows, buildTemplateAss, canvasPlacement, chooseWordCards, soloShots, choosePunchIns, colorFilter, coordinateEmphasis, planEditTimeline, statCardsFor, TRANSITION_SEC,
   planZoomRhythm, type PunchIn, type TimedSpeechCue, type ZoomShot,
   type FrameSize, type TimeRange, VERTICAL_FRAME,
 } from '@clip-network/clip-engine';
@@ -14,7 +14,7 @@ import { readTranscript } from './source-automation.js';
 import { styleForClip } from './editing-styles.js';
 import {
   captionFrame, clipCaptionAss, cropOf, framedByPicture, manualShot, parseSpeakerFraming, placeClipCaptions, placeStickers, reframeFillsFrame, reframeWideScale, shotsOnTimeline, soloFraming, spreadSentences, stickersForScene, zoomsForScene, stickerDirectory, textsOnTimeline, wideFocusX, wideRetryCrops,
-  type CaptionScene, type PlacedSticker, type WebcamBox,
+  dressCaptions, sceneCanvas, type CaptionScene, type PlacedSticker, type WebcamBox,
 } from './render-clip.js';
 
 /**
@@ -94,6 +94,8 @@ export interface EditorCaptions {
   coldOpen: { parts: TimeRange[]; bodyOffsetSec: number } | null;
   /** The style's colour, for the preview's colour layer; null when the export does not change colour. */
   colour: { vignetteAngle: number | null; autoExposure: boolean } | null;
+  /** The style's canvas: how much smaller the player draws the picture, and where (the canvas itself is in `ass`). */
+  canvas: { scale: number; x: number; y: number } | null;
 }
 
 /** Everything the caption file depends on, as the render would see it. Pure, so it can be checked in tests. */
@@ -128,6 +130,7 @@ export function editorCaptionScene(input: EditorCaptionInput): CaptionScene {
   return {
     look: input.look, captionStyle: clip.captionStyle as CaptionStyleId, keywords: input.keywords, stickers: input.stickers,
     split, facecamSplit, letterboxed, frame: input.frame,
+    canvas: sceneCanvas(input.look, { split, facecam: Boolean(input.facecam) }, input.frame),
     // The split shows both faces all the time, so it never cuts to one of them.
     speakerShots: framing && !(twoSpeaker && speakerFaces.length === 2) ? framing.shots : [],
     wideScale: reframeWideScale({
@@ -342,13 +345,16 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
   const parts = timeline.cut ? timeline.parts : null;
   const { blendSec, durationSec, bodyOffsetSec } = timeline;
   const timedCues = timeline.finishedCues;
-  const timedFraming = framing && parts ? { ...framing, shots: shotsOnTimeline(framing.shots, timeline) } : framing;
   if (timeline.coldOpen) notes.push('Playing from the start shows the cold open first: a repeat of the peak line, then the clip in order.');
   // Framing that is not known yet either follows a speaker or fills the frame; the whole picture is never shown.
   const fills = (framingRuns && !twoSpeaker && clip.contentType !== 'GAMEPLAY' && !framing?.shots.length) || steady || reframeFillsFrame({
     rhythm, contentType: clip.contentType, frame,
     framedOtherwise: Boolean(cropBox || facecam || manual || twoSpeaker || (framing && framing.shots.length)),
   });
+  // As in the render: people stacked in a canvas card keep the wide picture.
+  const canvasShots = sceneCanvas(look, { split: false, facecam: Boolean(facecam) }, frame);
+  if (framing && canvasShots) framing = { ...framing, shots: soloShots(framing.shots) };
+  const timedFraming = framing && parts ? { ...framing, shots: shotsOnTimeline(framing.shots, timeline) } : framing;
   const captionInput: EditorCaptionInput = {
     clip, look, keywords, stickers, cues: timedCues,
     // As in the render: an automatic talk clip with nobody to follow fills the frame from the centre, and a wide
@@ -380,8 +386,22 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     shown
       .map(async (sticker) => (await access(join(emojiDir, `${sticker.code}.png`)).then(() => true, () => false) ? sticker : null)),
   ) : [];
+  // The same numbers and full-screen phrases as the render, clear of cutaways and stickers.
+  const statCards = statCardsFor(look?.templates, timedCues, durationSec, [
+    ...cutaways, ...shown.map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
+  ]);
+  const cardsLook = look?.templates?.wordCards;
+  const wordCards = cardsLook && timedCues ? chooseWordCards(timedCues, durationSec, {
+    ...cardsLook, keywords, peak: timeline.beats.find((beat) => beat.kind === 'PEAK') ?? null,
+    avoid: [...cutaways, ...[...shown, ...statCards].map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
+      ...texts.map(({ startSec, endSec }) => ({ startSec, endSec })),
+      ...(look.templates?.hookTitle || look.templates?.studio || look.templates?.sequence ? [{ startSec: 0, endSec: 4 }] : [])],
+  }) : [];
   return {
-    ass, exact, notes, frame, format,
+    ass: dressCaptions(ass, look, { wordCards, canvas: captionScene.canvas ?? false, title: clip.title, keywords }),
+    // The picture stands in a card on a canvas: how the player makes it smaller and where it puts it.
+    canvas: captionScene.canvas ? canvasPlacement() : null,
+    exact, notes, frame, format,
     // As in the render: no sticker over the wide picture, where the captions take the band below it.
     stickers: stickersForScene(placed.filter((sticker): sticker is PlacedSticker => sticker !== null), captionScene),
     wideScale: captionScene.wideScale ?? 1,
@@ -398,9 +418,7 @@ export async function editorCaptions(prisma: PrismaClient, storage: S3StorageCon
     overlayAss: buildTemplateAss(look?.templates, {
       title: clip.title, creatorName: creator?.displayName ?? '', durationSec, highlightColor: look?.captions.highlightColor, texts: textsOnTimeline(texts, parts, blendSec, frame, bodyOffsetSec),
       // As in the render: numbers on cards, clear of cutaways and the stickers shown.
-      statCards: statCardsFor(look?.templates, timedCues, durationSec, [
-        ...cutaways, ...shown.map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
-      ]),
+      statCards, wordCards,
       captionPosition: look?.captions.position,
     }, frame),
     progressBar: look?.templates?.progressBar

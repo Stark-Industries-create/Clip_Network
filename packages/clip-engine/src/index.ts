@@ -4,6 +4,8 @@ export * from './script-fonts.js';
 export * from './stream-pipeline.js';
 export * from './styled-edit.js';
 export * from './depth-words.js';
+export * from './word-cards.js';
+export * from './canvas.js';
 export * from './layouts.js';
 export * from './luts.js';
 export * from './edit-plan.js';

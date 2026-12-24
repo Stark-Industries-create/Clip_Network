@@ -25,8 +25,9 @@ describe('depth words', () => {
 
   it('is part of every preset, in every look', () => {
     const looks = BUILT_IN_EDITING_STYLES.map((style) => [style.id, style.spec.motion.depthWords?.look]);
-    expect(looks.filter(([, look]) => !look)).toEqual([]);
-    expect(new Set(looks.map(([, look]) => look))).toEqual(new Set(DEPTH_WORD_LOOKS));
+    // A framed picture leaves no room behind the speaker.
+    expect(BUILT_IN_EDITING_STYLES.filter((style) => !style.spec.motion.depthWords && !style.spec.templates?.canvas).map((style) => style.id)).toEqual([]);
+    expect(new Set(looks.flatMap(([, look]) => look ?? []))).toEqual(new Set(DEPTH_WORD_LOOKS));
     for (const style of BUILT_IN_EDITING_STYLES) expect(EditingStyleSpecSchema.parse(style.spec)).toEqual(style.spec);
   });
 

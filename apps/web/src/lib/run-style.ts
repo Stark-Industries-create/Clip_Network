@@ -47,13 +47,14 @@ export function pillsFromRunStyle(style: RunStyle | null | undefined): StylePill
 export const STYLE_GROUPS: readonly { label: string; ids: readonly string[] }[] = [
   { label: 'Automatic', ids: ['match'] },
   { label: 'Behind the speaker', ids: ['neon-room', 'colour-pop', 'cut-out-poster'] },
+  { label: 'Framed and full screen', ids: ['night-frame', 'paper-frame', 'colour-block', 'card-cuts', 'lights-down', 'one-word'] },
   { label: 'Streams and gaming', ids: ['gaming', 'reaction-stream', 'high-energy', 'viral-pace', 'comedy', 'sports-hype'] },
   { label: 'Podcasts and interviews', ids: ['podcast-premium', 'interview-cut', 'street-interview', 'hot-take', 'studio-talk'] },
   { label: 'Studio', ids: ['studio-signal', 'studio-context', 'studio-red', 'studio-ink', 'studio-pulse', 'studio-air'] },
   { label: 'Teaching and business', ids: ['educational', 'news-explainer', 'money-talk', 'tech-review', 'step-guide', 'number-focus', 'marker-notes'] },
   { label: 'Stories and lifestyle', ids: ['documentary', 'cinematic', 'true-crime', 'food-vlog', 'motivation', 'fitness-coach', 'calm-teacher'] },
-  { label: 'Clean captions', ids: ['clean-minimal', 'serif-accent', 'grey-reveal', 'handwritten', 'editorial-italic'] },
-  { label: 'Bold captions', ids: ['bold-creator', 'story-headline', 'glow-keywords', 'stacked-statement', 'one-word', 'condensed-caps'] },
+  { label: 'Clean captions', ids: ['clean-minimal', 'soft-pill', 'film-subtitles', 'serif-accent', 'grey-reveal', 'handwritten', 'editorial-italic'] },
+  { label: 'Bold captions', ids: ['bold-creator', 'note-and-shout', 'pastel-pop', 'story-headline', 'glow-keywords', 'stacked-statement', 'condensed-caps'] },
 ];
 
 const STREAM_STYLES: ReadonlySet<string> = new Set(STYLE_GROUPS.find((group) => group.label === 'Streams and gaming')!.ids);
@@ -64,10 +65,10 @@ const STREAM_STYLES: ReadonlySet<string> = new Set(STYLE_GROUPS.find((group) => 
  * own styles do not say, so they keep the framing already picked, unless their graphics need the whole frame.
  */
 export function pillsForStyle(pills: StylePills, style: {
-  id: string; spec: { audio: { sfx: string }; templates?: { studio?: unknown; sequence?: unknown } | null };
+  id: string; spec: { audio: { sfx: string }; templates?: { studio?: unknown; sequence?: unknown; canvas?: unknown } | null };
 }): StylePills {
   const slug = style.id.replace(/^builtin:/, '');
-  const wholeFrame = Boolean(style.spec.templates?.studio || style.spec.templates?.sequence);
+  const wholeFrame = Boolean(style.spec.templates?.studio || style.spec.templates?.sequence || style.spec.templates?.canvas);
   const undecided = slug === 'match' || !style.id.startsWith('builtin:');
   return {
     ...pills, autoSfx: style.spec.audio.sfx !== 'OFF',

@@ -55,7 +55,8 @@ export function CaptionPreview({ captions: c, scale, playing = true }: { caption
   const words = SAMPLE.slice(phrase * perPhrase, phrase * perPhrase + perPhrase);
   // HIGHLIGHT: each phrase takes the next accent; every other phrase without a key word is drawn wholly in it.
   const highlight = c.animation === 'HIGHLIGHT';
-  const accent = highlightAccents(c.highlightColor)[phrase % highlightAccents(c.highlightColor).length]!;
+  const accents = highlightAccents(c.highlightColor, c.phraseColors);
+  const accent = accents[phrase % accents.length]!;
   const wholePhrase = highlight && phrase % 2 === 1 && !words.some(isKeyword);
   const lines: string[][] = [];
   for (let i = 0; i < words.length; i += c.wordsPerLine) lines.push(words.slice(i, i + c.wordsPerLine));

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { ClipJob, Prisma, PrismaClient } from '@prisma/client';
 import {
+  assTime, canvasFits, canvasPictureFilter, chooseWordCards, hideCaptionsDuring, withCanvas, wordCardBlurFilter, type WordCard,
   alignTranscriptToSpeechWindows, buildLutCube, buildStyledAss, buildWordSyncedAss, chooseDepthWords, choosePunchIns, colorFilter, LUT_FILE_NAME,
   containsDevanagari, coordinateEmphasis, withScriptFonts, DEVANAGARI_CAPTION_FONT, planEditTimeline, planSoundDesign, planZoomRhythm, impactShakeFilter, punchInFilter, punchShotStarts, buildEditPlan, mapRetentionRisk, MIX_LEVEL_FILES, thumbnailSeekSec, parseLoudnessLog, reviewEdit, reviewFinishedRender, reviewMusicLevel, zoomShotsFilter, renderVerticalShortWithSfx, SFX_PRESETS, voiceFilter,
   buildTemplateAss, mapTime, partOffsets, remapShots, statCardsFor, TEMPLATE_ASS_FILE, TRANSITION_SEC, XFADE_NAMES,
@@ -391,6 +392,24 @@ export interface CaptionScene {
   frame?: FrameSize | undefined;
   /** How much larger the wide picture is shown (reframeWideScale); 1 when absent. */
   wideScale?: number | undefined;
+  /** The picture stands in a card on a canvas (sceneCanvas): captions keep to the space below it. */
+  canvas?: boolean | undefined;
+}
+
+/** Whether the look's canvas is used for this clip: see canvasFits. */
+export function sceneCanvas(look: EditingStyleSpec | null | undefined, framing: { split: boolean; facecam: boolean }, frame: FrameSize = VERTICAL_FRAME) {
+  return !!look?.templates?.canvas && canvasFits({ ...framing, captionPosition: look.captions.position }, frame);
+}
+
+/**
+ * The captions as drawn into the picture: silent while a word card has the frame, and with the canvas and its title under
+ * them. The captions kept with the clip stay as they are. Shared with the editor preview.
+ */
+export function dressCaptions(ass: string, look: EditingStyleSpec | null | undefined,
+  dress: { wordCards: readonly WordCard[]; canvas: boolean; title: string; keywords: readonly string[] }) {
+  const quiet = hideCaptionsDuring(ass, dress.wordCards, assTime);
+  return look?.templates?.canvas && dress.canvas
+    ? withCanvas(quiet, look.templates.canvas, { title: dress.title, captions: look.captions, keywords: dress.keywords }) : quiet;
 }
 
 /**
@@ -412,11 +431,12 @@ export function captionFrame(clip: Pick<ClipJob, 'layout' | 'automationSourceKey
  * Moves captions off the faces. Bottom and middle captions sit on the seam of the split; over a wide picture,
  * where middle ones would land on the faces, both move below it. Top captions already sit above it.
  */
-export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'facecamSplit' | 'letterboxed' | 'speakerShots' | 'frame' | 'wideScale'>) {
+export function placeClipCaptions(ass: string, scene: Pick<CaptionScene, 'look' | 'split' | 'facecamSplit' | 'letterboxed' | 'speakerShots' | 'frame' | 'wideScale' | 'canvas'>) {
   const bottom = !scene.look || scene.look.captions.position === 'BOTTOM';
   const middle = scene.look?.captions.position === 'MIDDLE';
   // A captions file kept from an earlier render may be written for another frame.
   const fitted = refitAss(ass, scene.frame ?? VERTICAL_FRAME);
+  if (scene.canvas) return withScriptFonts(fitted);
   return withScriptFonts(scene.split && (bottom || middle) ? placeCaptionsAtSeam(fitted, scene.frame)
     : scene.facecamSplit && (bottom || middle)
       ? placeCaptionsAtSeam(fitted, scene.frame, { marginV: FACECAM_CAPTION_MARGIN_V, realign: middle })
@@ -1410,6 +1430,8 @@ export async function produceClipMedia(
     rhythm: look?.motion.zoomRhythm, contentType: clip.contentType, frame,
     framedOtherwise: Boolean(cropBox || facecamCrop || manual || twoSpeaker || speakerShots.length),
   });
+  // Two people stacked would lose half of each face in a canvas card: those moments keep the wide picture.
+  if (sceneCanvas(look, { split: false, facecam: facecamCrop !== undefined }, frame)) speakerShots.splice(0, speakerShots.length, ...soloShots(speakerShots));
   const { split, facecamSplit, letterboxed } = captionFrame(clip, { cropped: cropBox !== null || fillFrame, facecam: facecamCrop !== undefined, speakerFaces: speakerFaces.length }, frame);
   // Colour emoji as stickers when the style asks for emoji and the worker has them; plain symbols otherwise.
   const emojiDir = look?.captions.enabled && look.captions.emoji ? await stickerDirectory() : null;
@@ -1419,7 +1441,8 @@ export async function produceClipMedia(
     pip: clip.layout === 'PIP_FACECAM' && facecamCrop !== undefined, people,
   });
   const wideFocus = wideFocusX(wideScale, people);
-  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, facecamSplit, letterboxed, speakerShots, frame, wideScale };
+  const scene: CaptionScene = { look, captionStyle, keywords, stickers: emojiDir !== null, split, facecamSplit, letterboxed, speakerShots, frame, wideScale,
+    canvas: sceneCanvas(look, { split, facecam: facecamCrop !== undefined }, frame) };
   const place = (ass: string) => placeClipCaptions(ass, scene);
   const captionsFor = (cues: readonly TimedSpeechCue[]) => clipCaptionAss(cues, scene);
   let captionUpdate: { assScript: string; transcript: string } | undefined = overrides.userCaptions
@@ -1612,6 +1635,13 @@ export async function produceClipMedia(
   const statCards = statCardsFor(look?.templates, timeline.finishedCues, finalDuration, [
     ...cutaways, ...emphasis.stickers.map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
   ]);
+  // Strong phrases that take the whole frame, clear of everything else drawn over the clip.
+  const cardsLook = look?.templates?.wordCards;
+  const wordCards = cardsLook && timeline.finishedCues ? chooseWordCards(timeline.finishedCues, finalDuration, {
+    ...cardsLook, keywords, peak, avoid: [...cutaways, ...[...emphasis.stickers, ...statCards].map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
+      ...(overrides.texts ?? []).map(({ startSec, endSec }) => ({ startSec, endSec })),
+      ...(look.templates?.hookTitle || look.templates?.studio || look.templates?.sequence ? [{ startSec: 0, endSec: 4 }] : [])],
+  }) : [];
   // A style plans its effects on the finished timeline; without one, the clip's own cues are moved onto it.
   let sfxCues: SfxCue[] | undefined = look ? styledSfxCues(clip, look, {
     sentences, durationSec: finalDuration, keywords,
@@ -1620,6 +1650,12 @@ export async function produceClipMedia(
     hookHit: zoomShots.length > 0,
     events: soundEvents(statCards, stickersForScene(emphasis.stickers, scene), cutaways),
   }) : clip.automationSourceKey ? JSON.parse(clip.sfxCuesJson) as SfxCue[] : undefined;
+  // A soft hit as each card arrives.
+  if (wordCards.length && sfxCues && look?.audio.sfx !== 'OFF') {
+    for (const { atSec } of wordCards) {
+      if (!sfxCues.some((cue) => Math.abs(cue.atSec - atSec) < 0.4)) sfxCues.push({ preset: cardsLook!.look === 'CUT' ? 'BOOM' : 'WHOOSH', atSec, gainDb: -14 });
+    }
+  }
   if (redPodcast && look.audio.sfx === 'SUBTLE') sfxCues = redPodcastSound(finalDuration, peak?.startSec);
   if (panels.length && sfxCues && look?.audio.sfx !== 'OFF') sfxCues = contextSound(sfxCues, panels);
   if (cut && sfxCues) {
@@ -1659,7 +1695,7 @@ export async function produceClipMedia(
   // Template graphics and the editor's text boxes share one ASS layer above the captions.
   const overlay = buildTemplateAss(look?.templates, {
     title: displayTitle, sourceStory: signal, creatorName: creator?.displayName ?? '', durationSec: finalDuration, highlightColor: look?.captions.highlightColor,
-    statCards, captionPosition: look?.captions.position, beats, speech: timeline.finishedCues ?? [],
+    statCards, wordCards, captionPosition: look?.captions.position, beats, speech: timeline.finishedCues ?? [],
     seamCaptions: split || look?.captions.position === 'MIDDLE', panels, sequence,
     texts: textsOnTimeline(overrides.texts ?? [], cut ? parts : null, blendSec, frame, timeline.bodyOffsetSec),
   }, frame);
@@ -1709,9 +1745,10 @@ export async function produceClipMedia(
   const impacts = look?.audio.sfx === 'PUNCHY' ? (sfxCues ?? []).filter((cue) => cue.preset === 'BOOM').map((cue) => cue.atSec) : [];
   const videoFilter = look
     // The shake goes before the zoom: zoompan numbers its frames from zero, so only before it is `t` the clip's time.
-    ? [colorFilter(look.color), impactShakeFilter(impacts, frame),
+    ? [colorFilter(look.color), impactShakeFilter(impacts, frame), wordCardBlurFilter(wordCards, cardsLook),
       look.motion.monoPunchIns ? monoPunchFilter(zoomShots.length ? punchShotRanges(zoomShots) : punchIns) : null,
-      zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame)]
+      zoomShots.length ? zoomShotsFilter(zoomShots, frame) : punchInFilter(punchIns, look.motion.punchInZoomPct, frame),
+      scene.canvas ? canvasPictureFilter(look.captions) : null]
       .filter(Boolean).join(',') || null
     : null;
   // The grade's LUT file sits next to the captions file; FFmpeg runs in this folder.
@@ -1721,7 +1758,8 @@ export async function produceClipMedia(
     outputMp4Path: output,
     segments: sourceSegments(timeline, segment.startSec),
     cues: plainCues,
-    assScript: captionUpdate?.assScript ?? (look ? captionsFor(plainCues) : place(clip.assScript)),
+    assScript: dressCaptions(captionUpdate?.assScript ?? (look ? captionsFor(plainCues) : place(clip.assScript)), look,
+      { wordCards, canvas: scene.canvas ?? false, title: displayTitle, keywords }),
     layout: (cropBox || fillFrame ? 'CENTER_CROP_9_16' : clip.layout) as LayoutMode,
     frame,
     captionStyle: clip.captionStyle as CaptionStyleId,
@@ -1751,7 +1789,7 @@ export async function produceClipMedia(
   // same time as something else on screen. A failure leaves the clip as it is.
   const depth = look?.motion.depthWords;
   const maskModel = depthWordsModel();
-  if (depth && maskModel && timeline.finishedCues && !overrides.still && !split && !facecamCrop
+  if (depth && maskModel && timeline.finishedCues && !overrides.still && !split && !facecamCrop && !scene.canvas
     && clip.contentType !== 'GAMEPLAY' && frame.width === 1080 && frame.height === 1920) {
     const closeUpRanges = render.speakerShots ? soloShots(speakerShots).map((shot) => ({ startSec: shot.start, endSec: shot.end })) : [];
     const moments = chooseDepthWords(timeline.finishedCues, finalDuration, {
@@ -1759,7 +1797,7 @@ export async function produceClipMedia(
       keywords, peak, limit: depth.limit + 1,
       cuts: [...(cut ? joins : []), ...zoomShots.map((shot) => shot.startSec), ...punchIns.flatMap((p) => [p.startSec, p.endSec]),
         ...closeUpRanges.flatMap((range) => [range.startSec, range.endSec])].filter((at) => at > 0),
-      avoid: [...cutaways, ...[...statCards, ...stickers].map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
+      avoid: [...cutaways, ...[...statCards, ...stickers, ...wordCards].map((s) => ({ startSec: s.atSec, endSec: s.atSec + s.durationSec })),
         ...sequence, ...panels.map((p) => ({ startSec: p.atSec, endSec: p.atSec + p.durationSec })),
         ...(look.templates?.hookTitle || look.templates?.studio ? [{ startSec: 0, endSec: 4.5 }] : []),
         // Studio looks put a graphic over the peak line.

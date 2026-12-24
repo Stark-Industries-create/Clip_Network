@@ -15,6 +15,8 @@ export interface StageView {
   /** The style's zoom at clip time `t`, and the height (0-1) it is anchored at. */
   zoom: (t: number) => { scale: number; originY: number };
   vignetteAngle: number | null;
+  /** On a canvas: how much smaller the whole picture is drawn, and its top left corner as shares of the frame. */
+  place?: { scale: number; x: number; y: number } | null;
 }
 
 const BLUR_SHIFTS = [[0, 0], [-5, 0], [5, 0], [0, -5], [0, 5], [-4, -4], [4, 4], [-4, 4], [4, -4]] as const;
@@ -161,7 +163,10 @@ export function StageCanvas({ video, clock, offset, frame, view, colour, onSlow 
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.fillStyle = '#000';
       context.fillRect(0, 0, width, height);
-      context.setTransform(unit * zoom.scale, 0, 0, unit * zoom.scale, (width / 2) * (1 - zoom.scale), height * zoom.originY * (1 - zoom.scale));
+      const place = current.place ?? { scale: 1, x: 0, y: 0 };
+      const size = unit * zoom.scale * place.scale;
+      context.setTransform(size, 0, 0, size, place.x * width + place.scale * (width / 2) * (1 - zoom.scale),
+        place.y * height + place.scale * height * zoom.originY * (1 - zoom.scale));
       context.imageSmoothingQuality = 'high';
       if (plan.backdrop) backdrop(picture, source, plan.backdrop);
       plan.pieces.forEach((piece, index) => {

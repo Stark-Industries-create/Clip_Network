@@ -232,7 +232,7 @@ export const LANDING_PAGES: LandingPage[] = [
         ],
         bullets: [
           'Formats: vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
-          'Captions timed to each spoken word, in one of more than 40 editing styles',
+          'Captions timed to each spoken word, in one of more than 50 editing styles',
           'Sound effects (whooshes, pops, risers, booms) on the cuts',
           'A hook title on the clip if you add one',
         ],
@@ -323,7 +323,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'Captions people can read with the sound off',
         paragraphs: [
-          'Many Shorts are watched muted at first. Captions appear in time with each spoken word, in one of more than 40 editing styles, and sound effects land on the cuts for viewers who turn the sound on.',
+          'Many Shorts are watched muted at first. Captions appear in time with each spoken word, in one of more than 50 editing styles, and sound effects land on the cuts for viewers who turn the sound on.',
           'The steps are the same as for any stream, and the [stream clipping guide](/guides/what-is-stream-clipping) walks through one recording from start to finish. Clipping on other platforms too? See the [Twitch clip maker](/twitch-clip-maker) or [how to clip Kick streams for TikTok](/guides/how-to-clip-kick-streams-for-tiktok).',
         ],
       },
@@ -523,7 +523,7 @@ export const LANDING_PAGES: LandingPage[] = [
         ],
         bullets: [
           'AI moment picking from the full stream recording',
-          'Captions timed to each spoken word, in one of more than 40 editing styles',
+          'Captions timed to each spoken word, in one of more than 50 editing styles',
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
           'Brand rule checks before anything posts',
           `Posting to ${POSTS_TO}`,
@@ -567,7 +567,7 @@ export const LANDING_PAGES: LandingPage[] = [
           `${FREE.monthlyClipLimit} clips a month`,
           `${FREE.monthlyAnalysisHours} hours of recordings checked a month, up to ${FREE.maxRecordingHours} hours per recording`,
           `${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social accounts`,
-          'AI moment picking, word-by-word captions in more than 40 editing styles, sound effects',
+          'AI moment picking, word-by-word captions in more than 50 editing styles, sound effects',
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
           'Brand rule checks, the approval queue and posting',
           'No watermark and no logo on any clip',
@@ -700,7 +700,7 @@ export const LANDING_PAGES: LandingPage[] = [
             ['Free exports', 'No Clip Network watermark. Download or publish.', 'Watermarked. Exports available for three days.'],
             ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips and ${STARTER.monthlyAnalysisHours} analysis hours. Recordings up to ${STARTER.maxRecordingHours} hours.`, 'Starter, $15/month: 150 credits, no watermark, posting to Shorts, TikTok and Instagram.'],
             ['Pro', `$${PRO.priceMonthlyUsd}/month: ${PRO.monthlyClipLimit} clips and ${PRO.monthlyAnalysisHours} analysis hours. Recordings up to ${PRO.maxRecordingHours} hours, ${PRO.maxCreators} creators.`, '$29/month: 300 credits, two seats (up to four with add-on packs), scheduler, prompt to clip, Premiere Pro and DaVinci Resolve export.'],
-            ['Editing', 'Word-by-word captions you can correct, more than 40 editing styles, four aspect ratios, sound effects, and an XML timeline for Premiere Pro or DaVinci Resolve.', 'AI captions and reframing on every plan. Pro lists prompt to clip, topic search, motion graphics and B-roll.'],
+            ['Editing', 'Word-by-word captions you can correct, more than 50 editing styles, four aspect ratios, sound effects, and an XML timeline for Premiere Pro or DaVinci Resolve.', 'AI captions and reframing on every plan. Pro lists prompt to clip, topic search, motion graphics and B-roll.'],
             ['Review and publishing', 'Manual approval by default. Optional Autopilot for clips that pass every check. Flagged clips wait for a person.', 'Starter posts to Shorts, TikTok and Instagram. Pro adds more destinations and a scheduler.'],
           ],
           note: `Checked ${COMPARISON_CHECKED_LABEL}. Prices are in US dollars on monthly billing; taxes may be added at checkout. OpusClip also lists annual billing and a custom Business plan. Plans change, so check both pricing pages before you buy.`,

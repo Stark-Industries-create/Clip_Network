@@ -96,6 +96,9 @@ export function StylePreview({ spec, className = '' }: { spec: EditingStyleSpec;
             <span className="text-xs"><span className="block text-white">WHAT</span><i>changed?</i></span>}
         </div>
       )}
+      {spec.templates?.canvas && c.position === 'BOTTOM' && (
+        <div className="absolute left-[6.5%] top-[20.2%] h-[48%] w-[87%] rounded-sm" style={{ boxShadow: `0 0 0 100vmax ${c.backgroundColor}` }} />
+      )}
       {spec.templates?.progressBar && (
         <div className={`absolute inset-x-0 h-1 ${spec.templates.progressBar === 'TOP' ? 'top-0' : 'bottom-0'}`}>
           <div className="h-full w-3/5" style={{ background: c.highlightColor }} />

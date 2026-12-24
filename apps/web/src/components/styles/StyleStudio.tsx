@@ -4,7 +4,7 @@ import Link from 'next/link';
 import React, { useCallback, useId, useRef, useState } from 'react';
 import {
   AudioLines, Captions, ChevronDown, Film, Highlighter, Layers, Megaphone, MicOff, Music, Palette, Redo2, Repeat2, Scissors, Smile, Sparkles,
-  Tag, Undo2, Volume2, Wand2, ZoomIn, Clapperboard, Gauge, FileText, Hash,
+  Tag, Undo2, Volume2, Wand2, ZoomIn, Clapperboard, Gauge, FileText, Frame, Hash, Maximize2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -309,7 +309,7 @@ export function StyleStudio({
                   <Slider id="cap-size" min={32} max={110} value={c.sizePx} onChange={(e) => setCaptions({ sizePx: Number(e.target.value) })} />
                 </Field>
                 <Field label={`Outline (${c.outlinePx})`} htmlFor="cap-outline">
-                  <Slider id="cap-outline" min={0} max={12} value={c.outlinePx} onChange={(e) => setCaptions({ outlinePx: Number(e.target.value) })} />
+                  <Slider id="cap-outline" min={0} max={24} value={c.outlinePx} onChange={(e) => setCaptions({ outlinePx: Number(e.target.value) })} />
                 </Field>
                 <Field label={`Words per line (${c.wordsPerLine})`} htmlFor="cap-words">
                   <Slider id="cap-words" min={1} max={6} value={c.wordsPerLine} onChange={(e) => setCaptions({ wordsPerLine: Number(e.target.value) })} />
@@ -370,6 +370,26 @@ export function StyleStudio({
               open={false} onToggle={() => undefined} on={templates.hookTitle} onSwitch={(v) => setTemplates({ hookTitle: v })} />
             <StudioRow icon={Hash} title="Numbers on cards" summary={templates.statCards ? 'Money, percentages and counts pop up as they are said' : 'Off'}
               open={false} onToggle={() => undefined} on={Boolean(templates.statCards)} onSwitch={(v) => setTemplates({ statCards: v })} />
+            <StudioRow icon={Maximize2} title="Full-screen words" open={open === 'cards'} onToggle={toggle('cards')}
+              summary={!templates.wordCards ? 'Off' : templates.wordCards.look === 'CUT' ? 'On a flat colour' : 'Over the picture, blurred and dimmed'}
+              on={Boolean(templates.wordCards)} onSwitch={(v) => setTemplates({ wordCards: v ? { look: 'CUT', limit: 3, font: 'Anton' } : undefined })}>
+              <Field label="Behind the words" htmlFor="cards-look">
+                <Select id="cards-look" size="sm" value={templates.wordCards?.look ?? 'CUT'} disabled={!templates.wordCards}
+                  onChange={(e) => setTemplates({ wordCards: e.target.value === 'VEIL'
+                    ? { look: 'VEIL', limit: templates.wordCards?.limit ?? 3, font: 'Instrument Serif' } : { look: 'CUT', limit: templates.wordCards?.limit ?? 3, font: 'Anton' } })}>
+                  <option value="CUT">A flat colour</option>
+                  <option value="VEIL">The picture, blurred and dimmed</option>
+                </Select>
+              </Field>
+              <Field label={`At most ${templates.wordCards?.limit ?? 3} in a clip`} htmlFor="cards-limit">
+                <Slider id="cards-limit" min={1} max={4} value={templates.wordCards?.limit ?? 3} disabled={!templates.wordCards}
+                  onChange={(e) => templates.wordCards && setTemplates({ wordCards: { ...templates.wordCards, limit: Number(e.target.value) } })} />
+              </Field>
+            </StudioRow>
+            <StudioRow icon={Frame} title="Framed speaker" summary={!templates.canvas ? 'Off'
+              : aspect !== '9:16' || c.position !== 'BOTTOM' ? 'Needs 9:16 and captions at the bottom' : 'On the caption box colour, with the title above'}
+              open={false} onToggle={() => undefined} on={Boolean(templates.canvas)}
+              onSwitch={(v) => setTemplates({ canvas: v ? { font: c.font, uppercase: c.uppercase } : undefined })} />
             <StudioRow icon={Palette} title="Colour" open={open === 'color'} onToggle={toggle('color')}
               summary={[COLOR_PROFILE_LABELS[spec.color.profile], spec.color.lut ? LUT_LABELS[spec.color.lut] : null].filter(Boolean).join(' + ')}>
               <div className="grid grid-cols-2 gap-3">
