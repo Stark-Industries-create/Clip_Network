@@ -16,7 +16,7 @@ export default function RefundsPage() {
   return (
     <LegalPage title="Refund Policy">
       <p>
-        Clip Network subscriptions are sold through Dodo Payments, our merchant of record. Dodo Payments processes the
+        Clip Network subscriptions are sold through Creem, our merchant of record. Creem processes the
         payment, issues the invoice and handles refunds and sales tax on our behalf.
       </p>
 
@@ -43,13 +43,13 @@ export default function RefundsPage() {
       <h2>Plan changes</h2>
       <p>
         A plan change is settled pro rata straight away: a bigger plan charges the difference for the rest of the current
-        period, and a smaller one leaves a credit that Dodo Payments takes off your next payments.
+        period, and a smaller one refunds the difference to your original payment method.
       </p>
 
       <h2>How to ask for a refund</h2>
       <ul>
         <li>
-          Reply to the Dodo Payments receipt email, or open Settings &gt; Plan &amp; billing &gt; Invoices and payment to
+          Reply to the Creem receipt email, or open Settings &gt; Plan &amp; billing &gt; Invoices and payment to
           manage your subscription.
         </li>
         <li>

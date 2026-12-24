@@ -57,8 +57,8 @@ export function invoiceLabel(status: string) {
 }
 
 const BILLING_SOURCE: Record<string, string> = {
-  DODO: 'Dodo Payments',
-  // Workspaces and payments from before the move to Dodo Payments.
+  CREEM: 'Creem',
+  // Workspaces and payments from before the move to Creem.
   PADDLE: 'Paddle (earlier)',
   SANDBOX_WEBHOOK: 'Test payment',
 };

@@ -207,8 +207,8 @@ export default function AdminOverviewPage() {
                             compact
                             icon={BarChart3}
                             title="No payments in this period"
-                            description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Dodo Payments is not connected yet, so no real payments arrive.'}
-                            action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Dodo Payments', href: '/admin/integrations' }}
+                            description={data.revenue.paymentsConfigured ? 'Try a longer period.' : 'Creem is not connected yet, so no real payments arrive.'}
+                            action={data.revenue.paymentsConfigured ? undefined : { label: 'Connect Creem', href: '/admin/integrations' }}
                             className="m-4"
                           />
                         )}

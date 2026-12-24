@@ -155,7 +155,7 @@ export default function AdminLivePage() {
                   <LocationNote data={data} />
                   {!data.paymentsConfigured && (
                     <p className="text-xs text-muted-foreground">
-                      Dodo Payments is not connected, so no real payments arrive yet.{' '}
+                      Creem is not connected, so no real payments arrive yet.{' '}
                       <Link href="/admin/integrations" className="underline underline-offset-2 hover:text-foreground">Connect it</Link>.
                     </p>
                   )}

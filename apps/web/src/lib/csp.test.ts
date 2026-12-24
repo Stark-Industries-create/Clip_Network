@@ -13,8 +13,8 @@ describe('page Content-Security-Policy', () => {
     expect(scripts).not.toContain('unsafe-inline');
     expect(scripts).not.toContain("'unsafe-eval'");
     expect(directive(policy, 'connect-src')).toBe("connect-src 'self' https://app.example.com https://acc.r2.cloudflarestorage.com");
-    // Checkout is Dodo's own page (a navigation), so no payment host is framed or allowed to run here.
-    expect(directive(policy, 'frame-src')).not.toMatch(/paddle|dodopayments/);
+    // Checkout is Creem's own page (a navigation), so no payment host is framed or allowed to run here.
+    expect(directive(policy, 'frame-src')).not.toMatch(/creem\.io/);
     expect(policy).toContain('upgrade-insecure-requests');
     expect(policy).toContain("frame-ancestors 'none'");
   });

@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { decryptSecret, encryptSecret } from '@clip-network/shared/crypto';
-import { DODO_API_KEY, DODO_PRODUCT_ID } from './integrations/dodo.js';
+import { CREEM_API_KEY, CREEM_PRODUCT_ID, CREEM_WEBHOOK_SECRET } from './integrations/creem.js';
 
 /**
  * Integration credentials a super admin can enter in the Control Center instead of the server's
@@ -17,19 +17,18 @@ const oauth = (prefix: string, idLabel = 'Client ID', secretLabel = 'Client secr
 
 export const SETTING_GROUPS: SettingGroup[] = [
   {
-    id: 'dodo', title: 'Dodo Payments',
-    description: 'Dodo Payments takes payments from customers and handles sales tax and VAT for us. In the Dodo dashboard, open Developer > API Keys, create a key with write access and paste it below (a test key, dodo_test_…, charges nobody). Press Check key: plan products are added to Dodo for you. Then press Create webhook so Dodo can tell us when someone pays.',
-    docsUrl: 'https://app.dodopayments.com/developer/api-keys',
+    id: 'creem', title: 'Creem',
+    description: 'Creem takes payments from customers and handles sales tax and VAT for us. In the Creem dashboard, open Developers > API keys, create a key with full access and paste it below (not a test key on the live site: with one, anyone could get a paid plan with a test card). Check connection finds the Starter, Pro and Enterprise products by their price, or adds the missing ones. Connect payment notifications lets Creem tell us when a customer pays.',
+    docsUrl: 'https://www.creem.io/dashboard/developers',
     fields: [
-      { key: 'DODO_API_KEY', label: 'API key', secret: true, pattern: DODO_API_KEY, hint: 'dodo_live_… or dodo_test_…' },
-      { key: 'DODO_WEBHOOK_SECRET', label: 'Payment updates key (filled in by Create webhook)', secret: true, pattern: /^whsec_[A-Za-z0-9+/=]{10,200}$/, hint: 'whsec_… (set by Create webhook)' },
-      { key: 'DODO_ENVIRONMENT', label: 'Test or live mode (optional, worked out from the API key)', secret: false, pattern: /^(test|live)$/, hint: 'test or live' },
-      { key: 'DODO_PRODUCT_STARTER', label: 'Starter product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
-      { key: 'DODO_PRODUCT_PRO', label: 'Pro product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
-      { key: 'DODO_PRODUCT_ENTERPRISE', label: 'Enterprise product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
-      { key: 'DODO_PRODUCT_STARTER_YEARLY', label: 'Starter yearly product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
-      { key: 'DODO_PRODUCT_PRO_YEARLY', label: 'Pro yearly product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
-      { key: 'DODO_PRODUCT_ENTERPRISE_YEARLY', label: 'Enterprise yearly product ID (optional)', secret: false, pattern: DODO_PRODUCT_ID },
+      { key: 'CREEM_API_KEY', label: 'API key', secret: true, pattern: CREEM_API_KEY, hint: 'creem_…, or creem_test_… for test mode' },
+      { key: 'CREEM_WEBHOOK_SECRET', label: 'Payment updates key (filled in by Connect payment notifications)', secret: true, pattern: CREEM_WEBHOOK_SECRET },
+      { key: 'CREEM_PRODUCT_STARTER', label: 'Starter product ID (optional)', secret: false, pattern: CREEM_PRODUCT_ID },
+      { key: 'CREEM_PRODUCT_PRO', label: 'Pro product ID (optional)', secret: false, pattern: CREEM_PRODUCT_ID },
+      { key: 'CREEM_PRODUCT_ENTERPRISE', label: 'Enterprise product ID (optional)', secret: false, pattern: CREEM_PRODUCT_ID },
+      { key: 'CREEM_PRODUCT_STARTER_YEARLY', label: 'Starter yearly product ID (optional)', secret: false, pattern: CREEM_PRODUCT_ID },
+      { key: 'CREEM_PRODUCT_PRO_YEARLY', label: 'Pro yearly product ID (optional)', secret: false, pattern: CREEM_PRODUCT_ID },
+      { key: 'CREEM_PRODUCT_ENTERPRISE_YEARLY', label: 'Enterprise yearly product ID (optional)', secret: false, pattern: CREEM_PRODUCT_ID },
     ],
   },
   {

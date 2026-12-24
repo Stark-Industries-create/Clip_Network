@@ -272,7 +272,7 @@ function HealthBody({ data }: { data: HealthData }) {
         >
           <ul className="divide-y divide-border">
             {[
-              { label: 'Payments (Dodo Payments)', on: data.services.payments, off: 'No payments are taken and billing figures stay empty.' },
+              { label: 'Payments (Creem)', on: data.services.payments, off: 'No payments are taken and billing figures stay empty.' },
               { label: 'Email', on: data.services.email, off: 'Invites and notices are not sent.' },
               { label: 'File storage', on: data.services.storage, off: 'Cloud file storage has no keys yet.' },
             ].map((service) => (

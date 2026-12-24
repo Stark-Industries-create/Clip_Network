@@ -48,7 +48,7 @@ export default function PrivacyPage() {
           Recording data: captions, audio-derived transcripts and short video sections of the public recordings you ask us to
           clip, plus engagement numbers for clips you publish.
         </li>
-        <li>Billing records from Dodo Payments, our payment provider. We never see or store full card numbers.</li>
+        <li>Billing records from Creem, our payment provider. We never see or store full card numbers.</li>
       </ul>
 
       <h2>How we use it</h2>
@@ -61,7 +61,7 @@ export default function PrivacyPage() {
       <ul>
         <li>Cloud hosting and file storage for clips and transcripts.</li>
         <li>
-          Dodo Payments, our merchant of record, which takes payments for subscriptions and handles invoices, tax and refunds
+          Creem, our merchant of record, which takes payments for subscriptions and handles invoices, tax and refunds
           under its own privacy policy; and an email provider for account emails.
         </li>
         <li>

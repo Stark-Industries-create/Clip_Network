@@ -28,7 +28,7 @@ export function assertProductionConfig(service: Service, env = process.env) {
   if (value('PUBLIC_SITE_URL')) checkUrl('PUBLIC_SITE_URL', ['https:'], true);
   checkUrl('S3_ENDPOINT', ['https:'], true);
   for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY']) requireValue(name);
-  // Dodo Payments, social logins and email can instead be entered by a super admin (stored encrypted in the
+  // Creem, social logins and email can instead be entered by a super admin (stored encrypted in the
   // database), so they are optional here; values present in the environment must still be well formed.
   const socialProviders = ['FACEBOOK', 'INSTAGRAM', 'YOUTUBE', 'TIKTOK', 'X'];
   for (const provider of socialProviders) {
@@ -48,11 +48,10 @@ export function assertProductionConfig(service: Service, env = process.env) {
       requireValue('RESEND_API_KEY');
       requireValue('EMAIL_FROM');
     }
-    if (value('DODO_API_KEY') && (!/^[\w.-]{20,300}$/.test(value('DODO_API_KEY')) || value('DODO_API_KEY').startsWith('pdl_'))) invalid.push('DODO_API_KEY');
-    if (value('DODO_WEBHOOK_SECRET') && !value('DODO_WEBHOOK_SECRET').startsWith('whsec_')) invalid.push('DODO_WEBHOOK_SECRET');
-    if (value('DODO_ENVIRONMENT') && !['test', 'live'].includes(value('DODO_ENVIRONMENT'))) invalid.push('DODO_ENVIRONMENT');
-    for (const name of ['DODO_PRODUCT_STARTER', 'DODO_PRODUCT_PRO', 'DODO_PRODUCT_ENTERPRISE']) {
-      if (value(name) && !/^[A-Za-z0-9_-]{4,80}$/.test(value(name))) invalid.push(name);
+    if (value('CREEM_API_KEY') && !/^creem_[\w-]{10,300}$/.test(value('CREEM_API_KEY'))) invalid.push('CREEM_API_KEY');
+    if (value('CREEM_WEBHOOK_SECRET') && !/^[\w+/=-]{10,300}$/.test(value('CREEM_WEBHOOK_SECRET'))) invalid.push('CREEM_WEBHOOK_SECRET');
+    for (const name of ['CREEM_PRODUCT_STARTER', 'CREEM_PRODUCT_PRO', 'CREEM_PRODUCT_ENTERPRISE']) {
+      if (value(name) && !/^prod_[A-Za-z0-9_-]{2,80}$/.test(value(name))) invalid.push(name);
     }
     if (value('SOURCE_CONNECTOR_WORKSPACE_ID') || value('SOURCE_CONNECTOR_INGRESS_TOKEN')) {
       requireValue('SOURCE_CONNECTOR_WORKSPACE_ID');

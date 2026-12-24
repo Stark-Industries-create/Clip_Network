@@ -77,9 +77,9 @@ model Workspace {
   slug                  String    @unique
   planTier              String    @default("FREE") // FREE, STARTER, PRO, ENTERPRISE
   subscriptionStatus    String    @default("ACTIVE") // ACTIVE, PAST_DUE, CANCELLED
-  billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, DODO (PADDLE on workspaces from before the move)
-  billingCustomerId     String? // Dodo Payments customer
-  billingSubscriptionId String? // Dodo Payments subscription (sub_…)
+  billingProviderMode   String    @default("SANDBOX_WEBHOOK") // SANDBOX_WEBHOOK, CREEM (PADDLE on workspaces from before the move)
+  billingCustomerId     String? // Creem customer
+  billingSubscriptionId String? // Creem subscription (sub_…)
   billingEventAt        DateTime? // timestamp of the newest billing event applied; older ones change nothing
   monthlyClipLimit      Int       @default(10)
   clipsUsedThisPeriod   Int       @default(0)

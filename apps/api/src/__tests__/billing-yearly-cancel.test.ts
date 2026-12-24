@@ -10,62 +10,66 @@ import { CheckoutPlanRequestSchema, CancelSubscriptionRequestSchema, SAAS_PLANS 
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
 import {
-  dodoProductInterval, dodoYearlyAvailability, resolvePlanTierFromDodoProduct, setDodoFetch, signDodoWebhook,
-} from '../integrations/dodo.js';
+  creemProductInterval, creemYearlyAvailability, resolvePlanTierFromCreemProduct, setCreemFetch, signCreemWebhook,
+} from '../integrations/creem.js';
 
 /**
  * Yearly billing and the cancel dialog's reason. Only Pro has a yearly product here, so Starter and Enterprise
- * stay monthly. The Dodo API is a fake that records each call and remembers which product a subscription bills.
+ * stay monthly. The Creem API is a fake that records each call and remembers which product a subscription bills.
  */
 const DB_PATH = join(process.cwd(), 'data', 'test-billing-yearly-cancel.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
-const SECRET = `whsec_${Buffer.from('dodo-yearly-test-secret-0123456789').toString('base64')}`;
-const DODO_ENV: Record<string, string> = {
-  DODO_API_KEY: 'dodo_test_key0123456789.secret', DODO_WEBHOOK_SECRET: SECRET,
-  DODO_PRODUCT_STARTER: 'pdt_starter', DODO_PRODUCT_PRO: 'pdt_pro', DODO_PRODUCT_ENTERPRISE: 'pdt_ent',
-  DODO_PRODUCT_PRO_YEARLY: 'pdt_pro_year', DODO_PRODUCT_STARTER_YEARLY: '', DODO_PRODUCT_ENTERPRISE_YEARLY: '',
+const SECRET = 'whsec_creem-yearly-test-secret-0123456789';
+const CREEM_ENV: Record<string, string> = {
+  CREEM_API_KEY: 'creem_test_key0123456789', CREEM_WEBHOOK_SECRET: SECRET,
+  CREEM_PRODUCT_STARTER: 'prod_starter', CREEM_PRODUCT_PRO: 'prod_pro', CREEM_PRODUCT_ENTERPRISE: 'prod_ent',
+  CREEM_PRODUCT_PRO_YEARLY: 'prod_pro_year', CREEM_PRODUCT_STARTER_YEARLY: '', CREEM_PRODUCT_ENTERPRISE_YEARLY: '',
 };
 
 interface Call { method: string; path: string; body: Record<string, unknown> | null }
 const calls: Call[] = [];
-const subscriptions = new Map<string, { status: string; product_id: string; cancel_at_next_billing_date: boolean; next_billing_date: string }>();
+const subscriptions = new Map<string, { status: string; product: string; current_period_end_date: string }>();
 
-const fakeDodo = (async (input: string | URL | Request, init?: RequestInit) => {
+/** The parts of the Creem API the app uses, answering like Creem does. */
+const fakeCreem = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = new URL(String(input));
+  expect(url.origin).toBe('https://test-api.creem.io');
+  expect(new Headers(init?.headers).get('x-api-key')).toBe(CREEM_ENV['CREEM_API_KEY']);
   const method = init?.method ?? 'GET';
   const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
-  calls.push({ method, path: url.pathname + url.search, body });
+  const path = url.pathname.replace(/^\/v1/, '');
+  calls.push({ method, path: path + url.search, body });
   const ok = (data: unknown) => new Response(JSON.stringify(data), { status: 200 });
-  if (method === 'GET' && url.pathname === '/customers') return ok({ items: [] });
-  if (method === 'POST' && url.pathname === '/customers') return ok({ customer_id: 'cus_y', email: 'owner@yearly.test' });
-  if (method === 'POST' && url.pathname === '/checkouts') {
-    return ok({ session_id: 'cks_y', checkout_url: 'https://test.checkout.dodopayments.com/session/cks_y' });
+  if (method === 'GET' && path === '/customers/list') return ok({ items: [], pagination: { total_pages: 0 } });
+  if (method === 'POST' && path === '/customers') return ok({ id: 'cust_y', email: 'owner@yearly.test' });
+  if (method === 'POST' && path === '/checkouts') return ok({ id: 'ch_y', checkout_url: 'https://creem.io/test/checkout/ch_y' });
+  if (method === 'POST' && path === '/customers/billing') return ok({ customer_portal_link: 'https://creem.io/test/my-orders/login/x' });
+  const action = /^\/subscriptions\/(sub_\w+)\/(upgrade|cancel|resume)$/.exec(path);
+  const id = action?.[1] ?? (method === 'GET' && path === '/subscriptions' ? url.searchParams.get('subscription_id') : null);
+  if (id) {
+    const current = subscriptions.get(id) ?? { status: 'active', product: 'prod_pro_year', current_period_end_date: '2027-12-01T00:00:00.000Z' };
+    if (action?.[2] === 'upgrade') current.product = String(body?.['product_id']);
+    if (action?.[2] === 'resume') current.status = 'active';
+    if (action?.[2] === 'cancel') current.status = body?.['mode'] === 'immediate' ? 'canceled' : 'scheduled_cancel';
+    subscriptions.set(id, current);
+    return ok({ id, ...current, items: [{ product_id: current.product }] });
   }
-  const sub = /^\/subscriptions\/(sub_\w+)(\/change-plan)?$/.exec(url.pathname);
-  if (sub) {
-    const current = subscriptions.get(sub[1]!) ?? {
-      status: 'active', product_id: 'pdt_pro_year', cancel_at_next_billing_date: false, next_billing_date: '2027-12-01T00:00:00.000Z',
-    };
-    if (method === 'PATCH' && body?.['cancel_at_next_billing_date'] === true) current.cancel_at_next_billing_date = true;
-    subscriptions.set(sub[1]!, current);
-    return ok({ subscription_id: sub[1], ...current });
-  }
-  return new Response(JSON.stringify({ code: 'NOT_FOUND', message: 'Unknown fake route' }), { status: 404 });
+  return new Response(JSON.stringify({ status: 404, error: 'Not Found', message: ['Unknown fake route'] }), { status: 404 });
 }) as typeof fetch;
 
 describe('yearly product IDs', () => {
   const saved: Record<string, string | undefined> = {};
-  beforeAll(() => { for (const [k, v] of Object.entries(DODO_ENV)) { saved[k] = process.env[k]; process.env[k] = v; } });
+  beforeAll(() => { for (const [k, v] of Object.entries(CREEM_ENV)) { saved[k] = process.env[k]; process.env[k] = v; } });
   afterAll(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; } });
 
   it('maps monthly and yearly products back to their tier and interval', () => {
-    expect(resolvePlanTierFromDodoProduct('pdt_pro_year')).toBe('PRO');
-    expect(resolvePlanTierFromDodoProduct('pdt_pro')).toBe('PRO');
-    expect(resolvePlanTierFromDodoProduct('pdt_unknown')).toBeNull();
-    expect(dodoProductInterval('pdt_pro_year')).toBe('year');
-    expect(dodoProductInterval('pdt_starter')).toBe('month');
-    expect(dodoProductInterval('pdt_unknown')).toBeNull();
-    expect(dodoYearlyAvailability()).toEqual({ STARTER: false, PRO: true, ENTERPRISE: false });
+    expect(resolvePlanTierFromCreemProduct('prod_pro_year')).toBe('PRO');
+    expect(resolvePlanTierFromCreemProduct('prod_pro')).toBe('PRO');
+    expect(resolvePlanTierFromCreemProduct('prod_unknown')).toBeNull();
+    expect(creemProductInterval('prod_pro_year')).toBe('year');
+    expect(creemProductInterval('prod_starter')).toBe('month');
+    expect(creemProductInterval('prod_unknown')).toBeNull();
+    expect(creemYearlyAvailability()).toEqual({ STARTER: false, PRO: true, ENTERPRISE: false });
   });
 
   it('prices a year at ten months', () => {
@@ -92,8 +96,8 @@ describe('yearly checkout and cancel reasons', () => {
     app.inject({ method: 'POST', url: '/api/v1/billing/checkout', headers: owner, payload });
 
   beforeAll(async () => {
-    for (const [key, value] of Object.entries(DODO_ENV)) { saved[key] = process.env[key]; process.env[key] = value; }
-    setDodoFetch(fakeDodo);
+    for (const [key, value] of Object.entries(CREEM_ENV)) { saved[key] = process.env[key]; process.env[key] = value; }
+    setCreemFetch(fakeCreem);
     rmSync(DB_PATH, { force: true });
     const prismaCli = createRequire(import.meta.url).resolve('prisma/build/index.js');
     const schema = fileURLToPath(new URL('../../prisma/schema.prisma', import.meta.url));
@@ -114,7 +118,7 @@ describe('yearly checkout and cancel reasons', () => {
   });
 
   afterAll(async () => {
-    setDodoFetch(null);
+    setCreemFetch(null);
     for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
     await app?.close();
     await prisma?.$disconnect();
@@ -146,18 +150,17 @@ describe('yearly checkout and cancel reasons', () => {
     const res = await checkout({ planTier: 'PRO', interval: 'year' });
     expect(res.statusCode).toBe(200);
     const session = calls.find((call) => call.method === 'POST' && call.path === '/checkouts')!;
-    expect(session.body).toMatchObject({ product_cart: [{ product_id: 'pdt_pro_year', quantity: 1 }],
+    expect(session.body).toMatchObject({ product_id: 'prod_pro_year',
       metadata: { workspaceId, planTier: 'PRO', interval: 'year' } });
   });
 
   it('activates Pro from a yearly payment and switches between yearly and monthly on the same subscription', async () => {
-    const body = JSON.stringify({ business_id: 'bus_1', type: 'payment.succeeded', timestamp: new Date().toISOString(), data: {
-      payload_type: 'Payment', payment_id: 'pay_y1', status: 'succeeded', customer: { customer_id: 'cus_y' }, subscription_id: 'sub_y1',
-      currency: 'USD', metadata: { workspaceId }, product_cart: [{ product_id: 'pdt_pro_year', quantity: 1 }], total_amount: 99000,
+    const body = JSON.stringify({ id: 'evt_y1', eventType: 'subscription.paid', created_at: Date.now(), object: {
+      id: 'sub_y1', object: 'subscription', status: 'active', product: 'prod_pro_year', customer: null, metadata: { workspaceId },
+      updated_at: new Date().toISOString(), last_transaction: { id: 'tran_y1', amount: 99000, amount_paid: 99000, currency: 'USD' },
     } });
-    const signed = signDodoWebhook(body, SECRET, 'msg_pay_y1');
-    const hook = await app.inject({ method: 'POST', url: '/api/v1/billing/webhook/dodo', headers: {
-      'content-type': 'application/json', 'webhook-id': signed.id, 'webhook-timestamp': signed.timestamp, 'webhook-signature': signed.signature,
+    const hook = await app.inject({ method: 'POST', url: '/api/v1/billing/webhook/creem', headers: {
+      'content-type': 'application/json', 'creem-signature': signCreemWebhook(body, SECRET),
     }, payload: body });
     expect(hook.statusCode).toBe(200);
     expect(await workspace()).toMatchObject({ planTier: 'PRO', billingSubscriptionId: 'sub_y1' });
@@ -170,7 +173,7 @@ describe('yearly checkout and cancel reasons', () => {
     const toMonthly = await checkout({ planTier: 'PRO', interval: 'month' });
     expect(toMonthly.statusCode).toBe(200);
     expect(toMonthly.json().data.planChange).toBe(true);
-    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/subscriptions/sub_y1/change-plan', body: { product_id: 'pdt_pro' } });
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', path: '/subscriptions/sub_y1/upgrade', body: { product_id: 'prod_pro' } });
 
     // Starter has no yearly product: a yearly switch to it is refused, a monthly one goes through.
     expect((await checkout({ planTier: 'STARTER', interval: 'year' })).json().errorCode).toBe('BILLING_PRODUCT_NOT_CONFIGURED');
@@ -181,7 +184,7 @@ describe('yearly checkout and cancel reasons', () => {
     expect(bad.statusCode).toBe(400);
     const long = await app.inject({ method: 'POST', url: '/api/v1/billing/cancel', headers: owner, payload: { note: 'x'.repeat(501) } });
     expect(long.statusCode).toBe(400);
-    expect(subscriptions.get('sub_y1')?.cancel_at_next_billing_date).toBe(false);
+    expect(subscriptions.get('sub_y1')?.status).toBe('active');
 
     const res = await app.inject({ method: 'POST', url: '/api/v1/billing/cancel', headers: owner,
       payload: { reason: 'TOO_EXPENSIVE', note: '  Budget cut this quarter.  ' } });

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { requireSuperAdmin } from './auth.js';
-import { isDodoConfigured } from './integrations/dodo.js';
+import { isCreemConfigured } from './integrations/creem.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { queueMetrics } from './services/queue-metrics.js';
@@ -173,7 +173,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           collected: netByCurrency(invoicesNow),
           collectedBefore: netByCurrency(invoicesBefore),
           failedPayments: invoicesNow.filter((inv) => inv.status === 'FAILED').length,
-          paymentsConfigured: isDodoConfigured(),
+          paymentsConfigured: isCreemConfigured(),
         },
         signups: { current: signupRows.length, previous: signupsBefore, totalUsers },
         activeUsers: { last24h: active24h.length, last7d: active7d.length, last30d: active30d.length },
@@ -267,7 +267,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         // Every event in the period, located or not, per UTC hour (24 hours) or day.
         timeline: globeTimeline(events, new Date(), hours),
         sources: geoSourceStatus(),
-        paymentsConfigured: isDodoConfigured(),
+        paymentsConfigured: isCreemConfigured(),
       },
     };
   });
@@ -513,7 +513,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           pastDue: all.filter((w) => w.subscriptionStatus === 'PAST_DUE').length,
           cancelledLast30d: cancelled30d,
           byPlan,
-          paymentsConfigured: isDodoConfigured(),
+          paymentsConfigured: isCreemConfigured(),
         },
         subscriptions: subscriptions.map((w) => ({
           id: w.id, name: w.name, planTier: w.planTier, subscriptionStatus: w.subscriptionStatus, billingProviderMode: w.billingProviderMode,
@@ -770,7 +770,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           failedClips, failedPosts, failedVersions, completedClips: doneClips,
           failureRatePct: finished ? Math.round((failedClips / finished) * 1000) / 10 : 0,
         },
-        services: { payments: isDodoConfigured(), email: isLiveEmailConfigured(), storage: Boolean(getS3StorageConfig()) },
+        services: { payments: isCreemConfigured(), email: isLiveEmailConfigured(), storage: Boolean(getS3StorageConfig()) },
         location: geoSourceStatus(),
       },
     };

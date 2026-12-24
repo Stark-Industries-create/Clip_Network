@@ -12,11 +12,11 @@ const configured = {
   S3_SECRET_ACCESS_KEY: 'fixture',
   RESEND_API_KEY: 'fixture',
   EMAIL_FROM: 'test@example.test',
-  DODO_API_KEY: 'dodo_live_fixture0123456789.secret',
-  DODO_WEBHOOK_SECRET: 'whsec_Zml4dHVyZXNlY3JldA==',
-  DODO_PRODUCT_STARTER: 'pdt_starter',
-  DODO_PRODUCT_PRO: 'pdt_pro',
-  DODO_PRODUCT_ENTERPRISE: 'pdt_enterprise',
+  CREEM_API_KEY: 'creem_fixture0123456789',
+  CREEM_WEBHOOK_SECRET: 'whsec_Zml4dHVyZXNlY3JldA==',
+  CREEM_PRODUCT_STARTER: 'prod_starter',
+  CREEM_PRODUCT_PRO: 'prod_pro',
+  CREEM_PRODUCT_ENTERPRISE: 'prod_enterprise',
 };
 
 describe('Production startup configuration', () => {
@@ -24,20 +24,20 @@ describe('Production startup configuration', () => {
     expect(() => assertProductionConfig('api', configured)).not.toThrow();
     expect(() => assertProductionConfig('worker', configured)).not.toThrow();
     expect(() => assertProductionConfig('api', { ...configured, RESEND_API_KEY: '' })).toThrow(/RESEND_API_KEY/);
-    // Dodo Payments, social logins and email may come from the Control Center instead of the environment.
-    const adminManaged = { ...configured, RESEND_API_KEY: '', EMAIL_FROM: '', DODO_API_KEY: '',
-      DODO_WEBHOOK_SECRET: '', DODO_PRODUCT_STARTER: '', DODO_PRODUCT_PRO: '', DODO_PRODUCT_ENTERPRISE: '' };
+    // Creem, social logins and email may come from the Control Center instead of the environment.
+    const adminManaged = { ...configured, RESEND_API_KEY: '', EMAIL_FROM: '', CREEM_API_KEY: '',
+      CREEM_WEBHOOK_SECRET: '', CREEM_PRODUCT_STARTER: '', CREEM_PRODUCT_PRO: '', CREEM_PRODUCT_ENTERPRISE: '' };
     expect(() => assertProductionConfig('api', adminManaged)).not.toThrow();
     expect(() => assertProductionConfig('worker', adminManaged)).not.toThrow();
     expect(() => assertProductionConfig('api', { NODE_ENV: 'development' })).not.toThrow();
   });
 
   it('rejects malformed billing keys and half-configured social logins in production', () => {
-    expect(() => assertProductionConfig('api', { ...configured, DODO_API_KEY: 'short' })).toThrow(/DODO_API_KEY/);
-    expect(() => assertProductionConfig('api', { ...configured, DODO_API_KEY: 'pdl_live_apikey_fixture0123456789' })).toThrow(/DODO_API_KEY/);
-    expect(() => assertProductionConfig('api', { ...configured, DODO_WEBHOOK_SECRET: 'pdl_ntfset_fixture' })).toThrow(/DODO_WEBHOOK_SECRET/);
-    expect(() => assertProductionConfig('api', { ...configured, DODO_PRODUCT_PRO: 'pro plan' })).toThrow(/DODO_PRODUCT_PRO/);
-    expect(() => assertProductionConfig('api', { ...configured, DODO_API_KEY: 'dodo_test_fixture0123456789.secret' })).not.toThrow();
+    expect(() => assertProductionConfig('api', { ...configured, CREEM_API_KEY: 'short' })).toThrow(/CREEM_API_KEY/);
+    expect(() => assertProductionConfig('api', { ...configured, CREEM_API_KEY: 'pdl_live_apikey_fixture0123456789' })).toThrow(/CREEM_API_KEY/);
+    expect(() => assertProductionConfig('api', { ...configured, CREEM_WEBHOOK_SECRET: 'has spaces in it' })).toThrow(/CREEM_WEBHOOK_SECRET/);
+    expect(() => assertProductionConfig('api', { ...configured, CREEM_PRODUCT_PRO: 'pro plan' })).toThrow(/CREEM_PRODUCT_PRO/);
+    expect(() => assertProductionConfig('api', { ...configured, CREEM_API_KEY: 'creem_test_fixture0123456789' })).not.toThrow();
     expect(() => assertProductionConfig('worker', { ...configured, X_CLIENT_ID: 'fixture' })).toThrow(/X_CLIENT_SECRET/);
     expect(() => assertProductionConfig('worker', {
       ...configured, INSTAGRAM_CLIENT_ID: 'fixture', INSTAGRAM_CLIENT_SECRET: 'fixture',

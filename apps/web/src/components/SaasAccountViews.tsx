@@ -71,7 +71,7 @@ export function BillingView({
   const [cancelNote, setCancelNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [portalHint, setPortalHint] = useState<string | null>(null);
-  /** Back from Dodo's checkout: waiting for the payment to be confirmed, confirmed, slow, or not paid. */
+  /** Back from Creem's checkout: waiting for the payment to be confirmed, confirmed, slow, or not paid. */
   const [returned, setReturned] = useState<'confirming' | 'slow' | 'declined' | null>(null);
 
   const loadBilling = useCallback(async () => {
@@ -108,14 +108,14 @@ export function BillingView({
     for (const delay of [3000, 8000]) window.setTimeout(() => void onWorkspaceUpdated().then(loadBilling), delay);
   }, [loadBilling, onWorkspaceUpdated]);
 
-  // Dodo's checkout sends the customer back here with ?paid=1 (and its own subscription_id and status).
-  // The plan changes when Dodo's webhook lands, usually within seconds: show that, and check until it has.
+  // Creem's checkout sends the customer back here with ?paid=1 once they have paid (and adds its own IDs).
+  // The plan changes when Creem's webhook lands, usually within seconds: show that, and check until it has.
   const paidPlanLive = workspace.planTier !== 'FREE' && Boolean(workspace.billingSubscriptionId) && workspace.subscriptionStatus === 'ACTIVE';
   useEffect(() => {
     const url = new URL(window.location.href);
     if (url.searchParams.get('paid') !== '1') return;
     const status = url.searchParams.get('status');
-    for (const key of ['paid', 'status', 'subscription_id', 'payment_id', 'email']) url.searchParams.delete(key);
+    for (const key of ['paid', 'status', 'request_id', 'checkout_id', 'order_id', 'customer_id', 'subscription_id', 'product_id', 'signature']) url.searchParams.delete(key);
     window.history.replaceState(null, '', url);
     if (status && !['active', 'succeeded', 'processing'].includes(status)) {
       setReturned('declined');
@@ -141,7 +141,7 @@ export function BillingView({
         body: { planTier: planId, interval: billing },
       });
       if (res.ok && res.json.data?.checkoutUrl) {
-        // Dodo's secure checkout page; it sends the customer back to this page when they are done.
+        // Creem's secure checkout page; it sends the customer back to this page when they are done.
         window.location.assign(res.json.data.checkoutUrl);
         return;
       }
@@ -307,7 +307,7 @@ export function BillingView({
             {confirmed
               ? `Your ${humanize(workspace.planTier)} plan is active.`
               : returned === 'confirming'
-                ? 'Confirming with Dodo Payments. Your plan switches on in a few seconds.'
+                ? 'Confirming with Creem. Your plan switches on in a few seconds.'
                 : returned === 'slow'
                   ? 'This is taking longer than usual. Your plan switches on once the payment is confirmed.'
                   : 'The payment did not go through. Nothing was charged. Pick a plan below to try again.'}

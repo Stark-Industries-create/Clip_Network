@@ -323,7 +323,7 @@ function RevenueView({ data, kpis, period }: ViewProps) {
             <ChartEmpty
               icon={CreditCard}
               title="No payments in this period"
-              description="Payments show here once Dodo Payments is connected and customers pay. Nothing is estimated."
+              description="Payments show here once Creem is connected and customers pay. Nothing is estimated."
               action={{ label: 'Open connected services', href: '/admin/integrations' }}
             />
           ) : <TrendArea data={series} field="revenueCents" name="Collected" money running color={CHART.good} />}

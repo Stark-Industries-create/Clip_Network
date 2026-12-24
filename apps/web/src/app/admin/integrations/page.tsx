@@ -66,21 +66,21 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
     if (await save({ [field.key]: null })) notify(`${field.label} removed.`, 'info');
   }
 
-  async function dodoAction(path: 'verify' | 'webhook') {
+  async function creemAction(path: 'verify' | 'webhook') {
     if (!token) return;
     setBusy(true);
     const res = await apiRequest<{ account?: { environment: string }; url?: string }>(
-      `/api/v1/admin/integrations/dodo/${path}`, { method: 'POST', token });
+      `/api/v1/admin/integrations/creem/${path}`, { method: 'POST', token });
     setBusy(false);
     if (!res.ok) {
-      notify(typeof res.json.error === 'string' ? res.json.error : 'Dodo Payments did not accept that. Check the key and try again.', 'error');
+      notify(typeof res.json.error === 'string' ? res.json.error : 'Creem did not accept that. Check the key and try again.', 'error');
       return;
     }
     if (path === 'verify') {
       const account = res.json.data?.account;
-      notify(`Connected to Dodo Payments${account?.environment === 'test' ? ' in test mode (nobody is charged)' : ''}. Plan products are ready.`, 'success');
+      notify(`Connected to Creem${account?.environment === 'test' ? ' in test mode (nobody is charged)' : ''}. Plan products are ready.`, 'success');
     } else {
-      notify('Payment notifications connected. Dodo Payments will now tell us when a customer pays.', 'success');
+      notify('Payment notifications connected. Creem will now tell us when a customer pays.', 'success');
     }
     await onSaved();
   }
@@ -94,7 +94,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
     else notify(typeof res.json.error === 'string' ? res.json.error : 'The test email was not sent. Check the key and the from address.', 'error');
   }
 
-  const dodoKeySet = group.id === 'dodo' && group.fields.some((field) => field.key === 'DODO_API_KEY' && field.source !== 'MISSING');
+  const creemKeySet = group.id === 'creem' && group.fields.some((field) => field.key === 'CREEM_API_KEY' && field.source !== 'MISSING');
   const emailKeySet = group.id === 'email' && group.fields.some((field) => field.key === 'RESEND_API_KEY' && field.source !== 'MISSING');
 
   return (
@@ -121,7 +121,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
       )}
       bodyClassName="p-5"
     >
-      {group.id === 'dodo'
+      {group.id === 'creem'
         ? <div className="mb-4"><CopyValue label="Payment notification address (the Connect payment notifications button registers it for you)" value={data.webhookUrl} /></div>
         : group.id === 'google-login'
           ? <div className="mb-4"><CopyValue label="Return address to paste into Google's sign-in settings" value={data.googleLoginRedirectUri} /></div>
@@ -152,12 +152,12 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
         ))}
         <div className="flex flex-wrap gap-2 sm:col-span-2">
           <Button type="submit" disabled={busy || !dirty}>{busy ? 'Saving…' : 'Save'}</Button>
-          {group.id === 'dodo' && (
+          {group.id === 'creem' && (
             <>
-              <Button type="button" variant="outline" disabled={busy || !dodoKeySet} onClick={() => void dodoAction('verify')}>
+              <Button type="button" variant="outline" disabled={busy || !creemKeySet} onClick={() => void creemAction('verify')}>
                 Check connection and set up plan products
               </Button>
-              <Button type="button" variant="outline" disabled={busy || !dodoKeySet} onClick={() => void dodoAction('webhook')}>
+              <Button type="button" variant="outline" disabled={busy || !creemKeySet} onClick={() => void creemAction('webhook')}>
                 Connect payment notifications
               </Button>
             </>

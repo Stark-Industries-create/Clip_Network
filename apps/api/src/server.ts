@@ -42,18 +42,19 @@ import {
   verifyWebhookSignature,
 } from './auth.js';
 import {
-  changeDodoSubscriptionPlan,
-  createDodoCheckout,
-  createDodoPortalSession,
-  dodoProductInterval,
-  dodoYearlyAvailability,
-  getDodoProductIdForPlan,
-  getDodoSubscriptionProductId,
-  isDodoConfigured,
-  scheduleDodoCancellation,
-  verifyDodoWebhook,
-} from './integrations/dodo.js';
-import { handleDodoEvent } from './services/dodo-billing.js';
+  changeCreemSubscriptionPlan,
+  createCreemCheckout,
+  createCreemPortalSession,
+  creemProductInterval,
+  creemYearlyAvailability,
+  getCreemProductIdForPlan,
+  getCreemSubscriptionProductId,
+  isCreemConfigured,
+  isCreemCustomerId,
+  scheduleCreemCancellation,
+  verifyCreemWebhook,
+} from './integrations/creem.js';
+import { handleCreemEvent } from './services/creem-billing.js';
 import { signupAttribution } from './services/signup-attribution.js';
 import { linkReferral, referralSummary } from './services/referrals.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
@@ -383,7 +384,7 @@ export function buildServer(prisma: PrismaClient, options: {
       service: '@clip-network/api',
       version: '2.1.0-commercial',
       database: 'connected',
-      billingMode: isDodoConfigured() ? 'DODO' : isProd ? 'DISABLED' : 'SANDBOX_WEBHOOK',
+      billingMode: isCreemConfigured() ? 'CREEM' : isProd ? 'DISABLED' : 'SANDBOX_WEBHOOK',
       publishingMode: directPublishingConfigured() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
       emailMode: isLiveEmailConfigured() ? 'RESEND_LIVE' : 'SANDBOX_LOG',
       storageMode: getS3StorageConfig() ? 'S3_LIVE' : 'LOCAL_SANDBOX',
@@ -462,7 +463,7 @@ export function buildServer(prisma: PrismaClient, options: {
           planTier: freePlan.id,
           monthlyClipLimit: freePlan.monthlyClipLimit,
           subscriptionStatus: 'ACTIVE',
-          billingProviderMode: isDodoConfigured() ? 'DODO' : 'SANDBOX_WEBHOOK',
+          billingProviderMode: isCreemConfigured() ? 'CREEM' : 'SANDBOX_WEBHOOK',
           // New workspaces pick which moments become clips; Autopilot is an opt-in in Settings.
           clipMode: 'MOMENTS',
         },
@@ -1091,18 +1092,18 @@ export function buildServer(prisma: PrismaClient, options: {
     if (!workspace) {
       return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     }
-    const yearlyAvailable = dodoYearlyAvailability();
+    const yearlyAvailable = creemYearlyAvailability();
     const tier = (workspace.planTier as PlanTier) ?? 'FREE';
-    // Whether the current subscription bills monthly or yearly is only asked of Dodo when a yearly
+    // Whether the current subscription bills monthly or yearly is only asked of Creem when a yearly
     // product exists for its tier; without one it can only be monthly.
     let currentInterval: 'month' | 'year' | null = null;
     if (workspace.billingSubscriptionId && tier !== 'FREE') {
       currentInterval = 'month';
       if (yearlyAvailable[tier]) {
         try {
-          currentInterval = dodoProductInterval(await getDodoSubscriptionProductId(workspace.billingSubscriptionId)) ?? 'month';
+          currentInterval = creemProductInterval(await getCreemSubscriptionProductId(workspace.billingSubscriptionId)) ?? 'month';
         } catch (error) {
-          request.log.warn({ err: error }, 'Could not read the Dodo subscription interval');
+          request.log.warn({ err: error }, 'Could not read the Creem subscription interval');
           currentInterval = null;
         }
       }
@@ -1158,7 +1159,7 @@ export function buildServer(prisma: PrismaClient, options: {
     }
     const targetPlan = SAAS_PLANS[parsed.data.planTier];
     const interval = targetPlan.id === 'FREE' ? 'month' : parsed.data.interval;
-    const hasDodo = isDodoConfigured();
+    const hasCreem = isCreemConfigured();
     const notConfigured = () => reply.status(503).send({
       success: false,
       errorCode: 'BILLING_PRODUCT_NOT_CONFIGURED',
@@ -1166,47 +1167,49 @@ export function buildServer(prisma: PrismaClient, options: {
     });
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
 
-    if (hasDodo && targetPlan.id !== 'FREE') {
-      // No email check here: Dodo collects and confirms the billing email in its own checkout, and a
-      // customer ready to pay is never turned away.
+    if (hasCreem && targetPlan.id !== 'FREE') {
+      // No email check here: a customer ready to pay is never turned away.
       const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
       if (!workspace) {
         return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
       }
-      // A workspace with a subscription changes plan on that subscription (charged pro rata by Dodo):
+      // A workspace with a subscription changes plan on that subscription (settled pro rata by Creem):
       // a second checkout would start a second subscription and leave the first one billing.
       if (workspace.billingSubscriptionId && workspace.subscriptionStatus !== 'CANCELLED') {
         try {
           if (workspace.planTier === targetPlan.id) {
             // The same tier is a change only when it moves between monthly and yearly billing, which needs a
-            // yearly product for the tier; Dodo says which product the subscription bills for now.
-            const tierHasYearly = dodoYearlyAvailability()[targetPlan.id as 'STARTER' | 'PRO' | 'ENTERPRISE'];
+            // yearly product for the tier; Creem says which product the subscription bills for now.
+            const tierHasYearly = creemYearlyAvailability()[targetPlan.id as 'STARTER' | 'PRO' | 'ENTERPRISE'];
             if (interval === 'year' && !tierHasYearly) return notConfigured();
-            const targetProduct = tierHasYearly ? await getDodoProductIdForPlan(targetPlan.id, interval) : null;
+            const targetProduct = tierHasYearly ? await getCreemProductIdForPlan(targetPlan.id, interval) : null;
             const sameProduct = !targetProduct
-              || targetProduct === await getDodoSubscriptionProductId(workspace.billingSubscriptionId);
+              || targetProduct === await getCreemSubscriptionProductId(workspace.billingSubscriptionId);
             if (sameProduct) {
               const billed = interval === 'year' ? ', billed yearly' : '';
               return reply.status(409).send({ success: false, errorCode: 'SAME_PLAN', error: `You're already on ${targetPlan.name}${billed}.` });
             }
           }
-          const changed = await changeDodoSubscriptionPlan(workspace.billingSubscriptionId, targetPlan.id, interval);
-          if (!changed) return notConfigured();
+          if (!(await getCreemProductIdForPlan(targetPlan.id, interval))) return notConfigured();
+          // Written before Creem is asked: a smaller plan refunds the difference at once, and this row is how the
+          // refund webhook tells that refund from one that ends the subscription.
+          await logAudit('BILLING_PLAN_CHANGE_REQUESTED', 'Workspace', ctx.workspaceId,
+            { from: workspace.planTier, to: targetPlan.id, interval }, ctx.workspaceId, ctx.userId);
+          await changeCreemSubscriptionPlan(workspace.billingSubscriptionId, targetPlan.id, interval);
         } catch (error) {
-          request.log.error({ err: error }, 'Dodo plan change failed');
+          request.log.error({ err: error }, 'Creem plan change failed');
           return reply.status(502).send({ success: false, error: 'Could not change the plan. Try again in a minute.' });
         }
-        await logAudit('BILLING_PLAN_CHANGE_REQUESTED', 'Workspace', ctx.workspaceId,
-          { from: workspace.planTier, to: targetPlan.id, interval }, ctx.workspaceId, ctx.userId);
-        // The plan itself changes when Dodo confirms it (subscription.plan_changed).
-        return { success: true, data: { billingMode: 'DODO', plan: targetPlan, planChange: true,
-          message: `Changing to ${targetPlan.name}. The difference is charged now, pro rata.` } };
+        // The plan itself changes when Creem confirms it (subscription.update).
+        return { success: true, data: { billingMode: 'CREEM', plan: targetPlan, planChange: true,
+          message: `Changing to ${targetPlan.name}. The price difference for the rest of this period is ${
+            targetPlan.priceMonthlyUsd > SAAS_PLANS[workspace.planTier as PlanTier].priceMonthlyUsd ? 'charged' : 'settled'} now.` } };
       }
       // Yearly is offered only for tiers with a configured yearly product: answer before creating a customer.
-      if (interval === 'year' && !(await getDodoProductIdForPlan(targetPlan.id, 'year'))) return notConfigured();
-      let checkout: Awaited<ReturnType<typeof createDodoCheckout>>;
+      if (interval === 'year' && !(await getCreemProductIdForPlan(targetPlan.id, 'year'))) return notConfigured();
+      let checkout: Awaited<ReturnType<typeof createCreemCheckout>>;
       try {
-        checkout = await createDodoCheckout({
+        checkout = await createCreemCheckout({
           workspaceId: workspace.id,
           workspaceName: workspace.name,
           customerEmail: ctx.email,
@@ -1216,7 +1219,7 @@ export function buildServer(prisma: PrismaClient, options: {
           interval,
         });
       } catch (error) {
-        request.log.error({ err: error }, 'Dodo checkout failed');
+        request.log.error({ err: error }, 'Creem checkout failed');
         return reply.status(502).send({ success: false, error: 'Could not start checkout. Try again in a minute.' });
       }
       if (!checkout) return notConfigured();
@@ -1227,16 +1230,16 @@ export function buildServer(prisma: PrismaClient, options: {
         'BILLING_CHECKOUT_INITIATED',
         'Workspace',
         ctx.workspaceId,
-        { targetPlan: targetPlan.id, interval, billingMode: 'DODO', checkoutSessionId: checkout.sessionId },
+        { targetPlan: targetPlan.id, interval, billingMode: 'CREEM', checkoutSessionId: checkout.sessionId },
         ctx.workspaceId,
         ctx.userId,
       );
       await trackConversion('CHECKOUT_STARTED', ctx.workspaceId, { planTier: targetPlan.id, from: workspace.planTier, interval });
-      // The browser goes to Dodo's hosted checkout; the plan changes when the webhook confirms the payment.
+      // The browser goes to Creem's hosted checkout; the plan changes when the webhook confirms the payment.
       return {
         success: true,
         data: {
-          billingMode: 'DODO',
+          billingMode: 'CREEM',
           plan: targetPlan,
           checkoutUrl: checkout.checkoutUrl,
           message: 'Opening checkout.',
@@ -1256,7 +1259,7 @@ export function buildServer(prisma: PrismaClient, options: {
     };
 
     const rawBody = JSON.stringify(webhookPayload);
-    const devSignature = !isProd && !hasDodo ? computeWebhookSignature(rawBody) : undefined;
+    const devSignature = !isProd && !hasCreem ? computeWebhookSignature(rawBody) : undefined;
 
     await logAudit(
       'BILLING_CHECKOUT_INITIATED',
@@ -1274,7 +1277,7 @@ export function buildServer(prisma: PrismaClient, options: {
         plan: targetPlan,
         message:
           'Sandbox billing mode active. Plan activates only after server-verified HMAC webhook confirmation.',
-        ...(!isProd && !hasDodo
+        ...(!isProd && !hasCreem
           ? { sandboxWebhookPayload: webhookPayload, sandboxWebhookSignature: devSignature }
           : {}),
       },
@@ -1285,7 +1288,7 @@ export function buildServer(prisma: PrismaClient, options: {
     const ctx = await requireAuth(prisma, request, reply, 'ADMIN');
     if (!ctx) return;
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId } });
-    if (!workspace?.billingCustomerId || !isDodoConfigured()) {
+    if (!workspace || !isCreemCustomerId(workspace.billingCustomerId) || !isCreemConfigured()) {
       return reply.status(400).send({
         success: false,
         errorCode: 'BILLING_PORTAL_UNAVAILABLE',
@@ -1293,41 +1296,37 @@ export function buildServer(prisma: PrismaClient, options: {
       });
     }
     try {
-      const appUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
-      return { success: true, data: await createDodoPortalSession(workspace.billingCustomerId, `${appUrl}/settings/billing`) };
+      return { success: true, data: await createCreemPortalSession(workspace.billingCustomerId) };
     } catch (error) {
-      request.log.error({ err: error }, 'Dodo portal failed');
+      request.log.error({ err: error }, 'Creem portal failed');
       return reply.status(503).send({ success: false, error: 'Could not open billing right now. Try again in a minute.' });
     }
   });
 
-  app.post('/api/v1/billing/webhook/dodo', async (request, reply) => {
-    const header = (name: string) => {
-      const value = request.headers[name];
-      return typeof value === 'string' ? value : undefined;
-    };
+  app.post('/api/v1/billing/webhook/creem', async (request, reply) => {
+    const signature = request.headers['creem-signature'];
     const rawBody = (request as { rawBody?: Buffer }).rawBody ?? Buffer.from(JSON.stringify(request.body ?? {}));
     let event;
     try {
-      event = verifyDodoWebhook(rawBody, { id: header('webhook-id'), timestamp: header('webhook-timestamp'), signature: header('webhook-signature') });
+      event = verifyCreemWebhook(rawBody, typeof signature === 'string' ? signature : undefined);
     } catch {
-      return reply.status(401).send({ success: false, errorCode: 'INVALID_WEBHOOK_SIGNATURE', error: 'Dodo Payments webhook signature verification failed.' });
+      return reply.status(401).send({ success: false, errorCode: 'INVALID_WEBHOOK_SIGNATURE', error: 'Creem webhook signature verification failed.' });
     }
     if (!event) {
-      return reply.status(503).send({ success: false, errorCode: 'DODO_NOT_CONFIGURED', error: 'The Dodo Payments webhook secret is not configured.' });
+      return reply.status(503).send({ success: false, errorCode: 'CREEM_NOT_CONFIGURED', error: 'The Creem webhook secret is not configured.' });
     }
     const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
-    const result = await handleDodoEvent(prisma, event, { sendEmail: sendTransactionalEmail, publicAppUrl });
+    const result = await handleCreemEvent(prisma, event, { sendEmail: sendTransactionalEmail, publicAppUrl });
     if ('cancelFailed' in result) {
       request.log.error({ workspaceId: result.workspaceId, error: result.cancelFailed },
-        'Refunded workspace moved to Free, but cancelling its Dodo subscription failed: cancel it in the Dodo dashboard');
+        'Refunded workspace moved to Free, but cancelling its Creem subscription failed: cancel it in the Creem dashboard');
     }
     // A payment or plan change may make room for recordings a limit held back: queue them now, not on the next tick.
     if ('workspaceId' in result && result.workspaceId) {
       await resumePlanHolds(prisma, result.workspaceId)
-        .catch((error: unknown) => request.log.error({ err: error }, 'Resuming plan holds after a Dodo event failed'));
+        .catch((error: unknown) => request.log.error({ err: error }, 'Resuming plan holds after a Creem event failed'));
     }
-    return { success: true, data: { eventId: event.event_id, type: event.type, ...result } };
+    return { success: true, data: { eventId: event.id, type: event.eventType, ...result } };
   });
 
   app.post('/api/v1/billing/webhook', async (request, reply) => {
@@ -1445,11 +1444,11 @@ export function buildServer(prisma: PrismaClient, options: {
       reason: parsed.data.reason ?? null, note: parsed.data.note || null, planTier: currentWs?.planTier ?? null,
     });
     if (currentWs?.billingSubscriptionId) {
-      // Paid plans end with the paid period, as the Terms say: the plan stays until Dodo's
-      // subscription.cancelled webhook moves the workspace to Free.
-      let scheduled: Awaited<ReturnType<typeof scheduleDodoCancellation>>;
+      // Paid plans end with the paid period, as the Terms say: the plan stays until Creem's
+      // subscription.canceled webhook moves the workspace to Free.
+      let scheduled: Awaited<ReturnType<typeof scheduleCreemCancellation>>;
       try {
-        scheduled = await scheduleDodoCancellation(currentWs.billingSubscriptionId);
+        scheduled = await scheduleCreemCancellation(currentWs.billingSubscriptionId);
       } catch {
         return reply.status(502).send({ success: false, error: 'We could not confirm the cancellation. Please try again.' });
       }

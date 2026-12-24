@@ -101,12 +101,12 @@ export default function TermsPage() {
       <h2>Plans and billing</h2>
       <ul>
         <li>
-          Our order process is conducted by Dodo Payments, which is the Merchant of Record for all our orders. Dodo
+          Our order process is conducted by Creem, which is the Merchant of Record for all our orders. Creem
           Payments processes the payment, issues the invoice, and handles refunds and sales tax or VAT.
         </li>
         <li>
           Paid plans are billed in advance for each billing period and renew automatically until cancelled. Prices are shown on the{' '}
-          <Link href="/pricing">pricing page</Link>; Dodo Payments adds sales tax or VAT where it applies.
+          <Link href="/pricing">pricing page</Link>; Creem adds sales tax or VAT where it applies.
         </li>
         <li>
           Plan limits (clips, analysed recording hours, creators and accounts) reset each billing period. If a payment

@@ -299,7 +299,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                   { label: 'Owner', value: owner ? `${owner.name || 'No name given'} · ${owner.email}` : 'No owner' },
                   { label: 'Created', value: formatDate(d.createdAt) },
                   { label: 'Monthly value', value: <span className="font-mono">{formatUsd(d.mrrUsd)}</span> },
-                  { label: 'Linked to Dodo Payments', value: d.hasBillingCustomer ? (d.hasBillingSubscription ? 'Yes, with a subscription' : 'Yes, no subscription') : 'No' },
+                  { label: 'Linked to Creem', value: d.hasBillingCustomer ? (d.hasBillingSubscription ? 'Yes, with a subscription' : 'Yes, no subscription') : 'No' },
                   { label: 'Paid through', value: billingSourceLabel(d.billingProviderMode) },
                   { label: 'Last billing change', value: d.billingEventAt ? formatDateTime(d.billingEventAt) : 'None recorded' },
                   { label: 'Posts automatically', value: d.autoPublishEnabled ? 'On' : 'Off' },
@@ -425,7 +425,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                   onSubmit={(e) => { e.preventDefault(); if (changed) setConfirming(true); }}
                 >
                   <p className="text-xs text-muted-foreground">
-                    Takes effect right away. Nothing is charged and Dodo Payments is not told, so use this for fixes and gifts.
+                    Takes effect right away. Nothing is charged and Creem is not told, so use this for fixes and gifts.
                   </p>
                   <div className="flex flex-wrap gap-3">
                     <label className="flex flex-col gap-1">

@@ -58,7 +58,7 @@ closed behind a waitlist, deploys from GitHub on every push to `main`.
    `WAITLIST_MODE=off` in `.env.production` and redeploy to open sign-up to everyone.
 
 Later: move media to Cloudflare R2 before the beta grows (`scripts/migrate-minio-to-r2.sh`, then set
-`STORAGE=r2`), add Dodo Payments for payments, and add each social platform's OAuth keys.
+`STORAGE=r2`), add Creem for payments, and add each social platform's OAuth keys.
 
 ## Quick start on a single VPS (Ubuntu, 4 vCPU / 16 GB recommended)
 
@@ -94,8 +94,8 @@ presigned URLs; Caddy only proxies the media links handed to social platforms (s
    ```sh
    docker compose -f docker-compose.prod.yml --env-file .env.production exec api node apps/api/dist/provision-admin.js you@example.com
    ```
-5. **Integrations.** In the app, open Admin > Connected services and add Resend, Dodo Payments (see
-   [Dodo Payments billing](#dodo-payments-billing)), and each platform's OAuth keys. Register
+5. **Integrations.** In the app, open Admin > Connected services and add Resend, Creem (see
+   [Creem billing](#creem-billing)), and each platform's OAuth keys. Register
    `https://app.example.com/social-accounts` and `https://app.example.com/auth/google` as redirect URIs.
 6. **Updates.** As the deploy user, `bash deploy/deploy.sh` backs up the database, pulls, builds new
    images, applies migrations and restarts. See [Deploys and rollback](#deploys-and-rollback).
@@ -233,23 +233,23 @@ to deploy until `S3_ENDPOINT` points at R2, so the app never starts against an e
    `docker volume rm <project>_minio_data` (and `<project>_redis_data` if present).
 
 ## Environment Cutover Steps
-1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. For payments, follow "Dodo Payments billing" below. Dodo Payments is the merchant of record, so it calculates, collects and files sales tax and VAT; there is nothing to switch on for tax. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider.
+1. `setup-vps.sh` writes `.env.production` from `deploy/env.production.example`. Add production secrets there or in Control Center > Integrations. For payments, follow "Creem billing" below. Creem is the merchant of record, so it calculates, collects and files sales tax and VAT; there is nothing to switch on for tax. Configure Resend with a verified sender and at least one publishing provider: production OAuth credentials for a direct social provider.
 2. Storage is Cloudflare R2 ([File storage](#file-storage-cloudflare-r2)): a private bucket, a bucket-scoped token, and a CORS rule for `PUBLIC_APP_URL`. Caddy forwards web and API traffic to nginx on `127.0.0.1:8080`, and platform media links (`S3_PUBLIC_ENDPOINT`) to R2.
    - A fresh PostgreSQL database gets every checked-in migration on the first deploy. For an existing database, back up and verify it matches the baseline before using `prisma migrate resolve --applied 20261123000000_baseline --schema=prisma/schema.postgresql.prisma`.
    - Review existing `SUPER_ADMIN` accounts and revoke roles and sessions for any account whose ownership you cannot establish.
 3. Launch: `setup-vps.sh` starts the stack; later releases go through `deploy/deploy.sh`.
 
-## Dodo Payments billing
+## Creem billing
 
-Dodo Payments sells the subscriptions as merchant of record: it charges the card, calculates and files sales tax and VAT, sends receipts and invoices, and pays out to you. Check the fee in your Dodo Payments agreement; there is no separate tax service to pay for.
+Creem sells the subscriptions as merchant of record: it charges the card, calculates and files sales tax and VAT, sends receipts and invoices, and pays out to you. Check the fee in your Creem agreement; there is no separate tax service to pay for.
 
-1. Create a Dodo Payments account and finish its business verification. Start in test mode (the dashboard's Test Mode switch) with a test key; nobody is charged.
-2. Developer > API Keys: create a key with write access (`dodo_test_…` in test mode, `dodo_live_…` live).
-3. Admin > Integrations > Dodo Payments: paste the API key, then "Check connection and set up plan products" (creates a monthly subscription product per paid plan, tax category SaaS, unless `DODO_PRODUCT_*` are set) and "Connect payment notifications" (registers `https://<app>/api/v1/billing/webhook/dodo` and saves its signing secret, `whsec_…`). Both can also be set in `.env.production`.
-4. Buy a plan in test mode with a Dodo test card, then check: checkout returns to the billing page, the plan changes once the webhook arrives, an invoice row appears, "Invoices and payment" opens Dodo's customer portal, a plan change is charged pro rata, and Cancel keeps the plan until the end of the paid period.
-5. Going live: switch the dashboard to Live Mode, create a live key, paste it, and press both buttons again (live mode has its own products and webhook).
+1. Create a Creem store and pass its account review. Set the payout account under Balance > Payout Account.
+2. Developers > API keys: create a key with full access. Test mode has its own keys (`creem_test_…`), products and webhooks, and charges nobody.
+3. Admin > Integrations > Creem: paste the API key, then "Check connection and set up plan products" (finds the store's active monthly products at the plan prices and adds the missing ones, unless `CREEM_PRODUCT_*` are set) and "Connect payment notifications" (registers `https://<app>/api/v1/billing/webhook/creem` and saves its signing secret). Both can also be set in `.env.production`.
+4. Buy a plan with a test key and a Creem test card (4111 1111 1111 1111), then check: checkout returns to the billing page, the plan changes once the webhook arrives, an invoice row appears, "Invoices and payment" opens Creem's customer portal, a plan change is settled pro rata, and Cancel keeps the plan until the end of the paid period. Use a test server for this: while a test key is saved, anyone can get a paid plan with a test card.
+5. Going live: paste the live key and press both buttons again (live mode has its own products and webhook).
 
-How the app uses it: checkout saves the workspace's Dodo customer, creates a checkout session (`metadata.workspaceId`) and sends the browser to Dodo's hosted checkout, which returns to `/settings/billing?paid=1`. Webhooks are verified (Standard Webhooks: `webhook-id`, `webhook-timestamp`, `webhook-signature`, HMAC-SHA256, at most 5 minutes old) and handled once per `webhook-id`, newest event first by the payload `timestamp`: `payment.succeeded` records the payment and activates the plan, `payment.failed` on a subscription starts the 7-day grace period, `subscription.on_hold` marks it past due, `subscription.plan_changed` applies plan changes, `subscription.cancelled` and `subscription.expired` move the workspace to Free. A workspace with a subscription changes plan on it instead of opening a second checkout.
+How the app uses it: checkout saves the workspace's Creem customer, creates a checkout (`metadata.workspaceId`) and sends the browser to Creem's hosted page, which returns to `/settings/billing?paid=1`. Webhooks are verified (`creem-signature`, hex HMAC-SHA256 of the raw body). Each transaction, refund and unpaid period is recorded once, and only a subscription state newer than the last one applied (by `updated_at`) changes the workspace: `subscription.paid` records the payment and activates the plan, `subscription.past_due` and `subscription.unpaid` start the 7-day grace period, `subscription.update` applies plan changes, `subscription.canceled` moves the workspace to Free, and a full refund or a dispute cancels the subscription and moves it to Free. A workspace with a subscription changes plan on it instead of opening a second checkout.
 
 ## Deploys and rollback
 
@@ -394,7 +394,7 @@ In `docker-compose.prod.yml` the worker (and `worker-render`) runs on its own `w
 
 ### Startup and health checks
 
-Production API and worker startup reject malformed PostgreSQL, S3, encryption, and enabled-provider settings. Configure public HTTPS origins for the application and S3. The API requires Resend credentials for signup and recovery. Production checkout requires Dodo Payments, and the sandbox billing webhook is disabled in production. Configure an API connector ingress token of at least 32 characters and pass a monitor interval of at least 30 seconds to the worker.
+Production API and worker startup reject malformed PostgreSQL, S3, encryption, and enabled-provider settings. Configure public HTTPS origins for the application and S3. The API requires Resend credentials for signup and recovery. Production checkout requires Creem, and the sandbox billing webhook is disabled in production. Configure an API connector ingress token of at least 32 characters and pass a monitor interval of at least 30 seconds to the worker.
 
 Use `/api/livez` for process liveness and `/api/readyz` for database and migration readiness. The worker Docker health check uses a timestamp written after a successful polling cycle. Alert on unhealthy worker status and persistent provider failures. Shutdown stops new polls and lets the current workspace job finish before disconnecting.
 

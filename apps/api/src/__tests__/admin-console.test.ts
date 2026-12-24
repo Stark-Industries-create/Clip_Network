@@ -92,13 +92,13 @@ describe('Admin console API', () => {
     await prisma.user.update({ where: { id: adminId }, data: { systemRole: 'SUPER_ADMIN', emailVerifiedAt: new Date() } });
     admin = { authorization: `Bearer ${adminReg.token}` };
 
-    // Payments: one with a Dodo billing country, one without (falls back to the owner's sign-up country),
+    // Payments: one with a Creem billing country, one without (falls back to the owner's sign-up country),
     // one failed, one in another currency.
     await prisma.subscriptionInvoice.createMany({ data: [
-      { workspaceId, externalEventId: 'evt_1', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'DODO', country: 'FR' },
-      { workspaceId, externalEventId: 'evt_2', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'DODO' },
-      { workspaceId: secondWorkspaceId, externalEventId: 'evt_3', planTier: 'STARTER', amountCents: 2900, currency: 'USD', status: 'FAILED', providerMode: 'DODO' },
-      { workspaceId: secondWorkspaceId, externalEventId: 'evt_4', planTier: 'STARTER', amountCents: 2500, currency: 'EUR', status: 'PAID', providerMode: 'DODO', country: 'NL' },
+      { workspaceId, externalEventId: 'evt_1', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'CREEM', country: 'FR' },
+      { workspaceId, externalEventId: 'evt_2', planTier: 'PRO', amountCents: 7900, currency: 'USD', status: 'PAID', providerMode: 'CREEM' },
+      { workspaceId: secondWorkspaceId, externalEventId: 'evt_3', planTier: 'STARTER', amountCents: 2900, currency: 'USD', status: 'FAILED', providerMode: 'CREEM' },
+      { workspaceId: secondWorkspaceId, externalEventId: 'evt_4', planTier: 'STARTER', amountCents: 2500, currency: 'EUR', status: 'PAID', providerMode: 'CREEM', country: 'NL' },
     ] });
   });
 

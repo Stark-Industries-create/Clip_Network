@@ -164,8 +164,8 @@ describe('Exact edges and caption waiting', () => {
       NODE_ENV: 'production', DATABASE_URL: 'postgresql://database/clipnetwork', ENCRYPTION_MASTER_KEY: '3f9c1e7a5b2d4086c1e9a7f35b0d2c4e8a6f1d3b5c7e9024f6a8c0e2b4d6f8a1',
       PUBLIC_APP_URL: 'https://app.example.test', S3_ENDPOINT: 'https://media.example.test', S3_BUCKET: 'clips',
       S3_ACCESS_KEY_ID: 'fixture', S3_SECRET_ACCESS_KEY: 'fixture', RESEND_API_KEY: 'fixture', EMAIL_FROM: 'test@example.test',
-      DODO_API_KEY: 'dodo_live_fixture0123456789.secret', DODO_WEBHOOK_SECRET: 'whsec_Zml4dHVyZXNlY3JldA==', DODO_PRODUCT_STARTER: 'pdt_starter',
-      DODO_PRODUCT_PRO: 'pdt_pro', DODO_PRODUCT_ENTERPRISE: 'pdt_enterprise',
+      CREEM_API_KEY: 'creem_fixture0123456789', CREEM_WEBHOOK_SECRET: 'whsec_Zml4dHVyZXNlY3JldA==', CREEM_PRODUCT_STARTER: 'prod_starter',
+      CREEM_PRODUCT_PRO: 'prod_pro', CREEM_PRODUCT_ENTERPRISE: 'prod_enterprise',
     };
     expect(() => assertProductionConfig('worker', { ...base, TRANSCRIPTION_API_URL: 'https://api.groq.com/openai/v1' })).toThrow(/TRANSCRIPTION_API_KEY/);
     expect(() => assertProductionConfig('worker', { ...base, HIGHLIGHT_LLM_API_KEY: 'k', HIGHLIGHT_LLM_MODEL: 'm' })).toThrow(/HIGHLIGHT_LLM_URL/);
