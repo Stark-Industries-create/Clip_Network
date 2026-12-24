@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
-import { MotionToggle, usePrefersReducedMotion } from './HeroClip';
+import { usePrefersReducedMotion } from './HeroClip';
 
 /** Moments from a clip posted on the Double Coverage Podcast Instagram (@doublecoveragedaily5). */
 const POSTED = [
@@ -47,7 +47,7 @@ function ReelClip({ id, label, still, loud, onSound }: { id: string; label: stri
   );
 }
 
-/** Finished clips under the home page's paste box: the result, shown before anything is asked of the visitor. */
+/** Clips a real podcast made here and posted. */
 export function ClipReel() {
   const still = usePrefersReducedMotion();
   const [loud, setLoud] = useState<string | null>(null);
@@ -63,7 +63,6 @@ export function ClipReel() {
           Moments from a Double Coverage Podcast clip,{' '}
           <a href="https://www.instagram.com/doublecoveragedaily5/" target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">as posted on Instagram</a>.
         </span>
-        <MotionToggle />
       </figcaption>
     </figure>
   );

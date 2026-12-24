@@ -6,6 +6,9 @@ import { ArrowRight } from 'lucide-react';
 import { ApprovalFigure } from '@/components/home/ApprovalFigure';
 import { AudienceCards } from '@/components/home/AudienceCards';
 import { ClipReel } from '@/components/home/ClipReel';
+import { CutStrip } from '@/components/home/CutStrip';
+import { LookBrowser } from '@/components/home/LookBrowser';
+import { LOOK_COUNT } from '@/components/home/looks';
 import { FALLBACK_PLANS } from '@/components/home/fallback-plans';
 import { PasteBox } from '@/components/home/PasteBox';
 import { PlanCards } from '@/components/home/PlanCards';
@@ -64,8 +67,8 @@ const HEADING = 'font-poster text-4xl text-balance sm:text-5xl lg:text-6xl';
 const BAND = 'mx-auto max-w-[1200px] px-4 py-16 sm:px-6 lg:py-24';
 
 /**
- * The home page answers four questions in order: what is it (hero, with finished clips), how does it work, is it
- * for me and am I in control, what does it cost. One action throughout: paste a link.
+ * The home page answers four questions in order: what is it (hero, with footage cut into finished clips), how
+ * does it work and look, is it for me and am I in control, what does it cost. One action throughout: paste a link.
  */
 export default function LandingPage() {
   const { plans } = useAuth();
@@ -76,8 +79,8 @@ export default function LandingPage() {
       <PublicNavbar />
 
       <main>
-        <section className="border-b border-border">
-          <div className="mx-auto max-w-[1040px] px-4 pb-12 pt-10 sm:px-6 lg:pb-16 lg:pt-14">
+        <section className="border-b border-border pb-10 lg:pb-14">
+          <div className="mx-auto max-w-[1040px] px-4 pt-10 sm:px-6 lg:pt-14">
             <div className="flex flex-col items-center text-center">
               <h1 className="font-poster max-w-[22ch] text-[42px] leading-[0.95] text-balance sm:text-6xl lg:text-7xl">
                 AI clip maker for streams, podcasts and long videos
@@ -89,8 +92,8 @@ export default function LandingPage() {
                 <PasteBox source="/" />
               </div>
             </div>
-            <div className="mt-9 lg:mt-10"><ClipReel /></div>
           </div>
+          <div className="mt-9 lg:mt-10"><CutStrip /></div>
         </section>
 
         <section id="how-it-works" className="bg-[hsl(40_16%_91%)] text-[hsl(240_10%_7%)] dark:bg-[hsl(40_23%_97%)]">
@@ -106,6 +109,13 @@ export default function LandingPage() {
         </section>
 
         <section className="border-b border-border">
+          <div className={`${BAND} space-y-8`}>
+            <h2 className={HEADING}>One video. {LOOK_COUNT} looks.</h2>
+            <LookBrowser />
+          </div>
+        </section>
+
+        <section className="border-b border-border">
           <div className={`${BAND} grid items-center gap-12 lg:grid-cols-2 lg:gap-16`}>
             <div className="space-y-5">
               <h2 className={HEADING}>Nothing posts without your OK.</h2>
@@ -114,6 +124,13 @@ export default function LandingPage() {
               </p>
             </div>
             <ApprovalFigure />
+          </div>
+        </section>
+
+        <section className="border-b border-border">
+          <div className={`${BAND} space-y-10`}>
+            <h2 className={HEADING}>Already out there.</h2>
+            <ClipReel />
           </div>
         </section>
 

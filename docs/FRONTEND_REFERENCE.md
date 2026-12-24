@@ -240,8 +240,13 @@ spend [57% of viewing time above the fold](https://www.nngroup.com/articles/scro
 [show the product near the top](https://baymard.com/research-articles/saas-website-ux-best-practices).
 
 - **Hero:** the plain keyword H1 in poster type, one sentence, the paste box (`PasteBox`) as the only action, one
-  quiet line about the free tier, then four finished clips (`ClipReel`) that start above the fold.
-- **Order:** hero, how it works (`SignalFlow` on the light band), approval (`ApprovalFigure`), who it is for, plans
+  quiet line about the free tier, then the strip (`CutStrip`), which starts above the fold.
+- **The strip:** the logo's movement with footage. Seven pieces of unedited video sit together as one band, a lime
+  blade passes, and each piece parts into its finished clip. It plays once; "Show the originals" closes it again.
+  Finished clips are the resting state, so it holds without scripts and with reduced motion. To add one, put the look in
+  `components/home/looks.ts` and a still of the same footage before editing in `public/media/raw`.
+- **Order:** hero, how it works (`SignalFlow` on the light band), looks by kind of video (`LookBrowser`), approval
+  (`ApprovalFigure`), clips a customer posted (`ClipReel`), who it is for, plans
   (`PlanCards`), questions, closing band. One idea per section, one heading each.
 - **Value before sign-up:** a pasted YouTube video answers in place with up to three real moments (`MomentPreview`).
   Sign-up stays one click away while it reads, and anything it cannot read still carries the link on to sign-up.
