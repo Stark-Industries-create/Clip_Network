@@ -576,7 +576,7 @@ export function ClipLibraryV2() {
 
   const filters = {
     status: url.status, setStatus,
-    counts: loadState === 'ready' ? counts : null,
+    counts: loadState === 'ready' ? counts : null, partial: notLoaded > 0,
     group: url.group, setGroup: (group: ClipGrouping) => url.update({ group }),
     sort: url.sort, setSort: (sort: LibrarySort) => url.update({ sort }),
     canClear, onClear: url.clear,
@@ -590,7 +590,7 @@ export function ClipLibraryV2() {
       <PageStack>
         <Section
           title={recordingMode ? source?.title ?? 'Clips from one recording' : 'All clips'}
-          count={loadState === 'ready' ? filtered.length : undefined}
+          count={loadState === 'ready' ? `${filtered.length}${notLoaded > 0 ? '+' : ''}` : undefined}
           action={<ToggleGroup quiet className="gap-1" aria-label="View" value={view} onValueChange={(v) => url.update({ view: v as LibraryView })}>
             {viewButton('grid', 'Grid view', Grid2x2)}
             {viewButton('list', 'List view', List)}
@@ -600,7 +600,7 @@ export function ClipLibraryV2() {
           {recordingMode && (
             <p className="text-sm"><Link href="/clips" className="underline underline-offset-2">Show all clips</Link></p>
           )}
-          <LibraryToolbar qInput={url.qInput} setQInput={url.setQInput} status={url.status} setStatus={setStatus} counts={filters.counts}
+          <LibraryToolbar qInput={url.qInput} setQInput={url.setQInput} status={url.status} setStatus={setStatus} counts={filters.counts} partial={filters.partial}
             activeCount={activeFilterCount({ status: 'all', q: '', sort: url.sort, group: url.group })}
             onOpenFilters={() => setFiltersOpen(true)} showSearch={!recordingMode} searchRef={barSearch} top={headerH} />
           <div className="min-w-0 space-y-4">
@@ -612,7 +612,7 @@ export function ClipLibraryV2() {
             )}
             {url.status === 'review' && counts.review > 0 && loadState === 'ready' && (
               <div className="flex flex-wrap items-center gap-3 rounded-md border border-border px-4 py-3 text-sm">
-                <span className="mr-auto">{counts.review} {counts.review === 1 ? 'clip is' : 'clips are'} waiting. Review them one at a time.</span>
+                <span className="mr-auto">{counts.review}{notLoaded > 0 && '+'} {counts.review === 1 && notLoaded === 0 ? 'clip is' : 'clips are'} waiting. Review them one at a time.</span>
                 <Button variant="outline" size="sm" asChild><Link href={`/approvals${recordingQuery}`}>Open review</Link></Button>
               </div>
             )}

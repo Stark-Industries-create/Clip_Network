@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import type { ParsedFeedVideo } from '../../integrations/scheduler.js';
 import { isCreatorPlatformUrl } from '../../integrations/source-connector.js';
 import { discoverYouTubeReplays } from './youtube-source.js';
-import { youTubeAccessArgs } from './yt-dlp-access.js';
+import { youTubeAccessArgs, youTubeFetch } from './yt-dlp-access.js';
 
 const run = promisify(execFile);
 
@@ -224,8 +224,81 @@ export function parseRecordingInfo(link: RecordingLink, output: string): Recordi
   };
 }
 
-/** Looks a pasted replay up on its platform (no download). Throws when the platform cannot be reached. */
+/** The player data a YouTube watch page carries, or null. Reads one balanced JSON object, minding quoted braces. */
+function playerResponse(html: string): Record<string, unknown> | null {
+  const start = html.search(/ytInitialPlayerResponse\s*=\s*\{/);
+  if (start < 0) return null;
+  const open = html.indexOf('{', start);
+  let depth = 0;
+  let quoted = false;
+  for (let i = open; i < html.length; i += 1) {
+    const char = html[i];
+    if (quoted) {
+      if (char === '\\') i += 1;
+      else if (char === '"') quoted = false;
+    } else if (char === '"') quoted = true;
+    else if (char === '{') depth += 1;
+    else if (char === '}' && (depth -= 1) === 0) {
+      try { return JSON.parse(html.slice(open, i + 1)) as Record<string, unknown>; } catch { return null; }
+    }
+  }
+  return null;
+}
+
+/**
+ * A finished YouTube video from its own watch page: the same facts yt-dlp prints, for one request instead of its
+ * several. Null whenever the page leaves any doubt (private, age limit, bot check, live or just ended, no length),
+ * so yt-dlp decides those. Pure, for tests.
+ */
+export function parseWatchPageRecording(link: RecordingLink, html: string): RecordingInfo | null {
+  const player = playerResponse(html) as {
+    playabilityStatus?: { status?: string };
+    videoDetails?: {
+      videoId?: string; title?: string; lengthSeconds?: string; channelId?: string; author?: string; isLive?: boolean;
+      isUpcoming?: boolean; isPostLiveDvr?: boolean; thumbnail?: { thumbnails?: { url?: string }[] };
+    };
+    microformat?: { playerMicroformatRenderer?: { ownerProfileUrl?: string; publishDate?: string; liveBroadcastDetails?: { isLiveNow?: boolean } } };
+  } | null;
+  const video = player?.videoDetails;
+  const page = player?.microformat?.playerMicroformatRenderer;
+  if (link.platform !== 'YOUTUBE' || player?.playabilityStatus?.status !== 'OK' || !video || !page) return null;
+  if (!video.videoId || video.videoId !== new URL(link.videoUrl).searchParams.get('v')) return null;
+  if (video.isLive || video.isUpcoming || video.isPostLiveDvr || page.liveBroadcastDetails?.isLiveNow) return null;
+  const seconds = Number(video.lengthSeconds);
+  if (!Number.isFinite(seconds) || seconds <= 0) return null;
+  const published = Date.parse(page.publishDate ?? '');
+  return parseRecordingInfo(link, JSON.stringify([
+    video.videoId, video.title ?? null, seconds, video.thumbnail?.thumbnails?.at(-1)?.url?.split('?')[0] ?? null,
+    Number.isFinite(published) ? published / 1000 : null, 'not_live', /\/(@[^/?#]+)/.exec(page.ownerProfileUrl ?? '')?.[1] ?? null,
+    video.author ?? null, video.channelId ?? null, video.author ?? null,
+  ]));
+}
+
+async function fromWatchPage(link: RecordingLink): Promise<RecordingInfo | null> {
+  try {
+    const response = await youTubeFetch(`${link.videoUrl}&hl=en`, {
+      headers: { 'Accept-Language': 'en-US,en;q=0.8', Cookie: 'SOCS=CAI; CONSENT=YES+' },
+      redirect: 'follow', signal: AbortSignal.timeout(6_000),
+    });
+    // After redirects the page must still be YouTube's (an empty url means no redirect happened).
+    if (!response.ok || (response.url && !/(^|\.)youtube\.com$/.test(new URL(response.url).hostname))) {
+      await response.body?.cancel();
+      return null;
+    }
+    return parseWatchPageRecording(link, (await response.text()).slice(0, 4_000_000));
+  } catch {
+    return null; // yt-dlp asks next, with its own retries.
+  }
+}
+
+/**
+ * Looks a pasted replay up on its platform (no download). A person is waiting for this answer, so a YouTube video is
+ * read from its watch page first and yt-dlp, which takes several seconds more, only when that is not enough.
+ * Throws when the platform cannot be reached.
+ */
 export async function lookupRecording(link: RecordingLink): Promise<RecordingInfo | null> {
+  const quick = link.platform === 'YOUTUBE' ? await fromWatchPage(link) : null;
+  if (quick) return quick;
   const { stdout } = await run(python(), [...ytDlp, ...(link.platform === 'YOUTUBE' ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : []), '--skip-download', '--no-playlist',
     '--print', RECORDING_FIELDS, link.videoUrl],
     { timeout: 60_000, maxBuffer: 1024 * 1024 });

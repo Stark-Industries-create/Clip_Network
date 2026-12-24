@@ -54,7 +54,7 @@ export function FilterSheet({ open, onClose, recordingMode, ...filters }: Filter
       <div className={cn('space-y-6', !recordingMode && 'md:grid md:grid-cols-3 md:gap-6 md:space-y-0')}>
         <div className="space-y-2">
           <p className={filterLabel}>Status</p>
-          <StatusList value={filters.status} onChange={filters.setStatus} counts={filters.counts} />
+          <StatusList value={filters.status} onChange={filters.setStatus} counts={filters.counts} partial={filters.partial} />
         </div>
         {!recordingMode && (
           <>

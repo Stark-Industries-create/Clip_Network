@@ -174,7 +174,7 @@ the design system borrows the reference's restraint and changes what it is restr
 
 | Step | Reference | Clip Network |
 |---|---|---|
-| 1. Start | Paste a link on Home; a settings page follows (model, genre, length, prompt, timeframe, template), then "Get clips" | Paste a replay or channel link on Home; style chips sit under the box and it starts at once (no second page). A channel keeps clipping every new broadcast |
+| 1. Start | Pasting a link on Home opens the settings page by itself (model, genre, length, prompt, timeframe, template), then "Get clips" | The same since 2026-12-24: a pasted video opens `/replays/new` at once (`pastedVideo`), with the part, the cost and the style; nothing is spent before "Get clips". A channel waits for "Add channel", because adding one changes the workspace, and then keeps clipping every new broadcast. A YouTube video is read from its watch page first (under a second locally; yt-dlp alone took 11 s on the live site) |
 | 2. Pick | Ranked list: score, four grades, preview, transcript, search by keyword | Same shape (`ClipRow`), search by moment, sort by score or timeline |
 | 3. Send | "Publish on Social" per clip opens a dialog: accounts, caption, time | **Post to accounts** (`components/clips/PostClipDialog.tsx`): tick connected accounts (all ticked by default), caption, now or a set time, optionally route the creator's future clips there. Approves the clip in the same click when it is waiting for review. API: `POST /api/v1/clips/:clipId/posts` |
 | 4. Schedule from the calendar | "Schedule post" picks a project, then a clip | Calendar keeps drag to move; a "+" in a day cell is still on the list (section 6) |

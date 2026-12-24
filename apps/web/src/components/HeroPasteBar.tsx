@@ -15,7 +15,7 @@ import type { EditingStyle } from '@/lib/editing-style';
 import { cn } from '@/lib/utils';
 import { parseChannelLink, type ParsedLink } from '@/lib/channel-link';
 import { CreatorSetupPanel, type SetupCreator } from '@/components/CreatorSetupPanel';
-import { CLIP_LINK_MESSAGE, isShortClipLink } from '@/components/home/stream-links';
+import { CLIP_LINK_MESSAGE, isShortClipLink, pastedVideo } from '@/components/home/stream-links';
 import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 
 
@@ -210,6 +210,15 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false, compact = fa
             <input
               id="hero-paste-link" value={link} autoComplete="off" spellCheck={false}
               onChange={(e) => { setLink(e.target.value); fail(''); }}
+              // A pasted video opens its setup at once; nothing is spent before "Get clips" there.
+              onPaste={(e) => {
+                const video = !busy && token && !link.trim() ? pastedVideo(e.clipboardData.getData('text')) : null;
+                if (!video) return;
+                e.preventDefault();
+                setLink(video);
+                fail('');
+                clipReplay(video);
+              }}
               placeholder="Paste a Twitch, Kick or YouTube link"
               aria-describedby={error ? 'hero-paste-error' : undefined}
               aria-invalid={error ? true : undefined}

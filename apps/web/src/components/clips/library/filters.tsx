@@ -61,10 +61,10 @@ export function ChoiceRows<T extends string>({ label, options, value, onChange, 
 }
 
 /** A Status row's count: mono, fixed width so nothing shifts when the numbers arrive ("--" until then). */
-function Count({ value, warn }: { value: number | null; warn?: boolean }) {
+function Count({ value, warn, partial }: { value: number | null; warn?: boolean; partial?: boolean }) {
   return (
-    <span className={cn('w-6 shrink-0 text-right font-mono text-[12px] tabular-nums', warn && value ? 'text-destructive' : 'text-muted-foreground')}>
-      {value === null ? '--' : value}
+    <span className={cn('min-w-6 shrink-0 text-right font-mono text-[12px] tabular-nums', warn && value ? 'text-destructive' : 'text-muted-foreground')}>
+      {value === null ? '--' : value}{partial && value ? '+' : ''}
     </span>
   );
 }
@@ -73,8 +73,8 @@ function Count({ value, warn }: { value: number | null; warn?: boolean }) {
  * The Status filter: the everyday rows, then an Other statuses disclosure for Approved (all), Rejected, Disqualified and
  * Archived, which opens by itself when one of those is chosen. `counts` is null while the clips load.
  */
-export function StatusList({ value, onChange, counts }: {
-  value: StatusParam; onChange: (value: StatusParam) => void; counts: StageCounts | null;
+export function StatusList({ value, onChange, counts, partial = false }: {
+  value: StatusParam; onChange: (value: StatusParam) => void; counts: StageCounts | null; partial?: boolean;
 }) {
   const moreChosen = STATUS_PARAMS.some((s) => s.more && s.value === value);
   const [open, setOpen] = useState(false);
@@ -84,7 +84,7 @@ export function StatusList({ value, onChange, counts }: {
   return (
     <div id={moreId} className="space-y-1">
       <ChoiceRows label="Status" options={options} value={value} onChange={onChange}
-        trailing={(v) => <Count value={counts ? counts[v] : null} warn={v === 'fix'} />} />
+        trailing={(v) => <Count value={counts ? counts[v] : null} warn={v === 'fix'} partial={partial} />} />
       {/* Named for what it opens rather than plain "More", so it is never mistaken for a clip's More menu. */}
       <button type="button" aria-expanded={showMore} aria-controls={moreId} disabled={moreChosen}
         onClick={() => setOpen((o) => !o)}
@@ -125,6 +125,8 @@ export interface FilterProps {
   status: StatusParam;
   setStatus: (value: StatusParam) => void;
   counts: StageCounts | null;
+  /** More clips exist than were counted. */
+  partial?: boolean;
   group: ClipGrouping;
   setGroup: (value: ClipGrouping) => void;
   sort: LibrarySort;

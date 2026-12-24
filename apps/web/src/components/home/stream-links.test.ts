@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLIP_LINK_MESSAGE, UNSUPPORTED_LINK_MESSAGE, formatClock, streamLinkProblem, youTubeVideoId } from './stream-links';
+import { CLIP_LINK_MESSAGE, UNSUPPORTED_LINK_MESSAGE, formatClock, pastedVideo, streamLinkProblem, youTubeVideoId } from './stream-links';
 
 describe('stream link check', () => {
   it('accepts channels and full replays', () => {
@@ -20,6 +20,15 @@ describe('stream link check', () => {
     for (const link of ['clips.twitch.tv/FunnyClip', 'twitch.tv/kaicenat/clip/FunnyClip', 'kick.com/xqc/clips/abc', 'youtube.com/shorts/abc123']) {
       expect(streamLinkProblem(link), link).toBe(CLIP_LINK_MESSAGE);
     }
+  });
+});
+
+describe('pastedVideo', () => {
+  it('opens one finished video at once, and nothing else', () => {
+    expect(pastedVideo(' https://www.youtube.com/watch?v=dQw4w9WgXcQ\n')).toBe('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(pastedVideo('twitch.tv/videos/2345678901')).toBe('twitch.tv/videos/2345678901');
+    for (const other of ['https://www.youtube.com/@creator', 'https://www.youtube.com/shorts/dQw4w9WgXcQ', 'https://www.twitch.tv/x/clip/Abc',
+      'watch https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'hello', '']) expect(pastedVideo(other)).toBeNull();
   });
 });
 

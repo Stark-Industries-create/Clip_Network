@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
-import { parseRecordingInfo, parseRecordingLink, type RecordingInfo, type RecordingLink } from '../engines/editing/recording-sources.js';
+import { parseRecordingInfo, parseRecordingLink, parseWatchPageRecording, type RecordingInfo, type RecordingLink } from '../engines/editing/recording-sources.js';
 import { parseDraftMoments, planForReplay } from '../engines/editing/replays.js';
 import { audioDownloadTimeoutMs, clampSegment, draftMoments, shiftManifestToRecording } from '../engines/editing/recording-analysis.js';
 import { clipBudget, sharedAnalysisId, sourceSegment } from '../engines/editing/source-automation.js';
@@ -43,6 +43,27 @@ describe('Next-stream retention: reading a pasted replay', () => {
     expect(parseRecordingInfo(youtube, '["dQw4w9WgXcQ","Stream",3600,null,null,"is_live","@creator","Creator","UCabcdefghijklmnopqrstuv","Creator"]'))
       .toMatchObject({ live: true, channel: { handle: 'creator', channelUrl: 'https://www.youtube.com/@creator' } });
     expect(parseRecordingInfo(youtube, 'not json')).toBeNull();
+  });
+
+  it('reads a finished YouTube video from its watch page and leaves anything unclear to yt-dlp', () => {
+    const link = parseRecordingLink('youtu.be/dQw4w9WgXcQ')!;
+    const page = (video: object = {}, status = 'OK', live?: object) => `<script>var ytInitialPlayerResponse = ${JSON.stringify({
+      playabilityStatus: { status },
+      videoDetails: {
+        videoId: 'dQw4w9WgXcQ', title: 'A "quoted" }; title', lengthSeconds: '888', channelId: 'UCabcdefghijklmnopqrstuv', author: 'Creator Name',
+        thumbnail: { thumbnails: [{ url: 'https://i.ytimg.com/a.jpg' }, { url: 'https://i.ytimg.com/b.jpg' }] }, ...video,
+      },
+      microformat: { playerMicroformatRenderer: { ownerProfileUrl: 'http://www.youtube.com/@Creator', publishDate: '2026-09-30T06:28:21-07:00', liveBroadcastDetails: live } },
+    })};var meta = {};</script>`;
+    expect(parseWatchPageRecording(link, page())).toEqual({
+      platform: 'YOUTUBE', externalVideoId: 'dQw4w9WgXcQ', videoUrl: link.videoUrl, title: 'A "quoted" }; title', durationSec: 888,
+      thumbnailUrl: 'https://i.ytimg.com/b.jpg', publishedAt: new Date('2026-09-30T13:28:21Z'), live: false,
+      channel: { handle: 'Creator', displayName: 'Creator Name', channelUrl: 'https://www.youtube.com/@Creator' },
+    });
+    for (const unclear of [
+      page({}, 'LOGIN_REQUIRED'), page({ isLive: true }), page({ isUpcoming: true }), page({ isPostLiveDvr: true }), page({ lengthSeconds: '0' }),
+      page({ videoId: 'another1234' }), page({}, 'OK', { isLiveNow: true }), '<html>Before you continue</html>', 'ytInitialPlayerResponse = {"cut',
+    ]) expect(parseWatchPageRecording(link, unclear)).toBeNull();
   });
 });
 

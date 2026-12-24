@@ -35,6 +35,15 @@ export function isShortClipLink(raw: string): boolean {
   return false;
 }
 
+/**
+ * The video link in pasted text, when that is all it is: one finished video the clipper can open at once. Null for a
+ * channel (adding one changes the workspace, so it waits for the button), a clip or Short, or any other text.
+ */
+export function pastedVideo(text: string): string | null {
+  const link = text.trim();
+  return toUrl(link) && !isShortClipLink(link) && parseChannelLink(link).kind === 'recording' ? link : null;
+}
+
 /** Why a pasted link cannot be clipped, or null when it looks fine to send on. */
 export function streamLinkProblem(raw: string): string | null {
   const url = toUrl(raw);

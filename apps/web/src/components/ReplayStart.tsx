@@ -16,6 +16,7 @@ import { upgradeHref } from '@/lib/upgrade';
 import { clipsForRun, SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
+import { pastedVideo } from '@/components/home/stream-links';
 import { originalSrc } from '@/lib/replay-page';
 import { cn } from '@/lib/utils';
 import { PartTimeline } from './PartTimeline';
@@ -186,6 +187,14 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
           <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <input id="replay-link" value={link} autoFocus autoComplete="off" spellCheck={false}
             onChange={(e) => { setLink(e.target.value); setError(''); setPreview(null); setSegment(null); }}
+            // A pasted video is read at once, without pressing Continue.
+            onPaste={(e) => {
+              const video = !busy && !link.trim() ? pastedVideo(e.clipboardData.getData('text')) : null;
+              if (!video) return;
+              e.preventDefault();
+              setLink(video);
+              void check(undefined, video);
+            }}
             placeholder={onImported ? 'Paste a video link' : 'Paste a Twitch, YouTube or Kick replay link'}
             aria-describedby={error ? 'replay-error' : onImported ? 'replay-help' : undefined} aria-invalid={Boolean(error)}
             className="h-11 w-full rounded-md border border-border bg-background pl-9 pr-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-primary" />

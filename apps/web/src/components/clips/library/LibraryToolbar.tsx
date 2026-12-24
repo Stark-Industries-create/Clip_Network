@@ -20,12 +20,14 @@ export function quickStatuses(status: StatusParam) {
  * Filters button (every status, Group by and Order). On phones the statuses take a second row that scrolls sideways.
  * `showSearch` is off in recording mode, where the clip grid has its own search. `counts` is null while clips load.
  */
-export function LibraryToolbar({ qInput, setQInput, status, setStatus, counts, activeCount, onOpenFilters, showSearch, searchRef, top }: {
+export function LibraryToolbar({ qInput, setQInput, status, setStatus, counts, partial = false, activeCount, onOpenFilters, showSearch, searchRef, top }: {
   qInput: string;
   setQInput: (value: string) => void;
   status: StatusParam;
   setStatus: (value: StatusParam) => void;
   counts: StageCounts | null;
+  /** More clips exist than were counted, so each count is a least number ("314+"). */
+  partial?: boolean;
   /** Filters set behind the button. */
   activeCount: number;
   onOpenFilters: () => void;
@@ -42,7 +44,7 @@ export function LibraryToolbar({ qInput, setQInput, status, setStatus, counts, a
         {quickStatuses(status).map((s) => (
           <ToggleGroupItem key={s.value} value={s.value} size="default" className="h-9 shrink-0 snap-start gap-1.5 rounded-md px-3 text-sm">
             {s.label}
-            {counts && counts[s.value] > 0 && <span className="font-mono text-[12px] tabular-nums opacity-70">{counts[s.value]}</span>}
+            {counts && counts[s.value] > 0 && <span className="font-mono text-[12px] tabular-nums opacity-70">{counts[s.value]}{partial && '+'}</span>}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
