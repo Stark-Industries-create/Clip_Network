@@ -108,7 +108,7 @@ export default function FeaturesPage() {
       </main>
 
       <ClosingBand title={<>Try every feature <span className="italic">free.</span></>} source="/features#end">
-        The Free plan has every editing style, brand check and approval.
+        The Free plan makes finished clips with no watermark. No card needed.
       </ClosingBand>
       <PublicFooter />
     </div>

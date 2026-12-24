@@ -7,6 +7,7 @@ import { LoadError } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { StyleOffer } from '@/components/PlanOffer';
 import { StyleBrowser, useStyles } from '@/components/styles/StylePicker';
 import { VIRAL_PACE_STYLE_ID, type EditingStyle } from '@/lib/editing-style';
 import { apiRequest } from '@/lib/saas-types';
@@ -65,7 +66,7 @@ export function EditStylePanel({ clip, busyElsewhere, onQueued }: {
                 <Check className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
                 Making the {queued} version. It replaces the video above when it is ready.
               </p>
-            ) : (
+            ) : style.locked && style.id !== current ? <StyleOffer name={style.name} /> : (
               // Solid but not lime: on the clip page the lime stays on approving and posting.
               <Button variant="selected" className="h-11 w-full" pending={busy} disabled={style.id === current || busy || busyElsewhere} onClick={() => void make(style)}>
                 {style.id === current ? 'This is the current style' : 'Make this version'}

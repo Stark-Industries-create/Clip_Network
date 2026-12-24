@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_EDITING_STYLES } from '@clip-network/shared';
-import { DEFAULT_PILLS, creatorDefaultsFromPills, groupStyles, pillsForStyle, pillsFromRunStyle, runStyleFromPills } from './run-style';
+import { DEFAULT_PILLS, creatorDefaultsFromPills, groupStyles, pillsForStyle, pillsFromRunStyle, runStyleFromPills, styleTabs } from './run-style';
 
 describe('run style pills', () => {
   it('carries a full style only when selected', () => {
@@ -58,5 +58,15 @@ describe('style groups', () => {
   });
   it('keeps a style nobody has grouped yet under More', () => {
     expect(groupStyles([{ id: 'builtin:new-one' }])).toEqual([{ label: 'More', styles: [{ id: 'builtin:new-one' }] }]);
+  });
+});
+
+describe('styleTabs', () => {
+  it('puts the styles on the plan first when some are locked, and adds no such tab when none are', () => {
+    const builtIn = [{ id: 'builtin:gaming', locked: false }, { id: 'builtin:comedy', locked: true }];
+    const tabs = styleTabs({ custom: [{ id: 'mine', locked: true }], builtIn });
+    expect(tabs.map((tab) => tab.label)).toEqual(['On your plan', 'Your styles', 'Streams and gaming']);
+    expect(tabs[0]!.styles.map((style) => style.id)).toEqual(['builtin:gaming']);
+    expect(styleTabs({ custom: [], builtIn: builtIn.map((style) => ({ ...style, locked: false })) }).map((tab) => tab.label)).toEqual(['Streams and gaming']);
   });
 });

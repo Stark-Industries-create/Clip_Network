@@ -19,6 +19,7 @@ histories, which is where the bugs below were found.
 | A webhook is accepted only with a valid HMAC of its exact body. Creem signs no time, so a replay is made harmless instead: applied once, and never over a newer state. | `verifyCreemWebhook` | Property (any body, secret, tampered byte); model for replays |
 | Billing standing never raises a limit; cancelled or over 7 days past due means Free limits; otherwise unchanged. | `applyBillingStanding` | Property |
 | Without a plan that includes automation, nothing is analysed, approved or posted at a set time unless a person asked for it. The stored choices stay for an upgrade. | `automationAllowed`, `setAsideUnasked`, `withPlanAutomation` | Example tests (`plan-boundaries.test.ts`) |
+| A new clip never uses a style the plan does not have: choosing one is refused, and a stored choice falls back to the plan's first style until an upgrade. A clip already made keeps its own style. | `styleRefusal`, `storedStyleOnPlan`, `styleForClip` | Example tests (`plan-boundaries.test.ts`) |
 | Clips used this month equals the clips charged this month, between 0 and the plan limit, through any charges, refunds and month changes. | `rechargeClipQuota`, `refundClipQuota` (compare-and-set on the clip row) | Model; CHECK `clipsUsedThisPeriod >= 0` |
 | Amounts are whole, non-negative cents. | `creemAmountCents` | Property; CHECK `amountCents >= 0` |
 | Analysis hours used and limits are never negative. | billing code | CHECK |

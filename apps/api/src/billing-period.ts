@@ -121,12 +121,19 @@ function withPlanAutomation(workspace: Workspace, pastDueSince: Date | null, now
   return { ...workspace, autoPublishEnabled: false, autoApproveAfterHours: null, clipMode: 'MOMENTS' };
 }
 
-/** Whether the workspace's plan does work by itself: watching channels, Autopilot, posts at a set time. */
-export async function automationAllowed(db: Pick<PrismaClient, 'workspace' | 'subscriptionInvoice'>, workspaceId: string, now = new Date()) {
+type PlanDb = Pick<PrismaClient, 'workspace' | 'subscriptionInvoice'>;
+
+/** The plan whose limits apply to a workspace now, by its id. */
+export async function planOf(db: PlanDb, workspaceId: string, now = new Date()): Promise<SaasPlanDefinition> {
   const workspace = await db.workspace.findUnique({
     where: { id: workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true },
   });
-  return (await effectivePlan(db as PrismaClient, workspace, now)).plan.automation;
+  return (await effectivePlan(db as PrismaClient, workspace, now)).plan;
+}
+
+/** Whether the workspace's plan does work by itself: watching channels, Autopilot, posts at a set time. */
+export async function automationAllowed(db: PlanDb, workspaceId: string, now = new Date()) {
+  return (await planOf(db, workspaceId, now)).automation;
 }
 
 const AUTOMATION_OFFERS = {

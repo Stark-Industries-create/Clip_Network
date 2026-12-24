@@ -82,3 +82,16 @@ export function groupStyles<T extends { id: string }>(styles: readonly T[]): { l
   const placed = new Set(groups.flatMap((g) => g.styles));
   return [...groups, { label: 'More', styles: styles.filter((s) => !placed.has(s)) }].filter((g) => g.styles.length > 0);
 }
+
+/**
+ * The kinds a picker shows as tabs. When the plan leaves styles out, the ones it has come first, under "On your plan",
+ * so nobody has to hunt for a style they can use.
+ */
+export function styleTabs<T extends { id: string; locked?: boolean }>(list: { custom: readonly T[]; builtIn: readonly T[] }): { label: string; styles: T[] }[] {
+  const open = list.builtIn.some((s) => s.locked) ? list.builtIn.filter((s) => !s.locked) : [];
+  return [
+    ...(open.length ? [{ label: 'On your plan', styles: open }] : []),
+    ...(list.custom.length ? [{ label: 'Your styles', styles: [...list.custom] }] : []),
+    ...groupStyles(list.builtIn),
+  ];
+}

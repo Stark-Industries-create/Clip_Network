@@ -6,9 +6,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { FREE_PLAN_CHANGE, planFor, PREVIOUS_FREE_PLAN, SAAS_PLANS } from '@clip-network/shared';
+import { builtInEditingStyle, FREE_EDITING_STYLES, FREE_PLAN_CHANGE, MATCH_STYLE_ID, planFor, PREVIOUS_FREE_PLAN, SAAS_PLANS } from '@clip-network/shared';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
+import { styleForClip } from '../engines/editing/editing-styles.js';
 import { ensureCurrentBillingPeriod, watchFromNow, withEffectiveLimits } from '../billing-period.js';
 import { scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
 import { setAsideUnasked } from '../engines/editing/source-automation.js';
@@ -41,6 +42,9 @@ describe('planFor', () => {
       }
     }
     expect(plans.map((plan) => plan.automation)).toEqual([false, true, true, true]);
+    expect(plans.map((plan) => plan.editingStyles)).toEqual([FREE_EDITING_STYLES, null, null, null]);
+    expect(PREVIOUS_FREE_PLAN.editingStyles).toBeNull();
+    for (const id of FREE_EDITING_STYLES) expect(builtInEditingStyle(id)?.id).toBe(id);
   });
 });
 
@@ -133,6 +137,64 @@ describe('Plan boundaries', () => {
     expect(await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } })).toMatchObject({ autoPublishEnabled: true, autoApproveAfterHours: 0, clipMode: 'AUTOPILOT' });
     const listed = await app.inject({ method: 'GET', url: '/api/v1/creators', headers });
     expect(listed.json().data.find((c: { id: string }) => c.id === channel.id).watchNewRecordings).toBe(false);
+    await prisma.creatorAccount.deleteMany({ where: { workspaceId } });
+  });
+
+  it('gives Free a few styles: the rest are shown locked, refused when chosen, and come back with an upgrade', async () => {
+    const [free] = FREE_EDITING_STYLES;
+    const paid = 'builtin:night-frame';
+    const list = async () => (await app.inject({ method: 'GET', url: '/api/v1/editing-styles', headers })).json().data;
+    const setDefault = (editingStyleId: string | null) => app.inject({ method: 'PUT', url: '/api/v1/workspace/editing-style', headers, payload: { editingStyleId } });
+    const own = (name: string) => app.inject({ method: 'POST', url: '/api/v1/editing-styles', headers, payload: { name, spec: builtInEditingStyle(free)!.spec } });
+
+    await setPlan('STARTER');
+    expect((await list()).builtIn.some((s: { locked: boolean }) => s.locked)).toBe(false);
+    expect((await setDefault(paid)).statusCode).toBe(200);
+    const mine = (await own('Mine')).json().data.id as string;
+    const channel = await creator('styles', { editingStyleId: mine });
+
+    await setPlan('FREE');
+    const shown = await list();
+    expect(shown.builtIn.filter((s: { locked: boolean }) => !s.locked).map((s: { id: string }) => s.id).sort()).toEqual([...FREE_EDITING_STYLES].sort());
+    expect(shown).toMatchObject({ defaultStyleId: free, ownStyles: false, custom: [{ id: mine, locked: true }] });
+
+    const patch = (editingStyleId: string | null) => app.inject({ method: 'PATCH', url: `/api/v1/creators/${channel.id}`, headers, payload: { editingStyleId } });
+    const spec = builtInEditingStyle(free)!.spec;
+    const rights = { rightsConfirmed: true, style: { editingStyleId: paid } };
+    for (const res of [
+      await setDefault(paid), await setDefault(MATCH_STYLE_ID), await own('Another'), await patch(paid),
+      await app.inject({ method: 'PUT', url: `/api/v1/editing-styles/${mine}`, headers, payload: { name: 'Mine', spec } }),
+      await app.inject({ method: 'POST', url: '/api/v1/replays', headers, payload: { url: 'https://www.twitch.tv/videos/1', ...rights } }),
+      await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: { handle: 'other', displayName: 'Other', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/other', editingStyleId: paid } }),
+    ]) {
+      expect(res.statusCode).toBe(402);
+      expect(res.json()).toMatchObject({ errorCode: 'PLAN_LIMIT_REACHED', error: expect.stringContaining('part of Starter') });
+    }
+    // The settings form sends the stored style back unchanged, and a style on the plan is always fine.
+    expect((await patch(mine)).statusCode).toBe(200);
+    expect((await setDefault(free)).statusCode).toBe(200);
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { defaultEditingStyleId: paid } });
+
+    // A new clip uses a Free style; one already made keeps its own, whatever the plan is.
+    const unmade = { workspaceId, editingStyleId: null, styleJson: null };
+    const made = { workspaceId, editingStyleId: paid, styleJson: JSON.stringify(builtInEditingStyle(paid)!.spec) };
+    expect((await styleForClip(prisma, unmade, mine)).id).toBe(free);
+    expect((await styleForClip(prisma, unmade, null)).id).toBe(free);
+    expect((await styleForClip(prisma, made, mine)).id).toBe(paid);
+
+    const clip = await prisma.clipJob.create({ data: { workspaceId, creatorId: channel.id, sourceUrl: 'https://www.twitch.tv/videos/1', title: 'A clip', startSec: 0, endSec: 20,
+      durationSec: 20, transcript: 'x', executionStatus: 'COMPLETED', approvalStatus: 'PENDING', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', assScript: '',
+      outputMp4Path: 'x.mp4', compliancePassed: true, complianceScore: 90, complianceReportJson: '{}', editingStyleId: paid, styleJson: made.styleJson } });
+    const version = (editingStyleId: string) => app.inject({ method: 'POST', url: `/api/v1/clips/${clip.id}/versions`, headers, payload: { baseVersion: 1, edits: { editingStyleId } } });
+    expect((await version('builtin:comedy')).statusCode).toBe(402);
+    expect((await app.inject({ method: 'POST', url: `/api/v1/clips/${clip.id}/reuse-style`, headers })).statusCode).toBe(402);
+    expect((await version(paid)).statusCode).toBe(202);
+
+    // The stored choices were kept, so the upgrade brings them back.
+    await setPlan('STARTER');
+    expect((await styleForClip(prisma, unmade, mine)).id).toBe(mine);
+    expect((await list()).defaultStyleId).toBe(paid);
+    await prisma.clipJob.deleteMany({ where: { workspaceId } });
     await prisma.creatorAccount.deleteMany({ where: { workspaceId } });
   });
 

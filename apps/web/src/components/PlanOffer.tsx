@@ -2,6 +2,8 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { SAAS_PLANS } from '@clip-network/shared/client';
+import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { checkoutHref } from '@/lib/upgrade';
 
@@ -28,5 +30,23 @@ export function PlanOffer({ children }: { children: React.ReactNode }) {
         {workspace?.limitsRestricted ? 'Open billing' : 'Get Starter'}
       </Link>
     </p>
+  );
+}
+
+/** In place of the button that would use a style the plan does not have: whose it is, what else comes with it, one way on. */
+export function StyleOffer({ name }: { name: string }) {
+  const { workspace } = useAuth();
+  const href = useAutomationHref();
+  const overdue = workspace?.limitsRestricted;
+  const { monthlyClipLimit, priceMonthlyUsd } = SAAS_PLANS.STARTER;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">{name} is part of Starter.</span>{' '}
+        {overdue ? 'It comes back when your payment goes through.'
+          : `You get every style, ${monthlyClipLimit} clips a month and automatic clipping for $${priceMonthlyUsd} a month.`}
+      </p>
+      <Button className="h-11 w-full" asChild><Link href={href}>{overdue ? 'Open billing' : 'Get Starter'}</Link></Button>
+    </div>
   );
 }

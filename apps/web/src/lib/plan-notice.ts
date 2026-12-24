@@ -27,7 +27,7 @@ export function planNotice(workspace: SaasWorkspace | null | undefined, plans: r
     const hours = free.monthlyAnalysisHours;
     return {
       id: `free-change-${workspace.id}`,
-      message: `Free changes on ${day(new Date(workspace.planChangesAt))}. You keep ${free.monthlyClipLimit} clips a month, every style and no watermark${hours ? `, with ${hours} hours of video` : ''}. Automatic clipping, Autopilot and scheduled posts move to Starter.`,
+      message: `Free changes on ${day(new Date(workspace.planChangesAt))}. You keep ${free.monthlyClipLimit} clips a month with no watermark${hours ? `, ${hours} hours of video` : ''}${free.editingStyles ? ` and ${free.editingStyles.length} editing styles` : ''}. The other styles, automatic clipping, Autopilot and scheduled posts move to Starter.`,
       actionLabel: 'See plans',
       href: '/settings/billing',
     };

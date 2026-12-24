@@ -155,7 +155,7 @@ export default function LandingPage() {
               )}
             />
             <p className="text-sm text-muted-foreground">
-              Every plan has all editing styles, brand checks and posting to 5 apps.{' '}
+              Every plan has clips with no watermark, brand checks and posting to 5 apps.{' '}
               <Link href={hrefFor('/pricing')} className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4">Compare plans <ArrowRight className="h-3.5 w-3.5" aria-hidden /></Link>
             </p>
           </div>

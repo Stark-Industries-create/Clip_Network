@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AppShell } from '@/components/layout/AppShell';
+import { useRouter } from 'next/navigation';
 import { ArrowLeft, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
@@ -10,6 +11,7 @@ import { StyleGallery } from '@/components/styles/StyleGallery';
 import { StyleStudio, useDraftHistory, type Draft } from '@/components/styles/StyleStudio';
 import { BrandStyleWizard, type WizardResult } from '@/components/styles/BrandStyleWizard';
 import { aspectOfFormat, formatOfAspect, type PreviewAspect } from '@/components/styles/studio-data';
+import { useAutomationHref } from '@/components/PlanOffer';
 import { apiRequest } from '@/lib/saas-types';
 import { type EditingStyle, type EditingStyleList, type EditingStyleSpec } from '@/lib/editing-style';
 import { useConfirm } from '@/components/ui/dialog';
@@ -39,7 +41,9 @@ function GallerySkeleton() {
  */
 export default function EditingStylesPage() {
   const { confirm: askConfirm, dialog: confirmDialog } = useConfirm();
-  const { token, notify, workspaceRole } = useAuth();
+  const { token, notify, workspace, workspaceRole } = useAuth();
+  const router = useRouter();
+  const starterHref = useAutomationHref();
   const canEdit = workspaceRole === 'OWNER' || workspaceRole === 'ADMIN';
   const [list, setList] = useState<EditingStyleList | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -105,7 +109,19 @@ export default function EditingStylesPage() {
     title: 'Discard unsaved changes?', description: `Changes to "${draft?.name}" haven't been saved.`, confirmLabel: 'Discard', destructive: true,
   });
 
+  /** Asks before any work goes into a style the plan could not save. */
+  async function ownStylesOk() {
+    if (!canEdit || list?.ownStyles !== false) return true;
+    const overdue = workspace?.limitsRestricted;
+    if (await askConfirm({
+      title: 'Your own styles are part of Starter', confirmLabel: overdue ? 'Open billing' : 'Get Starter', cancelLabel: 'Not now',
+      description: overdue ? 'They come back when your payment goes through.' : 'Start from any style, change the captions, colours and sound, and use it for every clip.',
+    })) router.push(starterHref);
+    return false;
+  }
+
   async function edit(style: EditingStyle) {
+    if (!(await ownStylesOk())) return;
     if (list && await discardOk()) open(style, list);
   }
 
@@ -222,7 +238,7 @@ export default function EditingStylesPage() {
   }
 
   async function newStyle() {
-    if (await discardOk()) setWizardOpen(true);
+    if (await ownStylesOk() && await discardOk()) setWizardOpen(true);
   }
 
   return (

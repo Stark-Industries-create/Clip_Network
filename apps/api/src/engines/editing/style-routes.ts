@@ -7,7 +7,7 @@ import {
 import { requireAuth, requirePermission } from '../../auth.js';
 import type { LogAudit } from '../shared.js';
 import { createPresignedS3Url, deleteObject, getS3StorageConfig } from '../../integrations/storage.js';
-import { listStyles, planStyle, resolveStyle } from './editing-styles.js';
+import { listStyles, planStyle, OWN_STYLE, resolveStyle, styleRefusal } from './editing-styles.js';
 import { measureReference, REFERENCE_MAX_BYTES, ReferenceClipError, referencePlan } from './reference-style.js';
 
 const REFERENCE_TYPES = new Set(['video/mp4', 'video/quicktime', 'video/webm']);
@@ -35,6 +35,8 @@ export function registerEditingStyleRoutes(app: FastifyInstance, prisma: PrismaC
     if (!ctx) return;
     const parsed = SaveEditingStyleRequestSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
+    const refused = await styleRefusal(prisma, ctx.workspaceId, OWN_STYLE);
+    if (refused) return reply.status(402).send(refused);
     if (await prisma.editingStyle.count({ where: { workspaceId: ctx.workspaceId } }) >= 50) {
       return reply.status(400).send({ success: false, error: 'A workspace can keep up to 50 styles. Delete one you no longer use.' });
     }
@@ -63,6 +65,8 @@ export function registerEditingStyleRoutes(app: FastifyInstance, prisma: PrismaC
     if (!parsed.success) return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     const existing = await prisma.editingStyle.findFirst({ where: { id, workspaceId: ctx.workspaceId } });
     if (!existing) return reply.status(404).send({ success: false, error: 'That style no longer exists.' });
+    const refused = await styleRefusal(prisma, ctx.workspaceId, existing.id);
+    if (refused) return reply.status(402).send(refused);
     try {
       await prisma.editingStyle.update({
         where: { id: existing.id },
@@ -107,6 +111,8 @@ export function registerEditingStyleRoutes(app: FastifyInstance, prisma: PrismaC
     if (id && !(await resolveStyle(prisma, ctx.workspaceId, id))) {
       return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
     }
+    const refused = await styleRefusal(prisma, ctx.workspaceId, id);
+    if (refused) return reply.status(402).send(refused);
     await prisma.workspace.update({ where: { id: ctx.workspaceId }, data: { defaultEditingStyleId: id } });
     await logAudit('DEFAULT_EDITING_STYLE_SET', 'Workspace', ctx.workspaceId, { editingStyleId: id }, ctx.workspaceId, ctx.userId);
     return { success: true, data: { defaultStyleId: id } };

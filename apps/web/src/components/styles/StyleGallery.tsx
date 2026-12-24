@@ -5,7 +5,8 @@ import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import type { EditingStyle, EditingStyleList } from '@/lib/editing-style';
-import { groupStyles } from '@/lib/run-style';
+import { StyleOffer } from '@/components/PlanOffer';
+import { styleTabs } from '@/lib/run-style';
 import { StyleDetail, StyleTile } from './StylePicker';
 
 /**
@@ -22,10 +23,7 @@ export function StyleGallery({ list, canEdit, busy, onDefault, onEdit, onDelete 
   onEdit: (style: EditingStyle) => void;
   onDelete: (style: EditingStyle) => void;
 }) {
-  const groups = [
-    ...(list.custom.length ? [{ label: 'Your styles', styles: list.custom }] : []),
-    ...groupStyles(list.builtIn),
-  ];
+  const groups = styleTabs(list);
   const [kind, setKind] = useState('');
   const [looking, setLooking] = useState('');
   const detail = useRef<HTMLDivElement>(null);
@@ -61,15 +59,15 @@ export function StyleGallery({ list, canEdit, busy, onDefault, onEdit, onDelete 
           {/* As tall as the window allows with the facts and buttons still in view under it. */}
           <StyleDetail style={shown} pictureClassName="md:w-[clamp(9rem,calc((100dvh_-_36rem)*9/16),18rem)]">
             <div className="space-y-2">
-              {canEdit && (isDefault ? (
+              {shown.locked ? <StyleOffer name={shown.name} /> : canEdit && (isDefault ? (
                 <p className="flex min-h-9 items-center gap-2 text-sm font-medium"><Check className="h-4 w-4 text-success" aria-hidden /> New clips use this style</p>
               ) : (
                 <Button className="w-full" disabled={busy} onClick={() => onDefault(shown.id)}>Use for new clips</Button>
               ))}
               <div className="flex gap-2">
-                <Button variant="outline" className="flex-1" disabled={busy} onClick={() => onEdit(shown)}>
+                {!shown.locked && <Button variant="outline" className="flex-1" disabled={busy} onClick={() => onEdit(shown)}>
                   {!canEdit ? 'See settings' : shown.builtIn ? 'Copy and change' : 'Change'}
-                </Button>
+                </Button>}
                 {canEdit && !shown.builtIn && <Button variant="ghost" disabled={busy} onClick={() => onDelete(shown)}>Delete</Button>}
               </div>
               {canEdit && isDefault && <Button variant="ghost" className="w-full text-muted-foreground" disabled={busy} onClick={() => onDefault(null)}>Use plain captions instead</Button>}

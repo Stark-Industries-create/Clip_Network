@@ -525,7 +525,7 @@ export const LANDING_PAGES: LandingPage[] = [
         ],
         bullets: [
           'AI moment picking from the full stream recording',
-          'Captions timed to each spoken word, in one of more than 50 editing styles',
+          `Captions timed to each spoken word, in ${FREE.editingStyles?.length} editing styles`,
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
           'Brand rule checks before anything posts',
           `Posting to ${POSTS_TO}`,
@@ -564,12 +564,12 @@ export const LANDING_PAGES: LandingPage[] = [
     blocks: [
       {
         heading: 'What the free plan includes',
-        paragraphs: ['Free makes the same clips as the paid plans. You start each one by pasting a link or uploading a file:'],
+        paragraphs: ['Free clips have the same quality as paid ones. You start each one by pasting a link or uploading a file:'],
         bullets: [
           `${FREE.monthlyClipLimit} clips a month`,
           `${FREE.monthlyAnalysisHours} hours of recordings checked a month, up to ${FREE.maxRecordingHours} hours per recording`,
           `${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social account`,
-          'AI moment picking, word-by-word captions in more than 50 editing styles, sound effects',
+          `AI moment picking, word-by-word captions in ${FREE.editingStyles?.length} editing styles, sound effects`,
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
           'Brand rule checks, the approval queue and posting',
           'No watermark and no logo on any clip',

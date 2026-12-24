@@ -3,8 +3,9 @@ import {
   applyStylePatch, BUILT_IN_EDITING_STYLES, BUILT_IN_STYLE_PREFIX, builtInEditingStyle, CAPTION_FONTS, CAPTION_ANIMATIONS,
   COLOR_PROFILES, LUT_IDS, DEFAULT_EDITING_STYLE_SPEC, EditingStylePatchSchema, EditingStyleSpecSchema, MATCH_STYLE_ID, matchedStyle, OUTPUT_FORMATS,
   PLAIN_STYLE_ID, SFX_PROFILES,
-  type EditingStylePatch, type EditingStyleSpec,
+  type EditingStylePatch, type EditingStyleSpec, type SaasPlanDefinition,
 } from '@clip-network/shared';
+import { planOf } from '../../billing-period.js';
 import { getHighlightLlmConfig } from '../../integrations/llm-highlights.js';
 
 /** A style ready to render with: built-in or saved, with its full settings. */
@@ -28,6 +29,36 @@ export async function resolveStyle(prisma: PrismaClient, workspaceId: string, id
   return row ? { id: row.id, name: row.name, spec: parseStyleSpec(row.specJson) } : null;
 }
 
+/** Whether new clips can use this style on the plan. Plain captions are on every plan. */
+export function styleOnPlan(plan: Pick<SaasPlanDefinition, 'editingStyles'>, id: string | null | undefined): boolean {
+  return !id || id === PLAIN_STYLE_ID || plan.editingStyles === null || plan.editingStyles.includes(id);
+}
+
+/** Stands for a style the workspace is about to make, when asking styleRefusal. */
+export const OWN_STYLE = 'own';
+
+/** The 402 answer when the workspace's plan does not include this style, or null when it does. */
+export async function styleRefusal(prisma: PrismaClient, workspaceId: string, id: string | null | undefined) {
+  if (!id || id === PLAIN_STYLE_ID) return null;
+  const plan = await planOf(prisma, workspaceId);
+  if (styleOnPlan(plan, id)) return null;
+  const name = builtInEditingStyle(id)?.name;
+  return {
+    success: false as const, errorCode: 'PLAN_LIMIT_REACHED' as const,
+    error: name ? `The ${name} style is part of Starter. Free has ${plan.editingStyles!.length} styles to pick from.` : 'Your own styles are part of Starter.',
+  };
+}
+
+/**
+ * A creator's or workspace's stored style as the plan allows it. A style chosen on a bigger plan stays stored, so an
+ * upgrade brings it back; until then its clips use the plan's first style.
+ */
+export async function storedStyleOnPlan(prisma: PrismaClient, workspaceId: string, id: string | null | undefined): Promise<string | null> {
+  if (!id || id === PLAIN_STYLE_ID) return id ?? null;
+  const plan = await planOf(prisma, workspaceId);
+  return styleOnPlan(plan, id) ? id : plan.editingStyles![0]!;
+}
+
 /**
  * The style a clip renders with. A clip keeps the style it was first rendered or edited with; otherwise
  * the creator's style applies, then the workspace default. A null spec means the plain caption preset.
@@ -44,7 +75,8 @@ export async function styleForClip(
   const workspace = runMatch || creatorStyleId ? null : await prisma.workspace.findUnique({
     where: { id: clip.workspaceId }, select: { defaultEditingStyleId: true },
   });
-  const style = await resolveStyle(prisma, clip.workspaceId, runMatch ? MATCH_STYLE_ID : creatorStyleId ?? workspace?.defaultEditingStyleId);
+  const style = await resolveStyle(prisma, clip.workspaceId, runMatch
+    ? MATCH_STYLE_ID : await storedStyleOnPlan(prisma, clip.workspaceId, creatorStyleId ?? workspace?.defaultEditingStyleId));
   if (style?.id === MATCH_STYLE_ID) {
     const highlight = clip.id ? await prisma.highlight.findUnique({ where: { clipId: clip.id }, select: { category: true } }) : null;
     const matched = matchedStyle(highlight?.category, clip.contentType);
@@ -54,17 +86,22 @@ export async function styleForClip(
 }
 
 export async function listStyles(prisma: PrismaClient, workspaceId: string) {
-  const [rows, workspace] = await Promise.all([
+  const [rows, workspace, plan] = await Promise.all([
     prisma.editingStyle.findMany({ where: { workspaceId }, orderBy: { name: 'asc' } }),
     prisma.workspace.findUnique({ where: { id: workspaceId }, select: { defaultEditingStyleId: true } }),
+    planOf(prisma, workspaceId),
   ]);
+  const stored = workspace?.defaultEditingStyleId ?? null;
   return {
-    builtIn: BUILT_IN_EDITING_STYLES.map((style) => ({ ...style, builtIn: true })),
+    builtIn: BUILT_IN_EDITING_STYLES.map((style) => ({ ...style, builtIn: true, locked: !styleOnPlan(plan, style.id) })),
     custom: rows.map((row) => ({
       id: row.id, name: row.name, description: row.description, instructions: row.instructions, spec: parseStyleSpec(row.specJson),
-      builtIn: false, updatedAt: row.updatedAt,
+      builtIn: false, locked: !styleOnPlan(plan, row.id), updatedAt: row.updatedAt,
     })),
-    defaultStyleId: workspace?.defaultEditingStyleId ?? null,
+    // What new clips really use now (storedStyleOnPlan).
+    defaultStyleId: styleOnPlan(plan, stored) ? stored : plan.editingStyles![0]!,
+    /** Whether the workspace can keep styles of its own. */
+    ownStyles: styleOnPlan(plan, OWN_STYLE),
   };
 }
 

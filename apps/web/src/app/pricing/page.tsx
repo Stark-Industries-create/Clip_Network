@@ -33,7 +33,7 @@ const COMPARED: { name: string; value: (plan: PlanDef) => React.ReactNode }[] = 
   { name: 'Social accounts', value: (p) => p.maxSocialAccounts },
   { name: 'Clips made at a time', value: (p) => clipsAtOnceFor(p.id) },
   { name: 'API keys', value: (p) => p.apiKeysAllowed },
-  { name: 'All editing styles', value: included },
+  { name: 'Editing styles', value: (p) => p.editingStyles?.length ?? 'All, and your own' },
   { name: 'No watermark', value: included },
   { name: 'Brand checks and approval', value: included },
 ];

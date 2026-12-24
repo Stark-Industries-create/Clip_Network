@@ -35,8 +35,16 @@ export interface SaasPlanDefinition {
    * time. Free makes the same clips, one pasted link at a time.
    */
   automation: boolean;
+  /** The editing styles new clips can use, by id. Null is every style, and the workspace's own. */
+  editingStyles: readonly string[] | null;
   highlighted?: boolean;
 }
+
+/**
+ * The styles on Free: one for each kind of video people bring most, and one that suits anything. The first is what a
+ * clip gets when the style chosen earlier is not on the plan any more.
+ */
+export const FREE_EDITING_STYLES = ['builtin:viral-pace', 'builtin:podcast-premium', 'builtin:gaming', 'builtin:clean-minimal'] as const;
 
 export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
   FREE: {
@@ -54,9 +62,10 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 1,
     liveClipping: false,
     automation: false,
+    editingStyles: FREE_EDITING_STYLES,
     features: [
       'Clip any video you paste or upload',
-      'Every editing style, full quality, no watermark',
+      `${FREE_EDITING_STYLES.length} editing styles, full quality, no watermark`,
       'Post to one account when you are ready',
     ],
   },
@@ -75,7 +84,9 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 3,
     liveClipping: true,
     automation: true,
+    editingStyles: null,
     features: [
+      'Every editing style, and your own',
       'New streams clipped automatically',
       'Autopilot and scheduled posts',
       'Ahead of Free in the queue',
@@ -97,6 +108,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     highlighted: true,
     liveClipping: true,
     automation: true,
+    editingStyles: null,
     features: [
       'Everything in Starter',
       'Makes 2 clips at a time',
@@ -118,6 +130,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 50,
     liveClipping: true,
     automation: true,
+    editingStyles: null,
     features: [
       'Everything in Pro',
       'Makes 4 clips at a time',
@@ -137,7 +150,7 @@ export const FREE_PLAN_CHANGE = {
 
 /** Free as it was before FREE_PLAN_CHANGE. */
 export const PREVIOUS_FREE_PLAN: SaasPlanDefinition = {
-  ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxCreators: 2, maxSocialAccounts: 2, automation: true,
+  ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxCreators: 2, maxSocialAccounts: 2, automation: true, editingStyles: null,
 };
 
 /** The plan a workspace has now, by its stored tier and when it signed up. An unknown tier gets Free. */

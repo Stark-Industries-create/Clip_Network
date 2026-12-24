@@ -1,7 +1,7 @@
 import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
 import { seriesAutopilotEnabled } from '../discovery/series-planner.js';
 import { planRecordingSeries } from './clip-series.js';
-import { resolveStyle } from './editing-styles.js';
+import { resolveStyle, storedStyleOnPlan } from './editing-styles.js';
 import { signalFit } from './signal.js';
 import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
@@ -1317,7 +1317,7 @@ export async function prepareMoments(prisma: PrismaClient, storage: S3StorageCon
   const valuation = await valuationContext(prisma, workspaceId, creator.id);
   const runStyle = parseRunStyle(source.runStyleJson);
   const selectedStyle = await resolveStyle(prisma, workspaceId, runStyle.editingStyleId);
-  const rankingStyle = selectedStyle ?? await resolveStyle(prisma,workspaceId,creator.editingStyleId);
+  const rankingStyle = selectedStyle ?? await resolveStyle(prisma, workspaceId, await storedStyleOnPlan(prisma, workspaceId, creator.editingStyleId));
   const rules = rankingStyle?.spec.templates?.sequence;
   const ruleHooks = ruleHookScores(highlights, manifest.peaks);
   // Loud moments a second over all that was analysed: a loud stream's clips are measured against that stream.

@@ -7,6 +7,7 @@ import {
   COLOR_PROFILES, LUT_IDS, LUT_LABELS, NO_TEMPLATES, SFX_PROFILE_LABELS, SFX_PROFILES, TRANSITION_LABELS,
   TRANSITIONS, type CaptionLook, type EditingStyleSpec,
 } from '@clip-network/shared';
+import { PlanOffer } from '@/components/PlanOffer';
 import { Button } from '@/components/ui/button';
 import { Select as UiSelect } from '@/components/ui/select';
 import { Slider } from '@/components/ui/slider';
@@ -16,7 +17,7 @@ import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 
 export interface StyleChoice { id: string | null; spec: EditingStyleSpec | null }
-export interface StyleOption { id: string; name: string; description?: string | null; spec: EditingStyleSpec }
+export interface StyleOption { id: string; name: string; description?: string | null; spec: EditingStyleSpec; locked?: boolean }
 
 type Tab = 'captions' | 'elements' | 'text' | 'crop' | 'colour' | 'audio';
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
@@ -183,7 +184,9 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
         {tab === 'crop' && crop}
         {tab !== 'captions' && tab !== 'text' && tab !== 'crop' && !spec && <div className="space-y-3"><p className="text-muted-foreground">These settings belong to a style.</p><Button size="sm" variant="secondary" onClick={() => setTab('captions')}>Choose a style</Button></div>}
       </fieldset>
-      {editable && spec && tab === 'captions' && (
+      {editable && spec && tab === 'captions' && (presets.some((p) => p.locked) ? (
+        <div className="border-t border-border p-3"><PlanOffer>Saving a look for other clips is part of Starter.</PlanOffer></div>
+      ) : (
         <form className="space-y-1.5 border-t border-border p-3" onSubmit={(e) => {
           e.preventDefault();
           if (saveName.trim().length < 2) return;
@@ -198,7 +201,7 @@ export function ToolRail({ style, presets, editable, onChange, onSave, crop, tex
           </div>
           {saveState && <p className="text-muted-foreground" aria-live="polite">{saveState}</p>}
         </form>
-      )}
+      ))}
       </div>
     </div>
   );

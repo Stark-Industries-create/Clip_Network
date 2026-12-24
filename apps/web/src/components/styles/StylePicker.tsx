@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Check, LayoutGrid } from 'lucide-react';
+import { Check, LayoutGrid, Lock } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,7 +10,8 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { styleFacts, styleStory, type EditingStyle, type EditingStyleList } from '@/lib/editing-style';
-import { groupStyles } from '@/lib/run-style';
+import { StyleOffer } from '@/components/PlanOffer';
+import { styleTabs } from '@/lib/run-style';
 import { cn } from '@/lib/utils';
 import { StylePicture } from './StylePicture';
 
@@ -53,6 +54,11 @@ export function StyleTile({ style, label = style.name, selected, onSelect, disab
       <span className={cn('relative block overflow-hidden rounded-lg ring-1 transition-shadow duration-150 motion-reduce:transition-none',
         selected ? 'ring-2 ring-foreground' : 'ring-border group-hover:ring-foreground/40')}>
         <StylePicture style={style} active={active} autoPlay={autoPlay} closeUp />
+        {style.locked && (
+          <span className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 text-[11px] font-medium text-white">
+            <Lock className="h-3 w-3" aria-hidden /> Starter
+          </span>
+        )}
         {selected && (
           <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-foreground text-background">
             <Check className="h-3 w-3" aria-hidden />
@@ -94,15 +100,12 @@ export function StyleDetail({ style, children, pictureClassName }: { style: Edit
 /**
  * Every style with its example, by kind, and the one being looked at large beside them with all it does. `children` draws
  * the button under it. Opens on `value`; `labelFor` can add a word to a name, such as "Current: ".
- * `compact` keeps the pictures small enough for the button to stay in view inside a page section.
+ * The large example is kept small enough for the button under it to stay in view. `compact` fits a page section.
  */
 export function StyleBrowser({ list, value, labelFor, compact = false, children }: {
   list: EditingStyleList; value: string; labelFor?: (style: EditingStyle) => string; compact?: boolean; children: (shown: EditingStyle) => React.ReactNode;
 }) {
-  const groups = [
-    ...(list.custom.length ? [{ label: 'Your styles', styles: list.custom }] : []),
-    ...groupStyles(list.builtIn),
-  ];
+  const groups = styleTabs(list);
   const [picked, setPicked] = useState('');
   const [looking, setLooking] = useState('');
   const detail = useRef<HTMLDivElement>(null);
@@ -127,9 +130,9 @@ export function StyleBrowser({ list, value, labelFor, compact = false, children 
       </ToggleGroup>
       <div className="mt-5 grid gap-6 md:grid-cols-[minmax(0,1fr)_17rem] md:items-start">
         <div ref={detail} className="scroll-mt-20 md:sticky md:top-5 md:order-2">
-          <StyleDetail style={shown} pictureClassName={compact ? 'md:w-44' : undefined}>{children(shown)}</StyleDetail>
+          <StyleDetail style={shown} pictureClassName="md:w-44">{children(shown)}</StyleDetail>
         </div>
-        <ul className={cn('grid grid-cols-2 content-start gap-x-4 gap-y-5 sm:grid-cols-3', compact && 'xl:grid-cols-4')}>
+        <ul className={cn('grid grid-cols-2 content-start gap-x-4 gap-y-5 sm:grid-cols-3', compact && 'xl:grid-cols-2')}>
           {current.styles.map((style) => (
             <li key={style.id}><StyleTile style={style} label={labelFor?.(style)} selected={style.id === shown.id} onSelect={() => look(style.id)} autoPlay /></li>
           ))}
@@ -147,16 +150,16 @@ function StyleDialog({ list, value, onChange, open, onClose }: StyleChoice & { l
       description="Examples use stock footage and sample words, edited by the same engine as your clips."
       footer={<>
         {value && <Button size="sm" variant="ghost" onClick={() => pick('')}>Use my default</Button>}
-        <Button size="sm" variant="ghost" asChild><Link href="/styles">Make your own</Link></Button>
+        {list.ownStyles !== false && <Button size="sm" variant="ghost" asChild><Link href="/styles">Make your own</Link></Button>}
         <Button size="sm" variant="outline" onClick={onClose}>Close</Button>
       </>}>
       {open && (
         <StyleBrowser list={list} value={value}>
-          {(shown) => (
+          {(shown) => (shown.locked ? <StyleOffer name={shown.name} /> : (
             <Button size="sm" className="w-full" onClick={() => pick(shown.id, shown)}>
               {shown.id === value ? 'Keep this style' : 'Use this style'}
             </Button>
-          )}
+          ))}
         </StyleBrowser>
       )}
     </Dialog>
@@ -174,7 +177,9 @@ export function StylePicker({ value, onChange, disabled }: StyleChoice) {
   if (failed) return <Failed retry={retry} />;
   const chosen = all.find((style) => style.id === value);
   const saved = all.find((style) => style.id === list?.defaultStyleId);
-  const first = FIRST_STYLES.flatMap((id) => all.find((style) => style.id === id) ?? []);
+  const onPlan = list?.builtIn.filter((style) => !style.locked) ?? [];
+  // A plan with a few styles shows exactly those.
+  const first = list && onPlan.length < list.builtIn.length ? onPlan : FIRST_STYLES.flatMap((id) => all.find((style) => style.id === id) ?? []);
   // A style picked in the dialog takes the first place, so the choice is always in view.
   const row = [...new Set([...(saved ? [saved] : []), ...(chosen ? [chosen] : []), ...first])].slice(0, 4);
   if (chosen && !first.includes(chosen) && chosen !== saved) row.sort((a, b) => Number(b === chosen) - Number(a === chosen));

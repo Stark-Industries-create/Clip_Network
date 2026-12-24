@@ -26,7 +26,7 @@ describe('planNotice', () => {
 
   it('tells early Free workspaces what changes until the day it does', () => {
     const early = workspace({ planChangesAt: '2027-01-01T00:00:00Z' });
-    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toContain('Free changes on January 1');
+    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toMatch(/^Free changes on January 1\. .*4 editing styles\. The other styles, /);
     expect(planNotice(early, FALLBACK_PLANS, new Date('2027-01-01T00:00:00Z'))).toBeNull();
   });
 });

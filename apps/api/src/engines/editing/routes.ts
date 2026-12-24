@@ -31,7 +31,7 @@ import {
   LayoutModeSchema,
   isClipDislikeReason,
 } from '@clip-network/shared';
-import { planStyle, resolveStyle, styleForClip } from './editing-styles.js';
+import { planStyle, resolveStyle, styleForClip, styleRefusal } from './editing-styles.js';
 import {
   alignTranscriptToSpeechWindows,
   assToWebVtt,
@@ -255,6 +255,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (d.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, d.editingStyleId))) {
       return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
     }
+    const styleLimit = await styleRefusal(prisma, ctx.workspaceId, d.editingStyleId);
+    if (styleLimit) return reply.status(402).send(styleLimit);
     const urlCheck = await assertPublicUrl(d.channelUrl);
     if (!urlCheck.safe) {
       return reply.status(400).send({
@@ -388,6 +390,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (body.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, body.editingStyleId))) {
       return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
     }
+    // The settings form sends the style it opened with, so only a new choice is checked.
+    const styleLimit = body.editingStyleId === existing.editingStyleId ? null : await styleRefusal(prisma, ctx.workspaceId, body.editingStyleId);
+    if (styleLimit) return reply.status(402).send(styleLimit);
     if (body.channelUrl !== undefined && (!(await assertPublicUrl(body.channelUrl)).safe ||!isCreatorPlatformUrl(existing.platform, body.channelUrl))) {
       return reply.status(400).send({ success: false, errorCode: 'CHANNEL_URL_PLATFORM', error: `Use a ${PLATFORM_NAMES[existing.platform] ?? existing.platform} channel link for this creator.` });
     }
@@ -1552,6 +1557,9 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     } else if (input.edits.editingStyleId) {
       const found = await resolveStyle(prisma, ctx.workspaceId, input.edits.editingStyleId);
       if (!found) return reply.status(400).send({ success: false, error: 'That editing style no longer exists. Pick another one.' });
+      // A clip keeps the style it already has, whatever the plan is now.
+      const refused = found.id === clip.editingStyleId ? null : await styleRefusal(prisma, ctx.workspaceId, found.id);
+      if (refused) return reply.status(402).send(refused);
       style = { id: found.id, spec: found.spec };
     }
     // A look tuned in the editor: copied as it is, kept under the style it started from.

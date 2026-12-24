@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Lock } from 'lucide-react';
 import type { CaptionLook } from '@clip-network/shared';
 import { Button } from '@/components/ui/button';
+import { PlanOffer } from '@/components/PlanOffer';
 import { StylePicture, styleExample } from '@/components/styles/StylePicture';
 import { cn } from '@/lib/utils';
 import type { StyleOption } from './ToolRail';
@@ -24,7 +25,7 @@ const FALLBACK: Record<CaptionLook['font'], string> = {
   'Instrument Serif': 'serif',
 };
 
-interface Tile { id: string; name: string; description?: string | null; captions: CaptionLook | null; option?: StyleOption; pick: () => void }
+interface Tile { id: string; name: string; description?: string | null; captions: CaptionLook | null; locked?: boolean; option?: StyleOption; pick: () => void }
 
 /**
  * The caption looks as a grid of small previews: the first six, with "More styles" for the rest. The chosen
@@ -39,9 +40,17 @@ export function StylePresetGrid({ presets, selectedId, plainSelected, onPick, on
 }) {
   const [showAll, setShowAll] = useState(false);
   const [pointed, setPointed] = useState<string | null>(null);
+  // A style that is not on the plan, once pressed: the offer shows instead of using it.
+  const [wanted, setWanted] = useState<string | null>(null);
+  // The styles the plan has come first; the one the clip was made with can always be picked again.
+  const ordered = [...presets].sort((a, b) => Number(Boolean(a.locked)) - Number(Boolean(b.locked)));
   const tiles: Tile[] = [
-    ...presets.map((option) => ({ id: option.id, name: option.name, description: option.description, captions: option.spec.captions, option, pick: () => onPick(option) })),
-    { id: 'plain', name: 'Plain captions', description: 'The clip’s own caption preset, with no style.', captions: null, pick: onPlain },
+    ...ordered.map((option) => {
+      const locked = Boolean(option.locked) && option.id !== selectedId;
+      return { id: option.id, name: option.name, description: option.description, captions: option.spec.captions, option, locked,
+        pick: () => { setWanted(locked ? option.name : null); if (!locked) onPick(option); } };
+    }),
+    { id: 'plain', name: 'Plain captions', description: 'The clip’s own caption preset, with no style.', captions: null, pick: () => { setWanted(null); onPlain(); } },
   ];
   const isSelected = (tile: Tile) => (tile.captions ? !plainSelected && selectedId === tile.id : plainSelected);
   const chosen = tiles.findIndex(isSelected);
@@ -58,16 +67,22 @@ export function StylePresetGrid({ presets, selectedId, plainSelected, onPick, on
             <button key={tile.id} type="button" aria-pressed={on} title={tile.description ?? undefined} onClick={tile.pick}
               onPointerEnter={() => setPointed(tile.id)} onPointerLeave={() => setPointed(null)} onFocus={() => setPointed(tile.id)} onBlur={() => setPointed(null)}
               className="group min-w-0 text-left focus-visible:outline-hidden">
-              <span className={cn('block overflow-hidden rounded-md ring-offset-2 ring-offset-background group-focus-visible:ring-2 group-focus-visible:ring-ring', on && 'ring-2 ring-foreground')}>
+              <span className={cn('relative block overflow-hidden rounded-md ring-offset-2 ring-offset-background group-focus-visible:ring-2 group-focus-visible:ring-ring', on && 'ring-2 ring-foreground')}>
                 {tile.option && styleExample(tile.option.id)
                   ? <StylePicture style={tile.option} active={pointed === tile.id} />
                   : <span className="flex aspect-[9/16] items-end bg-[#111110] [&>*]:w-full"><CaptionPreview captions={tile.captions} /></span>}
+                {tile.locked && (
+                  <span className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded bg-black/75 text-white">
+                    <Lock className="h-3 w-3" aria-hidden /><span className="sr-only">Part of Starter</span>
+                  </span>
+                )}
               </span>
               <span className={cn('mt-1.5 block truncate text-xs', on ? 'font-medium text-foreground' : 'text-muted-foreground')}>{tile.name}</span>
             </button>
           );
         })}
       </div>
+      {wanted && <div role="status"><PlanOffer>{wanted} is part of Starter.</PlanOffer></div>}
       {tiles.length > FIRST && (
         <Button type="button" size="sm" variant="ghost" aria-expanded={showAll} aria-controls="style-tiles" onClick={() => setShowAll((v) => !v)} className="w-full">
           {showAll ? 'Fewer styles' : `More styles (${tiles.length - FIRST})`}

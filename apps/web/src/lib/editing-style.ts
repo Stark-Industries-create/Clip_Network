@@ -167,12 +167,16 @@ export interface EditingStyle {
   instructions?: string | null;
   spec: EditingStyleSpec;
   builtIn: boolean;
+  /** Not on the workspace's plan: it can be looked at, not used for new clips. */
+  locked?: boolean;
 }
 
 export interface EditingStyleList {
   builtIn: EditingStyle[];
   custom: EditingStyle[];
   defaultStyleId: string | null;
+  /** False when the plan has no styles of the workspace's own. */
+  ownStyles?: boolean;
 }
 
 /**

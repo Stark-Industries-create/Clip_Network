@@ -53,6 +53,8 @@ export interface PlanDef {
   monthlyClipLimit: number;
   monthlyAnalysisHours?: number;
   automation?: boolean;
+  /** The styles on the plan, by id; null is every style. */
+  editingStyles?: readonly string[] | null;
   maxCreators: number;
   maxSocialAccounts: number;
   apiKeysAllowed: number;

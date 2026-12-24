@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { PlatformIcon, ProfilePhoto } from '@/components/ui/profile-photo';
 import { AppShell } from '@/components/layout/AppShell';
+import { PlanOffer } from '@/components/PlanOffer';
 import { PostingRuleEditor } from '@/components/PostingRuleEditor';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type ClipJob, type Creator, type RouteRule, type SocialAccount } from '@/lib/saas-types';
@@ -311,9 +312,11 @@ export default function CreatorDetailPage() {
                     onChange={(e) => setEditingStyleId(e.target.value)}
                   >
                     <option value="">Workspace default</option>
-                    {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
+                    {styles.filter((style) => !style.locked || style.id === editingStyleId).map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
                   </Select>
-                  <p className="text-xs text-muted-foreground">Applies to new clips.</p>
+                  {styles.some((style) => style.locked)
+                    ? <PlanOffer>Applies to new clips. Every other style is part of Starter.</PlanOffer>
+                    : <p className="text-xs text-muted-foreground">Applies to new clips.</p>}
                 </div>
                 <div className="flex items-center justify-between pt-1">
                   <Label htmlFor="auto-monitor">Watch channel for new videos</Label>

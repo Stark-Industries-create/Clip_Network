@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { PlanOffer } from '@/components/PlanOffer';
 import { API_BASE, apiRequest } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
 import { PLAIN_STYLE_ID, summarizeStyle, type EditingStyle, type EditingStyleList } from '@/lib/editing-style';
@@ -288,9 +289,10 @@ export function ClipEditor({ clip, busyElsewhere, onQueued }: {
           <Select id="edit-editing-style" className="h-9 w-full rounded-md border border-border bg-background px-2 text-sm" value={styleId}
             onChange={(e) => setStyleId(e.target.value)}>
             <option value={PLAIN_STYLE_ID}>Plain captions (no style)</option>
-            {styles.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
+            {styles.filter((style) => !style.locked || style.id === styleId).map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
             {styleId !== PLAIN_STYLE_ID && !styles.some((style) => style.id === styleId) && <option value={styleId}>Current style</option>}
           </Select>
+          {styles.some((style) => style.locked) && <PlanOffer>Every other style is part of Starter.</PlanOffer>}
         </div>
         {styleId === PLAIN_STYLE_ID ? (
           <div className="space-y-1">

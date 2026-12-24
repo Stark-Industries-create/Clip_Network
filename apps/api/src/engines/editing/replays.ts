@@ -2,7 +2,7 @@ import { createCreatorWithinPlan } from './creator-limit.js';
 import type { FastifyInstance } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { ContentStrategySchema, parseRunStyle, SpokenLanguageSchema, planFor, RunStyleSchema, STRATEGY_MODES, type RunStyle } from '@clip-network/shared';
-import { resolveStyle } from './editing-styles.js';
+import { resolveStyle, styleRefusal } from './editing-styles.js';
 import { resolveStrategy } from '../discovery/strategy.js';
 
 /**
@@ -271,6 +271,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (style?.success && style.data.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, style.data.editingStyleId))) {
       return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
     }
+    const styleLimit = await styleRefusal(prisma, ctx.workspaceId, style?.success ? style.data.editingStyleId : null);
+    if (styleLimit) return reply.status(402).send(styleLimit);
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     // The spoken language picked for this run; "auto" or nothing leaves the creator's setting.
     const languageInput = (request.body as { spokenLanguage?: unknown } | null)?.spokenLanguage;
@@ -444,6 +446,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (style?.success && style.data.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, style.data.editingStyleId))) {
       return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
     }
+    const styleLimit = await styleRefusal(prisma, ctx.workspaceId, style?.success ? style.data.editingStyleId : null);
+    if (styleLimit) return reply.status(402).send(styleLimit);
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig(true);
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
@@ -511,6 +515,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (style?.success && style.data.editingStyleId && !(await resolveStyle(prisma, ctx.workspaceId, style.data.editingStyleId))) {
       return reply.status(400).send({ success: false, error: 'Choose an available editing style.' });
     }
+    const styleLimit = await styleRefusal(prisma, ctx.workspaceId, style?.success ? style.data.editingStyleId : null);
+    if (styleLimit) return reply.status(402).send(styleLimit);
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
@@ -799,6 +805,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       const row = await prisma.editingStyle.findUnique({ where: { id: clip.editingStyleId }, select: { workspaceId: true } });
       if (!row || row.workspaceId === ctx.workspaceId) styleId = clip.editingStyleId;
     }
+    const refused = await styleRefusal(prisma, ctx.workspaceId, styleId);
+    if (refused) return reply.status(402).send(refused);
     await prisma.creatorAccount.update({
       where: { id: clip.creatorId },
       data: {
