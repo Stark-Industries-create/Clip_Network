@@ -133,8 +133,9 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
         prisma.session.deleteMany({ where: { userId: existing.id } }),
         prisma.user.update({
           where: { id: existing.id },
-          // Their two-step sign-in goes too, or it would lock the real owner out.
+          // Their two-step sign-in goes too, or it would lock the real owner out; the owner accepts the terms anew.
           data: {
+            termsAcceptedAt: new Date(0),
             emailVerifiedAt: new Date(), emailVerificationToken: null, passwordHash: hashPassword(generateOpaqueToken(32)),
             totpSecretEncrypted: null, totpEnabledAt: null, totpLastUsedStep: null, totpRecoveryCodesJson: null,
           },
@@ -171,7 +172,8 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
       const user = await tx.user.create({ data: {
         // No password is set; a random hash keeps password login closed until the user sets one by reset.
         email, name, passwordHash: hashPassword(generateOpaqueToken(32)), systemRole: 'USER',
-        emailVerifiedAt: new Date(), termsAcceptedAt: new Date(), onboardingCompleted: false, onboardingStep: 1,
+        // Not accepted yet (the column cannot be empty): the app shows the terms box before anything else.
+        emailVerifiedAt: new Date(), termsAcceptedAt: new Date(0), onboardingCompleted: false, onboardingStep: 1,
         signupCountry: sessionData.country, ...attribution,
       } });
       const workspace = await tx.workspace.create({ data: {

@@ -7,16 +7,15 @@ import { Check, Link2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Checkbox } from '@/components/ui/checkbox';
 import { AuthFrame } from '@/components/auth/AuthShowcase';
 import { PasswordInput } from '@/components/auth/PasswordInput';
+import { TermsCheckbox } from '@/components/auth/TermsCheckbox';
 import { GoogleSignInButton } from '@/components/GoogleSignInButton';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest, type SaasUser, type SaasWorkspace } from '@/lib/saas-types';
 import { checkoutHref, parsePlanParam, rememberPlan, takePendingPlan, type PaidPlan } from '@/lib/upgrade';
 import { PosterTitle } from '@/components/brand/Poster';
 import { useWaitlistMode, WaitlistForm } from '@/components/auth/WaitlistForm';
-import { hrefFor } from '@/lib/hosts';
 import { countSiteStep } from '@/lib/site-steps';
 import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 import { Alert } from '@/components/ui/alert';
@@ -146,7 +145,6 @@ export default function RegisterPage() {
 
           <GoogleSignInButton
             label="Sign up with Google"
-            note={<>This also accepts the <Link href={hrefFor('/terms')} className="underline">Terms</Link> and <Link href={hrefFor('/privacy')} className="underline">Privacy Policy</Link>.</>}
           />
           <form onSubmit={onSubmit} className="space-y-3.5">
             <fieldset disabled={!hydrated} className="space-y-3 min-w-0">
@@ -171,19 +169,7 @@ export default function RegisterPage() {
                 </ul>
               </div>
 
-              <label htmlFor="terms" className="flex items-start gap-2 text-xs text-muted-foreground pt-1">
-                <Checkbox
-                  id="terms"
-                  required
-                  checked={termsAccepted}
-                  onChange={(e) => setTermsAccepted(e.target.checked)}
-                  className="mt-0.5"
-                />
-                <span>
-                  I accept the <Link href={hrefFor('/terms')} className="underline">Terms of Service</Link> and{' '}
-                  <Link href={hrefFor('/privacy')} className="underline">Privacy Policy</Link>.
-                </span>
-              </label>
+              <TermsCheckbox checked={termsAccepted} onChange={setTermsAccepted} />
 
               <Button type="submit" className="h-11 w-full" pending={busy}>
                 {busy ? 'Creating account…' : 'Create account'}

@@ -16,6 +16,9 @@ import {
   InviteMemberRequestSchema,
   LoginRequestSchema,
   NotificationPreferencesSchema,
+  AcceptTermsRequestSchema,
+  hasAcceptedTerms,
+  TERMS_UPDATED_AT,
   RegisterRequestSchema,
   ResetPasswordRequestSchema,
   SAAS_PLANS,
@@ -726,6 +729,7 @@ export function buildServer(prisma: PrismaClient, options: {
           name: user.name,
           systemRole: user.systemRole,
           status: user.status,
+          termsAccepted: hasAcceptedTerms(user.termsAcceptedAt),
           emailVerified: Boolean(user.emailVerifiedAt),
           onboardingCompleted: user.onboardingCompleted,
           onboardingStep: user.onboardingStep,
@@ -746,6 +750,20 @@ export function buildServer(prisma: PrismaClient, options: {
         })).map((m) => ({ id: m.workspace.id, name: m.workspace.name, role: m.role })),
       },
     };
+  });
+
+  // The app asks for this once after sign-in: from new Google accounts, and from everyone when the terms change.
+  app.post('/api/v1/auth/accept-terms', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'CLIENT');
+    if (!ctx) return;
+    // Only the person can accept, not a script holding their API key.
+    if (ctx.authMethod !== 'SESSION') return reply.status(403).send({ success: false, error: 'Sign in to accept the terms.' });
+    if (!AcceptTermsRequestSchema.safeParse(request.body).success) {
+      return reply.status(400).send({ success: false, error: 'You must accept the Terms of Service and Privacy Policy.' });
+    }
+    await prisma.user.update({ where: { id: ctx.userId }, data: { termsAcceptedAt: new Date() } });
+    await logAudit('TERMS_ACCEPTED', 'User', ctx.userId, { termsUpdatedAt: TERMS_UPDATED_AT }, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { termsAccepted: true } };
   });
 
   app.post('/api/v1/auth/forgot-password', async (request, reply) => {

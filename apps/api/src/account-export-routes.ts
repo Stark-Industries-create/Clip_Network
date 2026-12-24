@@ -28,7 +28,7 @@ export async function buildAccountExport(prisma: PrismaClient, userId: string, n
     },
   });
   if (!user) return null;
-  const { notificationPrefsJson, ...profile } = user;
+  const { notificationPrefsJson, termsAcceptedAt, ...profile } = user;
   const [memberships, sessions, apiKeys, supportTickets, notifications, auditEntries] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { userId }, select: { role: true, createdAt: true, workspace: { select: { id: true, name: true, slug: true } } },
@@ -132,7 +132,8 @@ export async function buildAccountExport(prisma: PrismaClient, userId: string, n
   return {
     exportedAt: now.toISOString(),
     format: 'clip-network-account-export/1',
-    profile: { ...profile, notificationPreferences: parseJson(notificationPrefsJson) },
+    // The epoch stands for "not accepted yet" (google-auth.ts).
+    profile: { ...profile, termsAcceptedAt: termsAcceptedAt.getTime() ? termsAcceptedAt : null, notificationPreferences: parseJson(notificationPrefsJson) },
     memberships: memberships.map((m) => ({ role: m.role, since: m.createdAt, workspace: m.workspace })),
     sessions,
     apiKeys,

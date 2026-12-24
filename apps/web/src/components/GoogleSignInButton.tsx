@@ -16,7 +16,7 @@ function GoogleMark() {
 }
 
 /** "Continue with Google". Hidden until the platform admin has set up Google sign-in. */
-export function GoogleSignInButton({ label = 'Continue with Google', note }: { label?: string; note?: React.ReactNode }) {
+export function GoogleSignInButton({ label = 'Continue with Google' }: { label?: string }) {
   const [enabled, setEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -49,7 +49,6 @@ export function GoogleSignInButton({ label = 'Continue with Google', note }: { l
         <GoogleMark /> {busy ? 'Opening Google…' : label}
       </Button>
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
-      {note && <p className="text-center text-xs text-muted-foreground">{note}</p>}
       <div className="flex items-center gap-3 text-[11px] uppercase text-muted-foreground">
         <span className="h-px flex-1 bg-border" /> or <span className="h-px flex-1 bg-border" />
       </div>

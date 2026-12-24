@@ -1206,6 +1206,19 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       expect(login.json().data.created).toBe(false);
       const headers = { authorization: `Bearer ${login.json().data.token}` };
 
+      // A Google account has not accepted the terms until its owner ticks the box.
+      const accepted = async () => (await app.inject({ url: '/api/v1/auth/me', headers })).json().data.user.termsAccepted;
+      expect(await accepted()).toBe(false);
+      const acceptTerms = (termsAccepted: boolean) => app.inject({ method: 'POST', url: '/api/v1/auth/accept-terms', headers, payload: { termsAccepted } });
+      expect((await acceptTerms(false)).statusCode).toBe(400);
+      expect(await accepted()).toBe(false);
+      expect((await acceptTerms(true)).statusCode).toBe(200);
+      expect(await accepted()).toBe(true);
+      // Someone who accepted an older version is asked again.
+      await prisma.user.update({ where: { email: 'gina@example.test' }, data: { termsAcceptedAt: new Date('2026-12-01T00:00:00Z') } });
+      expect(await accepted()).toBe(false);
+      expect((await app.inject({ method: 'POST', url: '/api/v1/auth/accept-terms', payload: { termsAccepted: true } })).statusCode).toBe(401);
+
       const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: {
         handle: 'gina', displayName: 'Gina', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@gina',
       } });

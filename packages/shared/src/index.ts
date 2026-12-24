@@ -259,6 +259,13 @@ export function planKindCaps(plan: Pick<SaasPlanDefinition, 'workerConcurrency'>
   return { ANALYZE: 1, RENDER: Math.max(1, plan.workerConcurrency) };
 }
 
+/**
+ * When the current Terms of Service took effect. Anyone who accepted before this is asked once more, so move it
+ * (never into the future) only when the terms page really changes.
+ */
+export const TERMS_UPDATED_AT = '2026-12-24T17:20:00Z';
+export const hasAcceptedTerms = (acceptedAt: Date) => acceptedAt.getTime() >= Date.parse(TERMS_UPDATED_AT);
+
 export const RegisterRequestSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(180),
@@ -274,6 +281,8 @@ export const RegisterRequestSchema = z.object({
   }),
 });
 export type RegisterRequest = z.infer<typeof RegisterRequestSchema>;
+
+export const AcceptTermsRequestSchema = RegisterRequestSchema.pick({ termsAccepted: true });
 
 export const LoginRequestSchema = z.object({
   email: z.string().trim().email(),

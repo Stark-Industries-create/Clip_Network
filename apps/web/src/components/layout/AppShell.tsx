@@ -15,6 +15,7 @@ import { AnnouncementBar } from '@/components/layout/AnnouncementBar';
 import { QuickJump } from '@/components/layout/QuickJump';
 import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { needsTerms, TermsStep } from '@/components/auth/TermsStep';
 import { showsNewClip } from '@/components/layout/new-clip';
 
 export type BreadcrumbStep = { label: string; href?: string };
@@ -131,6 +132,8 @@ export function AppShell({
       </div>
     );
   }
+
+  if (needsTerms(user, pathname ?? '')) return <TermsStep />;
 
   if (requireSuperAdmin && user.systemRole !== 'SUPER_ADMIN') {
     return null;

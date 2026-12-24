@@ -13,6 +13,8 @@ export interface SaasUser {
   emailVerified: boolean;
   onboardingCompleted: boolean;
   onboardingStep: number;
+  /** False until the current terms are accepted (TermsStep). Missing on sign-in answers; /auth/me has it. */
+  termsAccepted?: boolean;
 }
 
 export interface SaasWorkspace {

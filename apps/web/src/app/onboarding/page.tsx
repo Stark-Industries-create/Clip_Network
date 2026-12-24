@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { needsTerms, TermsStep } from '@/components/auth/TermsStep';
 import { PlatformIcon } from '@/components/ui/profile-photo';
 import { parseChannelLink } from '@/lib/channel-link';
 import { ReplayStart, looksLikeReplay } from '@/components/ReplayStart';
@@ -106,6 +107,7 @@ export default function OnboardingPage() {
   }, [token]);
 
   if (booting || !user || !workspace || !token) return null;
+  if (needsTerms(user, '/onboarding')) return <TermsStep />;
 
   /** The replay variant: mark setup done (Free, platform from the link) and go straight to its clips. */
   async function startFromReplay(result: { videoId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }) {

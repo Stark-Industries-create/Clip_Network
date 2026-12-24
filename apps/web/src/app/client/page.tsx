@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/select';
 import { StatusBadge } from '@/components/ui/status-badge';
 import { PosterTitle, Timecode } from '@/components/brand/Poster';
 import { useAuth } from '@/components/providers/AuthProvider';
+import { needsTerms, TermsStep } from '@/components/auth/TermsStep';
 import { apiRequest } from '@/lib/saas-types';
 import { activeWorkspaceId } from '@/lib/active-workspace';
 import { Textarea } from '@/components/ui/input';
@@ -90,6 +91,8 @@ export default function ClientReviewPage() {
       </div>
     );
   }
+
+  if (needsTerms(user, '/client')) return <TermsStep />;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
