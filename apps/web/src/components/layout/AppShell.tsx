@@ -156,7 +156,7 @@ export function AppShell({
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
+        <header className="sticky top-0 z-30 border-b border-border glass-bar">
           {/* The header row and the page below share one width, so their left and right edges line up on every screen.
               One row on every screen: menu, title, quota and alerts. On smaller screens the page's own actions sit in a row below. */}
           <div className={cn('mx-auto flex h-14 w-full items-center', wide ? 'max-w-[1760px]' : 'max-w-[1344px]', 'justify-between gap-2 px-4 sm:gap-4 sm:px-8')}>

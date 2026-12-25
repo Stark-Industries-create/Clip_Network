@@ -30,7 +30,7 @@ export function PublicNavbar() {
   const startLabel = beta ? 'Join the beta' : 'Start free';
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border/80 bg-background/90 backdrop-blur-md">
+    <header className="sticky top-0 z-40 border-b border-border/80 glass-bar">
       <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between px-4 sm:px-6">
         <Link href={hrefFor('/')} className="flex items-center gap-2.5">
           <BrandMark size={32} motion="hover" />

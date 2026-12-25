@@ -26,7 +26,7 @@ export function Sheet({ open, onClose, title, children, footer, centered = false
     <dialog ref={ref} aria-labelledby={titleId} onClose={onClose}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className={cn('fixed inset-x-0 bottom-0 top-auto m-0 max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-md border-t border-border bg-card p-0 text-card-foreground backdrop:bg-black/60',
+      className={cn('fixed inset-x-0 bottom-0 top-auto m-0 max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-md border-t border-border bg-card p-0 text-card-foreground open:max-md:animate-sheet backdrop:bg-black/60',
         centered && 'md:inset-0 md:m-auto md:h-fit md:w-[640px] md:rounded-md md:border')}>
       {open && (
         <div className="pb-[env(safe-area-inset-bottom)]">

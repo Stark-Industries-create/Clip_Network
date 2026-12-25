@@ -9,7 +9,7 @@ import { ClipsTabs } from '@/components/layout/PublishTabs';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { LibraryStatusBar, type LibraryCreator, type LibraryUsage } from '@/components/library/LibraryStatusBar';
 import { ProjectCard, ProjectCardSkeleton, type LibraryRecording } from '@/components/library/ProjectCard';
-import { StyleField } from '@/components/styles/StylePicker';
+import { UploadSetup } from '@/components/library/UploadSetup';
 import { PageDrop, UploadDropzone } from '@/components/library/UploadDropzone';
 import { useRecordings } from '@/components/library/useRecordings';
 import { Button } from '@/components/ui/button';
@@ -20,7 +20,8 @@ import { friendlyError } from '@/lib/humanize';
 import { liveFirst, RECORDING_TABS, tabFrom, type Listed, type RecordingTab } from '@/lib/recording-progress';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
-import { UPLOAD_ACCEPT, UPLOAD_RIGHTS_NOTE, uploadRecording } from '@/lib/upload-recording';
+import { fileTitle, finishUpload, startUpload, UPLOAD_ACCEPT, UPLOAD_RIGHTS_NOTE, UploadError, type StartedUpload, type UploadChoices } from '@/lib/upload-recording';
+import { rememberStarted } from '@/lib/just-started';
 
 const TAB_NAME: Record<RecordingTab, string> = { pick: 'Ready to pick', working: 'In progress', done: 'Done' };
 const EMPTY: Record<RecordingTab, { title: string; description: string }> = {
@@ -99,23 +100,83 @@ function Recordings() {
 
   const onPage = useRef(false);
   useEffect(() => { onPage.current = true; return () => { onPage.current = false; }; }, []);
-  const sending = useRef(false);
+  // The chosen file, being set up while it uploads; null once clips were asked for or it was cancelled.
+  const [setup, setSetup] = useState<{ file: File; upload: StartedUpload | null; error: string; overLimit: boolean; busy: boolean; choices?: UploadChoices } | null>(null);
+  // An upload nobody asked clips from yet: leaving the page takes it back out of storage.
+  const unasked = useRef<StartedUpload | null>(null);
+  const turn = useRef(0);
+  useEffect(() => {
+    const drop = () => { unasked.current?.cancel(true); unasked.current = null; };
+    window.addEventListener('pagehide', drop);
+    return () => { window.removeEventListener('pagehide', drop); turn.current++; drop(); };
+  }, []);
+  useEffect(() => {
+    if (!uploading) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => window.removeEventListener('beforeunload', ask);
+  }, [uploading]);
 
-  /** Uploads the file and opens its own page, where the clips appear as they are made. */
+  /** Starts sending the file at once and opens its setup, so choosing and uploading happen at the same time. */
   async function upload(file: File) {
-    if (!token || sending.current) return;
-    sending.current = true;
+    if (!token || uploading) return;
+    const mine = ++turn.current;
     setProgress(0);
+    setSetup({ file, upload: null, error: '', overLimit: false, busy: false });
     try {
-      const href = `/replays/${await uploadRecording(file, token, setProgress, uploadStyle)}`;
+      const started = await startUpload(file, token, (percent) => { if (turn.current === mine) setProgress(percent); });
+      if (turn.current !== mine) { started.cancel(); return; }
+      unasked.current = started;
+      setSetup((now) => now && { ...now, upload: started });
+      const arrived = await started.sent;
+      // Once clips were asked for, startClips says what went wrong.
+      if (!arrived && unasked.current === started) uploadFailed();
+    } catch (error) {
+      if (turn.current !== mine) return;
+      setSetup(null);
+      setProgress(null);
+      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not upload the video. Try again.'), 'error',
+        error instanceof UploadError && error.overLimit ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
+    }
+  }
+
+  function uploadFailed() {
+    cancelUpload();
+    notify('Upload failed. Check your connection and choose the file again.', 'error');
+  }
+
+  function cancelUpload() {
+    turn.current++;
+    unasked.current?.cancel();
+    unasked.current = null;
+    setSetup(null);
+    setProgress(null);
+  }
+
+  /** "Get clips": the setup closes at once; the recording's page opens when the last of the file has arrived. */
+  async function startClips(choices: UploadChoices, thumbnailUrl: string | null) {
+    if (!token || !setup?.upload || setup.busy) return;
+    const { file, upload: started } = setup;
+    unasked.current = null;
+    // Still sending: nothing left to decide here, so the page is given back and the button shows how far it is.
+    const waits = (progress ?? 0) < 100;
+    setSetup(waits ? null : { ...setup, busy: true, error: '', overLimit: false });
+    const href = `/replays/${started.videoId}`;
+    try {
+      await finishUpload(started, token, choices);
+      rememberStarted({ id: started.videoId, title: fileTitle(file.name), thumbnailUrl, videoUrl: '', durationSec: started.durationSec, segment: choices.segment },
+        { id: '', displayName: 'Uploads', platform: 'UPLOAD', channelUrl: '', watchNewRecordings: false });
       // Someone who went on to another page is told, not pulled away from it.
       if (onPage.current) router.push(href);
       else notify('Video uploaded.', 'success', { label: 'Open it', href });
     } catch (error) {
-      notify(friendlyError(error instanceof Error ? error.message : '', 'Could not upload the video. Try again.'), 'error');
-      setProgress(null);
+      const message = friendlyError(error instanceof Error ? error.message : '', 'Could not upload the video. Try again.');
+      if (!onPage.current) { notify(message, 'error'); return; }
+      // The file is kept, so the choice can be changed and sent again.
+      unasked.current = started;
+      if (!(await started.sent)) { uploadFailed(); return; }
+      setSetup({ file, upload: started, choices, busy: false, error: message, overLimit: error instanceof UploadError && error.overLimit });
     }
-    sending.current = false;
   }
   const chooseFile = () => { if (!uploading) fileInput.current?.click(); };
 
@@ -179,6 +240,11 @@ function Recordings() {
         }}
       />
       {canClip && <PageDrop onFile={(file) => void upload(file)} disabled={uploading} />}
+      {setup && (
+        <UploadSetup key={setup.file.name + setup.file.size} file={setup.file} upload={setup.upload} initial={setup.choices} progress={progress ?? 0} styleId={uploadStyle} onStyle={setUploadStyle}
+          error={setup.error} overLimit={setup.overLimit} upgradeTo={upgradeHref(workspace?.planTier)} busy={setup.busy}
+          onStart={(choices, thumbnail) => void startClips(choices, thumbnail)} onCancel={cancelUpload} />
+      )}
       <p role="status" className="sr-only">{uploading ? 'Uploading your video. Keep this tab open.' : said}</p>
 
       {nothing ? (
@@ -245,10 +311,7 @@ function Recordings() {
         </div>
       )}
       {canClip && (
-        <section aria-label="Uploads" className="mt-10 flex flex-wrap items-center justify-between gap-x-8 gap-y-4 border-t border-border pt-5">
-          <StyleField label="Style for uploads" value={uploadStyle} onChange={(id) => setUploadStyle(id)} disabled={uploading} />
-          <p className="max-w-md text-xs text-muted-foreground">{UPLOAD_RIGHTS_NOTE}</p>
-        </section>
+        <p className="mt-10 max-w-2xl border-t border-border pt-5 text-xs text-muted-foreground">{UPLOAD_RIGHTS_NOTE}</p>
       )}
     </AppShell>
   );

@@ -35,9 +35,11 @@ export function PartTimeline({ part, duration, min, max, step, onChange, frames 
   frames?: string[];
 }) {
   const at = (sec: number) => `${(sec / duration) * 100}%`;
+  // The slider only stops on whole steps, so the end of a video of any other length is its last stop.
+  const last = Math.ceil(duration / step) * step;
   const handle = (edge: keyof Part, label: string) => (
     <input type="range" className="cn-part" aria-label={label} aria-valuetext={clock(part[edge])}
-      min={0} max={Math.ceil(duration / step) * step} step={step} value={part[edge]}
+      min={0} max={last} step={step} value={part[edge] >= duration ? last : part[edge]}
       // The start handle stays on top near the end of the video, where the two would otherwise trap each other.
       style={edge === 'startSec' && part.startSec > duration / 2 ? { zIndex: 2 } : undefined}
       onChange={(event) => onChange(movePart(part, edge, Number(event.target.value), { duration, min, max }))} />

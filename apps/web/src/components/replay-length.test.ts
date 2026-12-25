@@ -39,3 +39,11 @@ describe('movePart', () => {
     expect(movePart({ startSec: 0, endSec: 40 }, 'startSec', 30, { duration: 40, min: 60, max: 1800 })).toEqual({ startSec: 0, endSec: 40 });
   });
 });
+
+describe('Rounded lengths', () => {
+  it('never says 60 minutes', () => {
+    expect(length(5 * 3600 - 12)).toBe('5 h');
+    expect(length(3600 - 20)).toBe('1 h');
+    expect(length(2 * 3600 + 300)).toBe('2 h 5 min');
+  });
+});

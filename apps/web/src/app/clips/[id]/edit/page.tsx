@@ -758,7 +758,7 @@ export default function ClipEditorPage() {
 
       {sheet && <button type="button" aria-label="Close the panel" onClick={() => setSheet(null)} className="fixed inset-0 z-30 bg-black/50 lg:hidden" />}
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[17rem_minmax(0,1fr)_20rem] xl:grid-cols-[20rem_minmax(0,1fr)_23rem]">
-        <aside aria-label="Transcript and source" className={`${sheet === 'transcript' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl' : 'hidden'} min-h-0 flex-col lg:border-r lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
+        <aside aria-label="Transcript and source" className={`${sheet === 'transcript' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl max-lg:animate-sheet' : 'hidden'} min-h-0 flex-col lg:border-r lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
           <SheetHeader title="Transcript" onClose={() => setSheet(null)} />
           <div className="flex border-b border-border text-[13px] font-medium" role="tablist">
             {(['transcript', 'source'] as const).map((name) => (
@@ -852,7 +852,7 @@ export default function ClipEditorPage() {
           )}
         </Stage>
 
-        <aside aria-label="Style, layout and text" className={`${sheet === 'tools' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl' : 'hidden'} min-h-0 flex-col lg:border-l lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
+        <aside aria-label="Style, layout and text" className={`${sheet === 'tools' ? 'fixed inset-x-0 bottom-0 z-40 flex h-[65vh] rounded-t-2xl border-t border-border bg-card shadow-2xl max-lg:animate-sheet' : 'hidden'} min-h-0 flex-col lg:border-l lg:border-border lg:static lg:z-auto lg:flex lg:h-auto lg:rounded-none lg:border-t-0 lg:bg-transparent lg:shadow-none`}>
           <SheetHeader title="Style, layout and text" onClose={() => setSheet(null)} />
           {edits && (
             <ToolRail style={edits.style} presets={presets} editable={canEdit} onChange={tryStyle} onSave={saveStyle} music={music}

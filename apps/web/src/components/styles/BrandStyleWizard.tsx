@@ -324,7 +324,7 @@ export function BrandStyleWizard({ open, onClose, presets, onCreate, takenNames 
       onClose={onClose}
       onCancel={(e) => { e.preventDefault(); if (!saving) onClose(); }}
       onClick={(e) => { if (e.target === ref.current && !saving) onClose(); }}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl overflow-hidden rounded-2xl border border-border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/70 backdrop:backdrop-blur-sm"
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-3xl overflow-hidden rounded-2xl border border-border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/70 cn-dialog"
     >
       {open && (
         <div className="flex max-h-[calc(100dvh-2rem)] flex-col">

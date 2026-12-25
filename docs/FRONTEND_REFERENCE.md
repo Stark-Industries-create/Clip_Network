@@ -135,8 +135,8 @@ logged-in browser at 1920 px wide. Nothing was clicked or changed. These numbers
 | Radius | 10 px controls and cards (most), full pill for primary buttons and chips, 24 px large panels, 16 px for the main input | Two everyday radii plus pill | `rounded-md` (12 px) controls and cards, `rounded-full` buttons and chips, `rounded-2xl` hero panels |
 | Button heights | 38 px (most), 32 px compact, 48 px hero, 56 px main input | Three sizes | `h-8`, `h-9`/`h-10`, `h-12`; main input 56 px |
 | Gaps | 8 px most, then 6, 4, 16, 12, 24, 32 | A 4 px grid, small inside components, large between sections | `gap-2` inside, `gap-4`/`gap-6` between groups, `gap-8` between sections |
-| Shadows | None | Depth is surface colour only | No shadows on dark; one soft shadow allowed for popovers |
-| Motion | colour/background/border 150 ms `cubic-bezier(0.4, 0, 0.2, 1)`; layout 300 ms | Fast for state, slower for space | `duration-150 ease-out` for state, `duration-300` for the rail and drawers; always `motion-reduce:transition-none` |
+| Shadows | None | Depth is surface colour only | No shadows on dark; floating glass has one soft shadow (section 18) |
+| Motion | colour/background/border 150 ms `cubic-bezier(0.4, 0, 0.2, 1)`; layout 300 ms | Fast for state, slower for space | `duration-150 ease-out` for state, `duration-300` for the rail and drawers; always `motion-reduce:transition-none`. Things that open: section 18 |
 | Sidebar | 224 px open, collapsible to icons; top bar 60 px | Short rail, quiet header | 56 px rail opening to 232 px, 56 px header |
 | Content width | 1100 px max | Reading width on very wide screens | Signed-in pages fill the space beside the sidebar up to 1760 px (changed 2026-12-17), with the same 32 px left and right edges as the header; card grids add columns instead of growing cards, forms and text keep their own reading width |
 | Navigation | Groups "Create" (home, projects, brand template, assets) then "Post" (calendar, analytics, social accounts); labs, API, learning, help at the bottom | Posting is the second half of their product | See section 8: distribution is our first half, not our second |
@@ -270,7 +270,7 @@ eyebrow over every heading, a wall of big lime numbers, dot pills and a glow beh
 - **Shape:** 6 px base radius. No pills for decoration.
 - **Labels:** section markers are timecodes in mono (`00:01  How it works` on the landing page); app labels use
   `font-mono text-[11px]` instead of uppercase tracking. Dense editor panels keep their small caps.
-- **Banned:** dot-pill eyebrows, glow or gradient backgrounds, big-number stat walls (facts go in a ruled spec
+- **Banned:** dot-pill eyebrows, glow or gradient backgrounds (the loading shimmer is the one exception), big-number stat walls (facts go in a ruled spec
   sheet), numbered step cards (steps sit on a ruler), disabled-looking primary buttons, headings that leave
   one word on the last line (`text-balance`, wide enough containers).
 - Evidence for this pass: screenshots and `report.json` in `.playwright-mcp/design/` (not committed).
@@ -441,3 +441,29 @@ No layout package was added: the kit already covers these.
   (`/styles`: `StyleGallery`, then `StyleStudio`).
 - When several rows wait for the same reason, say the reason once above them, with the action that solves it.
 - A status label marks what needs an answer. The normal state (an approved clip) has none.
+
+## 18. Glass, motion and instant response (2026-12-26)
+
+**Glass is for what floats.** Bars that content scrolls under use `glass-bar`; menus, panels, dialogs and toasts use
+`glass-panel`. Page sections, cards and small tooltips stay solid, and glass never sits on glass. Both turn solid with
+`prefers-reduced-transparency`, `prefers-contrast: more` and in browsers without `backdrop-filter`. The blur of a bar is on
+its `::before`, because an element with `backdrop-filter` becomes the backdrop of everything inside it.
+
+**Things arrive from where they were asked for.** Menus use `animate-pop` with a `transform-origin` at their button,
+phone sheets `animate-sheet`, the side drawer `animate-drawer`, dialogs `cn-dialog` (which also animates closing). With
+reduced motion each of them only fades.
+
+**Every press answers at once.** Links and buttons dim on `:active` from the base layer. A switch or a "read" mark changes
+on the press and goes back, with a message, if the server refuses. Only do this where going back is harmless: never for
+anything that posts, charges, sends or deletes.
+
+**Loading.** `Skeleton` has the shape of what is coming, appears after 150 ms so quick loads show nothing, and carries one
+slow left-to-right light (`cn-shimmer`). Studies disagree on whether skeletons feel faster than a spinner, so use them to
+keep the layout still, not to hide a slow request. A light may pass over a picture only while it is really being worked on.
+
+**Start before being asked, but never spend.** Reading a pasted link starts in the paste box (`useReadAhead`), and a file
+uploads while its part and style are chosen (`UploadSetup`). Nothing counts toward the month until "Get clips", and
+Cancel or leaving removes the file. A page opened by an action shows what is already known (`lib/just-started.ts`).
+
+**Say the price before the button.** `RunCost` shows the time a run uses, what is left after it and the most clips it can
+make, and follows the part being dragged. It must never say time is used when this month already counted the video.

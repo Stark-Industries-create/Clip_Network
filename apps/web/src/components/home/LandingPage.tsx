@@ -45,7 +45,7 @@ function StickyCta() {
   }, []);
   return (
     <div aria-hidden={!show}
-      className={`fixed inset-x-0 bottom-0 z-40 border-t border-border bg-background/95 p-3 backdrop-blur-md transition-transform duration-200 ease-out motion-reduce:transition-none sm:hidden ${show ? 'translate-y-0' : 'pointer-events-none translate-y-full'}`}>
+      className={`fixed inset-x-0 bottom-0 z-40 border-t border-border p-3 glass-bar transition-transform duration-200 ease-out motion-reduce:transition-none sm:hidden ${show ? 'translate-y-0' : 'pointer-events-none translate-y-full'}`}>
       <Button className="h-12 w-full text-base font-semibold" asChild tabIndex={show ? 0 : -1}>
         {beta
           ? <a href="#hero-cta">Join the beta</a>

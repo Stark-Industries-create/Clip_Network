@@ -26,6 +26,7 @@ import { bringIntoView, useClipUrl, useQueueActions } from '@/components/clips/v
 import { clock } from '@/components/ReplayStart';
 import { approvalToast } from '@/lib/approval-toast';
 import { clipWatched } from '@/lib/first-clip-offer';
+import { justStarted } from '@/lib/just-started';
 import { recordingHref } from '@/lib/recording-link';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
@@ -55,7 +56,7 @@ function Replay() {
   const first = useSearchParams().get('first') === '1';
   const router = useRouter();
   const { token, notify, workspace, permissions } = useAuth();
-  const [status, setStatus] = useState<ReplayStatus | null>(null);
+  const [status, setStatus] = useState<ReplayStatus | null>(() => justStarted(id));
   const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [loadError, setLoadError] = useState<string | null>(null);
   const [host, setHost] = useState('');
@@ -98,7 +99,9 @@ function Replay() {
       const res = await apiRequest<ReplayStatus>(`/api/v1/replays/${encodeURIComponent(id)}`, { token }).catch(() => null);
       if (turn !== newest.current.turn) return newest.current.run;
       if (res?.ok && res.json.data) {
-        setStatus(res.json.data);
+        // An uploaded file has no picture on the server yet: the one read from it here stays.
+        const { data } = res.json;
+        setStatus({ ...data, video: { ...data.video, thumbnailUrl: data.video.thumbnailUrl ?? justStarted(id)?.video.thumbnailUrl ?? null } });
         setLoadedAt(Date.now());
         setLoadError(null);
       } else {

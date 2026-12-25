@@ -69,9 +69,13 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
     setBusy(false);
   }
 
+  // The switch just turned, shown at once; the list that comes back says what the server really holds.
+  const [turned, setTurned] = useState<{ id: string; enabled: boolean } | null>(null);
+
   async function patch(rule: RouteRule, body: { enabled?: boolean; minComplianceScore?: number; hashtags?: string[]; captionTemplate?: string }, done: string) {
     if (!token || busy) return;
     setBusy(true);
+    if (body.enabled !== undefined) setTurned({ id: rule.id, enabled: body.enabled });
     const res = await apiRequest(`/api/v1/routes/${rule.id}`, { method: 'PATCH', token, body });
     if (res.ok) {
       const sent = (res.json.data as { backfilledPosts?: number } | undefined)?.backfilledPosts ?? 0;
@@ -80,6 +84,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
       error(res, 'Could not update the rule. Try again.');
     }
     await onChanged();
+    setTurned(null);
     setBusy(false);
   }
 
@@ -111,7 +116,7 @@ export function PostingRuleEditor({ rules, ruleLabel, options, addLabel, pair, e
       {rules.map((r) => (
         <div key={r.id} className={`rounded-md border border-border bg-background px-2 py-1 text-xs ${r.enabled ? '' : 'text-muted-foreground'}`}>
           <div className="flex items-center gap-2">
-            <Switch checked={r.enabled} disabled={busy}
+            <Switch checked={turned?.id === r.id ? turned.enabled : r.enabled} disabled={busy}
               aria-label={`Post clips for ${ruleLabel(r)}`}
               onCheckedChange={(v) => void patch(r, { enabled: v }, v ? 'Posting rule turned on.' : 'Posting rule turned off.')} />
             <span className="font-medium">{ruleLabel(r)}</span>

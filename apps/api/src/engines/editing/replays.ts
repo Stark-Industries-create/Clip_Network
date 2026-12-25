@@ -41,6 +41,8 @@ import { chapterList } from '../discovery/topic-segments.js';
 /** Longest uploaded file accepted, in seconds (the size limit usually comes first). */
 const MAX_UPLOAD_SEC = 12 * 3600;
 
+/** What a recording shows while its file is still being sent (the recording page matches it). */
+export const UPLOADING = 'Uploading…';
 /** What a recording shows while its link import downloads (the recording page matches it). */
 export const LINK_IMPORTING = 'Importing from the link…';
 /** Longer than any import can run (download plus a 60-minute storage upload); a row still importing after this was orphaned. */
@@ -127,8 +129,10 @@ export const MIN_SEGMENT_SEC = 60;
 
 /** "3 h 20 min", "45 min". */
 export function formatLength(sec: number) {
-  const h = Math.floor(sec / 3600);
-  const m = Math.round((sec % 3600) / 60);
+  // Rounded first, so 59 min 40 s is "1 h" and never "60 min".
+  const minutes = Math.round(sec / 60);
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
   return h ? (m ? `${h} h ${m} min` : `${h} h`) : `${m} min`;
 }
 
@@ -140,7 +144,7 @@ export function planForReplay(input: {
   durationSec: number; segment: Segment | null;
   plan: { monthlyAnalysisHours: number; maxRecordingHours: number };
   analysisSecondsUsed: number; clipsUsed: number; clipLimit: number; alreadyCharged: boolean;
-}): { estimate: ClipEstimate; maxSegmentSec: number; segment: Segment | null; suggestedSegment: Segment | null; error: string | null } {
+}): { estimate: ClipEstimate; maxSegmentSec: number; segment: Segment | null; suggestedSegment: Segment | null; error: string | null; secondsLeft: number } {
   const remainingSec = Math.max(0, input.plan.monthlyAnalysisHours * 3600 - input.analysisSecondsUsed);
   const maxSegmentSec = Math.floor(Math.min(input.plan.maxRecordingHours * 3600, input.alreadyCharged ? Infinity : remainingSec));
   const known = input.durationSec > 0;
@@ -164,7 +168,19 @@ export function planForReplay(input: {
   });
   const tooLong = known && !segment && !error && input.durationSec > maxSegmentSec;
   const suggestedSegment = tooLong && maxSegmentSec >= MIN_SEGMENT_SEC ? { startSec: 0, endSec: maxSegmentSec } : null;
-  return { estimate, maxSegmentSec, segment, suggestedSegment, error };
+  return { estimate, maxSegmentSec, segment, suggestedSegment, error, secondsLeft: Math.floor(remainingSec) };
+}
+
+/** What a run may use and make, for the screen where its part is chosen and its cost shown. */
+function runPlanView(planned: ReturnType<typeof planForReplay>, planTier: string) {
+  return {
+    maxSegmentSec: planned.maxSegmentSec, suggestedSegment: planned.suggestedSegment, verdict: planned.estimate.verdict,
+    message: planned.estimate.message, clipsLeft: planned.estimate.clipsLeft,
+    // The length of the chosen part comes off this, unless this month already counted the recording.
+    secondsLeft: planned.secondsLeft, alreadyCharged: planned.estimate.alreadyCharged,
+    // A pasted replay makes its clips straight away (no moments-first step), each counting toward the month.
+    clipsPerRun: clipsAllowedThisRun(planTier, null, 0),
+  };
 }
 
 function readSegment(raw: unknown): Segment | null | 'invalid' {
@@ -215,10 +231,11 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const charged = await prisma.channelVideo.findFirst({
       where: { workspaceId, externalVideoId: info.externalVideoId, analysisCostJson: { not: '{}' } }, select: { id: true },
     });
-    return { ...planForReplay({
+    const planned = planForReplay({
       durationSec: info.durationSec, segment, plan, analysisSecondsUsed: workspace.analysisSecondsUsed,
       clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit, alreadyCharged: Boolean(charged),
-    }), clipsPerRun: clipsAllowedThisRun(workspace.planTier, null, 0) };
+    });
+    return { ...planned, view: runPlanView(planned, workspace.planTier) };
   }
 
   async function readLink(body: unknown) {
@@ -249,10 +266,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       success: true,
       data: {
         platform: info.platform, title: info.title, durationSec: info.durationSec, thumbnailUrl: info.thumbnailUrl,
-        channel: info.channel, maxSegmentSec: planned.maxSegmentSec, suggestedSegment: planned.suggestedSegment,
-        verdict: planned.estimate.verdict, message: planned.estimate.message, clipsLeft: planned.estimate.clipsLeft,
-        // A pasted replay makes its clips straight away (no moments-first step), each counting toward the month.
-        clipsPerRun: planned.clipsPerRun,
+        channel: info.channel, ...planned.view,
       },
     };
   });
@@ -341,12 +355,15 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       select: { id: true, clipJobId: true, detectionStatus: true, segmentStartSec: true, _count: { select: { clips: true } } },
     });
     let videoId: string;
+    // False when the recording was already clipped or on its way, and is only shown again.
+    let started = true;
     if (existing && (existing.clipJobId || existing._count.clips > 0 || existing.detectionStatus === 'PROCESSING' ||
       (existing.detectionStatus === 'DETECTED' && existing.segmentStartSec === (segment?.startSec ?? null)))) {
       // Already clipped or on its way: show it instead of clipping it twice. One that only waited, because the
       // creator's automatic clipping is off, is asked for now.
       await prisma.channelVideo.updateMany({ where: { id: existing.id, detectionStatus: 'DETECTED', requestedAt: null }, data: { requestedAt: new Date() } });
       videoId = existing.id;
+      started = false;
     } else if (existing) {
       await prisma.channelVideo.update({
         where: { id: existing.id },
@@ -373,23 +390,27 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     });
     await logAudit('REPLAY_SUBMITTED', 'ChannelVideo', videoId, { segment }, ctx.workspaceId, ctx.userId);
     await logAudit('RIGHTS_CONFIRMED', 'ChannelVideo', videoId, { statement: RIGHTS_STATEMENT, version: RIGHTS_STATEMENT_VERSION, answer: rights, url: info.videoUrl }, ctx.workspaceId, ctx.userId);
-    return reply.status(202).send({ success: true, data: { videoId, creatorId: creator.id, newCreator, platform: info.platform } });
+    return reply.status(202).send({ success: true, data: { videoId, creatorId: creator.id, newCreator, platform: info.platform, started } });
   });
 
   /**
    * The plan check, the workspace's "Uploads" creator (made on the first upload) and the recording row, shared by
    * file uploads and link imports. The row waits as SKIPPED, showing `waiting`, until its file is in storage.
+   * With `partLater` the part to clip is chosen while the file uploads, so a video too long for the plan is taken as
+   * long as some part of it fits; the choice is checked when it arrives (POST .../complete).
    */
   async function createUpload(ctx: { workspaceId: string; userId: string }, title: string, durationSec: number, runStyleJson: string | null,
-    waiting: string): Promise<{ videoId: string; prefix: string } | { status: 402 | 404; error: string; errorCode?: 'PLAN_LIMIT_REACHED' }> {
+    waiting: string, partLater = false): Promise<{ videoId: string; prefix: string; plan: ReturnType<typeof runPlanView> } | { status: 402 | 404; error: string; errorCode?: 'PLAN_LIMIT_REACHED' }> {
     const workspace = await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
     if (!workspace) return { status: 404, error: 'This workspace no longer exists.' } as const;
     const plan = planFor(workspace);
-    const estimate = estimateClipping({
-      videoId: 'upload', title, durationSec, alreadyCharged: false, plan,
+    const planned = planForReplay({
+      durationSec: Math.round(durationSec), segment: null, plan, alreadyCharged: false,
       analysisSecondsUsed: workspace.analysisSecondsUsed, clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit,
     });
-    if (['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS', 'TOO_LONG'].includes(estimate.verdict)) {
+    const { estimate } = planned;
+    const partFits = partLater && planned.suggestedSegment !== null && estimate.verdict !== 'NO_CLIPS_LEFT';
+    if (!partFits && ['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS', 'TOO_LONG'].includes(estimate.verdict)) {
       return { status: 402, error: estimate.message, errorCode: 'PLAN_LIMIT_REACHED' } as const;
     }
 
@@ -421,7 +442,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       select: { id: true },
     });
     const prefix = buildSourceBundlePrefix(ctx.workspaceId, creator.id, video.id);
-    return { videoId: video.id, prefix };
+    return { videoId: video.id, prefix, plan: runPlanView(planned, workspace.planTier) };
   }
 
   /**
@@ -432,7 +453,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
   app.post('/api/v1/uploads', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
-    const body = (request.body ?? {}) as { fileName?: unknown; bytes?: unknown; durationSec?: unknown; style?: unknown };
+    const body = (request.body ?? {}) as { fileName?: unknown; bytes?: unknown; durationSec?: unknown; style?: unknown; partLater?: unknown };
     const rights = rightsAnswer(body);
     if (rights === 'REFUSED') return reply.status(400).send({ success: false, errorCode: 'RIGHTS_REQUIRED', error: RIGHTS_REQUIRED });
     const bytes = Number(body.bytes);
@@ -456,7 +477,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     if (full) return reply.status(full.status).send(full.body);
 
     const title = uploadTitle(body.fileName);
-    const created = await createUpload(ctx, title, durationSec, runStyleJson, 'Uploading…');
+    const created = await createUpload(ctx, title, durationSec, runStyleJson, UPLOADING, body.partLater === true);
     if ('error' in created) return reply.status(created.status).send({ success: false, error: created.error, ...(created.errorCode ? { errorCode: created.errorCode } : {}) });
     const { videoId, prefix } = created;
     await logAudit('UPLOAD_STARTED', 'ChannelVideo', videoId, { bytes, durationSec }, ctx.workspaceId, ctx.userId);
@@ -464,24 +485,29 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     return reply.status(201).send({
       success: true,
       data: {
-        videoId,
+        videoId, plan: created.plan,
         uploadUrl: createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/source.mp4`, contentLength: bytes, expiresSec: 3600 }),
         expiresSec: 3600,
       },
     });
   });
 
-  /** The browser finished uploading: check the file is there and queue it for clipping. */
+  /**
+   * The browser finished uploading: check the file is there and queue it for clipping. A body carries what was chosen
+   * while it uploaded (the part, the style, the language); without one the whole video is clipped as it was started.
+   */
   app.post('/api/v1/uploads/:videoId/complete', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
     if (!ctx) return;
     const { videoId } = request.params as { videoId: string };
     const video = await prisma.channelVideo.findFirst({
       where: { id: videoId, workspaceId: ctx.workspaceId, creator: { platform: UPLOAD_PLATFORM } },
-      select: { id: true, creatorId: true, detectionStatus: true, clipJobId: true },
+      select: { id: true, creatorId: true, detectionStatus: true, clipJobId: true, durationSec: true },
     });
     if (!video) return reply.status(404).send({ success: false, error: 'That upload no longer exists.' });
     if (video.detectionStatus !== 'SKIPPED' || video.clipJobId) return reply.status(202).send({ success: true, data: { videoId: video.id } });
+    const chosen = await uploadChoices(ctx.workspaceId, video.durationSec, request.body);
+    if ('refusal' in chosen) return reply.status(chosen.status).send({ success: false, ...chosen.refusal });
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
     const key = `${buildSourceBundlePrefix(ctx.workspaceId, video.creatorId, video.id)}/source.mp4`;
@@ -499,12 +525,68 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     }
     await prisma.channelVideo.updateMany({
       where: { id: video.id, detectionStatus: 'SKIPPED', clipJobId: null },
-      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: new Date() },
+      data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: new Date(), ...chosen.data },
     });
     const earlier = await prisma.conversionEvent.count({ where: { workspaceId: ctx.workspaceId, eventName: 'REPLAY_SUBMITTED' } });
     await trackConversion('REPLAY_SUBMITTED', ctx.workspaceId, { videoId: video.id, platform: UPLOAD_PLATFORM, firstRun: earlier === 0 });
     await logAudit('UPLOAD_COMPLETED', 'ChannelVideo', video.id, {}, ctx.workspaceId, ctx.userId);
     return reply.status(202).send({ success: true, data: { videoId: video.id } });
+  });
+
+  /** Checks what was chosen while a file uploaded, and turns it into the recording's fields. No body changes nothing. */
+  async function uploadChoices(workspaceId: string, durationSec: number, raw: unknown) {
+    const refuse = (status: 400 | 402 | 404 | 422, error: string, more: Record<string, unknown> = {}) => ({ status, refusal: { error, ...more } });
+    const body = raw && typeof raw === 'object' ? raw as { segment?: unknown; style?: unknown; spokenLanguage?: unknown } : null;
+    if (!body || !('segment' in body)) return { data: {} };
+    const segmentInput = readSegment(body.segment);
+    if (segmentInput === 'invalid') return refuse(400, 'Pick where the part starts and ends.');
+    const style = body.style === undefined ? null : RunStyleSchema.safeParse(body.style);
+    if (style && !style.success) return refuse(400, 'That clip style is not one we offer.');
+    if (style?.success && style.data.editingStyleId && !(await resolveStyle(prisma, workspaceId, style.data.editingStyleId))) {
+      return refuse(400, 'Choose an available editing style.');
+    }
+    const styleLimit = await styleRefusal(prisma, workspaceId, style?.success ? style.data.editingStyleId : null);
+    if (styleLimit) return { status: 402 as const, refusal: styleLimit };
+    if (body.spokenLanguage !== undefined && !SpokenLanguageSchema.safeParse(body.spokenLanguage).success) return refuse(400, 'That language is not one we offer.');
+    const workspace = await ensureCurrentBillingPeriod(prisma, workspaceId);
+    if (!workspace) return refuse(404, 'This workspace no longer exists.');
+    const planned = planForReplay({
+      durationSec, segment: segmentInput, plan: planFor(workspace), alreadyCharged: false,
+      analysisSecondsUsed: workspace.analysisSecondsUsed, clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit,
+    });
+    if (planned.error) return refuse(400, planned.error);
+    if (planned.suggestedSegment) {
+      return refuse(422, `This video is ${formatLength(durationSec)}. Your plan clips up to ${formatLength(planned.maxSegmentSec)} at a time: pick the part to clip.`,
+        { errorCode: 'NEEDS_SEGMENT', data: { maxSegmentSec: planned.maxSegmentSec, suggestedSegment: planned.suggestedSegment } });
+    }
+    if (['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS', 'TOO_LONG'].includes(planned.estimate.verdict)) {
+      return refuse(402, planned.estimate.message, { errorCode: 'PLAN_LIMIT_REACHED' });
+    }
+    return { data: {
+      segmentStartSec: planned.segment?.startSec ?? null, segmentEndSec: planned.segment?.endSec ?? null,
+      runStyleJson: storedRunStyle(style?.success ? style.data : null),
+      spokenLanguage: typeof body.spokenLanguage === 'string' && body.spokenLanguage !== 'auto' ? body.spokenLanguage : null,
+    } };
+  }
+
+  /** The person changed their mind before asking for clips: the file and its recording go. Nothing was used. */
+  app.delete('/api/v1/uploads/:videoId', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    // Only while it still waits for its file: once clipping was asked for, it is a recording like any other.
+    const unasked = { id: videoId, workspaceId: ctx.workspaceId, detectionStatus: 'SKIPPED', automationError: UPLOADING, clipJobId: null, creator: { platform: UPLOAD_PLATFORM } };
+    const video = await prisma.channelVideo.findFirst({ where: unasked, select: { id: true, creatorId: true } });
+    if (!video || !(await prisma.channelVideo.deleteMany({ where: unasked })).count) {
+      return reply.status(404).send({ success: false, error: 'That upload no longer exists.' });
+    }
+    const storage = getS3StorageConfig();
+    if (storage) {
+      await deleteObject(storage, `${buildSourceBundlePrefix(ctx.workspaceId, video.creatorId, video.id)}/source.mp4`)
+        .catch((error: unknown) => { request.log.warn({ err: error }, 'A cancelled upload could not be removed from storage'); });
+    }
+    await logAudit('UPLOAD_CANCELLED', 'ChannelVideo', video.id, {}, ctx.workspaceId, ctx.userId);
+    return { success: true, data: { videoId: video.id } };
   });
 
   /**

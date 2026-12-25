@@ -31,15 +31,19 @@ export function ShareLinkPanel({ clipId, shareToken, canShare, onChanged }: {
     shareToken ? { token: shareToken, url: absoluteShareUrl(shareToken, null) } : null,
   );
   const [busy, setBusy] = useState(false);
+  // The switch moves with the press; it goes back if the server refuses.
+  const [turned, setTurned] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
 
   async function setSharing(enabled: boolean) {
     if (!token || busy) return;
     setBusy(true);
+    setTurned(enabled);
     const res = await apiRequest<{ shareToken: string | null; url: string | null }>(`/api/v1/clips/${encodeURIComponent(clipId)}/share`, {
       method: 'POST', token, body: { enabled },
     });
     setBusy(false);
+    setTurned(null);
     if (!res.ok || !res.json.data) {
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not change sharing. Try again.', 'error');
       return;
@@ -68,7 +72,7 @@ export function ShareLinkPanel({ clipId, shareToken, canShare, onChanged }: {
         <p className="text-[13px] leading-relaxed text-muted-foreground">
           Anyone with the link can watch this clip, without signing in. Only the video, its title and the creator&apos;s name are shown.
         </p>
-        {canShare && <Switch checked={Boolean(current)} disabled={busy} aria-label="Share link" onCheckedChange={(on) => void setSharing(on)} />}
+        {canShare && <Switch checked={turned ?? Boolean(current)} disabled={busy} aria-label="Share link" onCheckedChange={(on) => void setSharing(on)} />}
       </div>
       {current ? (
         <>

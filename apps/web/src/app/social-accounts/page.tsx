@@ -150,6 +150,8 @@ export default function SocialAccountsPage() {
 
   async function toggleAuto(id: string, nextVal: boolean) {
     if (!token) return;
+    // The switch moves with the finger; load() below puts back what the server really holds.
+    setAccounts((list) => list && list.map((account) => (account.id === id ? { ...account, autoPublishApproved: nextVal } : account)));
     const res = await apiRequest(`/api/v1/social-accounts/${id}/auto-publish`, {
       method: 'PATCH',
       token,

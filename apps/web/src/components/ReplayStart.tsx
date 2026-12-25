@@ -11,42 +11,19 @@ import { humanize } from '@/lib/humanize';
 import { apiRequest } from '@/lib/saas-types';
 import { linkEmbed, parseChannelLink } from '@/lib/channel-link';
 import type { RunStyle } from '@/lib/run-style';
-import { Input } from '@/components/ui/input';
-import { Select } from '@/components/ui/select';
 import { upgradeHref } from '@/lib/upgrade';
-import { clipsForRun, SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
+import { forgetReplay, readReplay, useReadAhead, type ReplayPreview, type Segment } from '@/lib/replay-preview';
+import { rememberStarted } from '@/lib/just-started';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { pastedVideo } from '@/components/home/stream-links';
 import { originalSrc } from '@/lib/replay-page';
 import { cn } from '@/lib/utils';
-import { PartTimeline } from './PartTimeline';
-import { clock, length, type Part } from './replay-length';
+import { RunCost } from './RunCost';
+import { PartField, WantedFields } from './RunOptions';
+import { clock, length } from './replay-length';
 
 export { clock };
-
-type Segment = Part;
-
-/** What the API says about a pasted replay (`POST /api/v1/replays/preview`). */
-interface ReplayPreview {
-  platform: 'TWITCH' | 'YOUTUBE' | 'KICK';
-  title: string;
-  durationSec: number;
-  thumbnailUrl: string | null;
-  channel: { handle: string; displayName: string; channelUrl: string };
-  maxSegmentSec: number;
-  suggestedSegment: Segment | null;
-  verdict: 'OK' | 'UNKNOWN_LENGTH' | 'TOO_LONG' | 'NOT_ENOUGH_HOURS' | 'NO_CLIPS_LEFT';
-  message: string;
-  clipsLeft: number;
-  /** Clips one run of a recording makes at most on this plan; null when only its length limits it. */
-  clipsPerRun?: number | null;
-}
-
-/** Shortest part that can be clipped (MIN_SEGMENT_SEC on the server). */
-const MIN_PART_SEC = 60;
-/** Parts move in quarter minutes: fine enough to skip an intro, coarse enough to drag. */
-const PART_STEP_SEC = 15;
 
 /** True when the text looks like a single replay link rather than a channel. */
 export function looksLikeReplay(raw: string) {
@@ -97,6 +74,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   const [host, setHost] = useState('');
   useEffect(() => { setHost(window.location.hostname); }, []);
 
+  useReadAhead(link, token);
   const checkedOnArrival = useRef('');
   useEffect(() => {
     if (!initialUrl) return;
@@ -124,7 +102,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
       setBusy(null);
       return;
     }
-    const res = await apiRequest<ReplayPreview>('/api/v1/replays/preview', { method: 'POST', token, body: { url: url.trim() } });
+    const res = await readReplay(url, token);
     setBusy(null);
     if (!res.ok || !res.json.data) {
       setPreview(null);
@@ -140,11 +118,19 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     setBusy('clipping');
     setError('');
     setOverLimit(false);
-    const res = await apiRequest<{ videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK' }>('/api/v1/replays', {
+    const res = await apiRequest<{ videoId: string; creatorId: string; platform: 'TWITCH' | 'YOUTUBE' | 'KICK'; started?: boolean }>('/api/v1/replays', {
       method: 'POST', token, body: { url: link.trim(), rightsConfirmed: true, ...(segment ? { segment } : {}), ...(language !== 'auto' ? { spokenLanguage: language } : {}),
         ...(style || wanted.trim() ? { style: { ...style, ...(wanted.trim() ? { strategy: { mode: 'BEST', ask: wanted.trim() } } : {}) } } : {}) },
     });
     if (res.ok && res.json.data) {
+      forgetReplay();
+      const { videoId, creatorId, platform, started } = res.json.data;
+      // Its page opens on what is already known here. Not for one clipped before: that page has clips to show.
+      if (started) {
+        rememberStarted({ id: videoId, title: preview.title, thumbnailUrl: still, videoUrl: link.trim(), durationSec: preview.durationSec, segment },
+          { id: creatorId, displayName: preview.channel.displayName, platform, channelUrl: preview.channel.channelUrl, watchNewRecordings: watch },
+          embed && (embed.kind === 'YOUTUBE' || embed.kind === 'TWITCH') ? { kind: embed.kind, id: embed.id } : null);
+      }
       if (watch && watching) {
         const watched = await apiRequest(`/api/v1/creators/${encodeURIComponent(res.json.data.creatorId)}/watch`, {
           method: 'POST', token, body: { enabled: true },
@@ -163,21 +149,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
   }
 
   const blocked = preview && ['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS'].includes(preview.verdict) && !segment;
-  // The plan picked a part because the whole video does not fit; otherwise a part is the person's own choice.
-  const planLimited = Boolean(preview?.suggestedSegment);
-  const partLength = segment ? segment.endSec - segment.startSec : 0;
-  // What this run makes and counts, before anything starts (the same rule the engine uses, clipSlots).
-  const runLength = segment ? partLength : preview?.durationSec ?? 0;
-  const cost = preview && runLength > 0 && preview.clipsLeft > 0 && !blocked ? clipsForRun(runLength, preview.clipsPerRun ?? null, preview.clipsLeft) : null;
-  // The whole video is sent without a part, so the server clips it to its very end.
-  const whole = preview ? { startSec: 0, endSec: preview.durationSec } : null;
-  const maxPart = preview ? Math.min(preview.maxSegmentSec || preview.durationSec, preview.durationSec) : 0;
-  function choosePart(part: Part) {
-    setSegment(preview && !planLimited && part.startSec === 0 && part.endSec >= preview.durationSec ? null : part);
-  }
-  // Worth choosing a part only when the video is long enough to leave something out (two minimum parts).
-  const showTimeline = Boolean(preview && preview.durationSec > 0 && (planLimited || (preview.verdict === 'OK' && preview.durationSec >= 2 * MIN_PART_SEC)));
-  const uses = segment ? partLength : preview?.verdict === 'OK' ? preview.durationSec : 0;
+  const lengthSec = segment ? segment.endSec - segment.startSec : preview?.durationSec ?? 0;
   // A link that came from the paste box is being read: its video is on the way, so the box is not shown again.
   const arriving = Boolean(initialUrl) && link === initialUrl && !preview && !error && !isFileLink(initialUrl);
 
@@ -275,31 +247,8 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
         </div>
       </div>
 
-      {showTimeline && whole && (
-        <div className="space-y-2">
-          <PartTimeline part={segment ?? whole} duration={preview.durationSec} min={MIN_PART_SEC} max={maxPart} step={PART_STEP_SEC} onChange={choosePart} frames={frames} />
-          {planLimited && (
-            <p className="text-xs text-muted-foreground">
-              Your plan clips up to {length(preview.maxSegmentSec)} at a time.{' '}
-              <Link href={upgrade} className="whitespace-nowrap font-medium text-foreground underline underline-offset-2">Upgrade to clip all of it</Link>
-            </p>
-          )}
-        </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
-        <label className="block space-y-1.5 text-sm">
-          <span className="font-medium">What to find <span className="font-normal text-muted-foreground">(optional)</span></span>
-          <Input value={wanted} maxLength={300} onChange={(event) => setWanted(event.target.value)} className="h-10 text-sm"
-            placeholder="The funniest moments" />
-        </label>
-        <label className="block space-y-1.5 text-sm">
-          <span className="font-medium">Spoken language</span>
-          <Select value={language} onChange={(event) => setLanguage(event.target.value)} className="h-10">
-            {SPOKEN_LANGUAGE_CHOICES.map((choice) => <option key={choice.code} value={choice.code}>{choice.label}</option>)}
-          </Select>
-        </label>
-      </div>
+      <PartField plan={preview} durationSec={preview.durationSec} segment={segment} onChange={setSegment} frames={frames} upgradeTo={upgrade} />
+      <WantedFields wanted={wanted} onWanted={setWanted} language={language} onLanguage={setLanguage} />
 
       {watching ? (
         <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
@@ -315,14 +264,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
 
   const go = preview && (
     <div className="space-y-3">
-      <div className="text-sm">
-        {cost && <p className="font-medium">Up to {cost.most} {cost.most === 1 ? 'clip' : 'clips'}</p>}
-        <p className={blocked ? 'text-warning' : 'text-muted-foreground'}>
-          {uses > 0 ? `Uses ${length(uses)} of your monthly hours.` : preview.message}{' '}
-          {preview.clipsLeft} {preview.clipsLeft === 1 ? 'clip' : 'clips'} left this month.
-          {blocked && <> <Link href={upgrade} className="whitespace-nowrap font-medium text-primary underline underline-offset-2">Upgrade</Link></>}
-        </p>
-      </div>
+      <RunCost plan={preview} lengthSec={lengthSec} blocked={Boolean(blocked)} upgradeTo={upgrade} />
       <Button size="lg" className="w-full" onClick={() => void clip()} disabled={busy !== null || Boolean(blocked)}>
         {busy === 'clipping' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" /> Starting…</> : submitLabel}
       </Button>

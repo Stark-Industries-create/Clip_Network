@@ -3,10 +3,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { AlertTriangle, Bell, CheckSquare, CreditCard, Loader2, Scissors, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Bell, CheckSquare, CreditCard, Scissors, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
+import { SkeletonLines, SkeletonRegion } from '@/components/ui/skeleton';
 import { CHANGELOG, CHANGELOG_SEEN_KEY, unseenEntries } from '@/lib/changelog';
 
 type NotificationItem = {
@@ -47,7 +48,6 @@ export function NotificationBell() {
   const router = useRouter();
   const [data, setData] = useState<NotificationList | null>(null);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   // What's new: undefined until read from this browser's storage, so the server render shows no dot.
@@ -92,27 +92,21 @@ export function NotificationBell() {
 
   const markRead = useCallback(async (body: { ids: string[] } | { all: true }) => {
     if (!token) return;
-    const res = await apiRequest<{ marked: number }>('/api/v1/notifications/read', { method: 'POST', token, body }).catch(() => null);
-    if (!res?.ok) return;
     const ids = 'ids' in body ? new Set(body.ids) : null;
     const now = new Date().toISOString();
+    // Read at once on the screen; the list is asked for again if the server did not take it.
     setData((current) => current && {
-      unread: ids ? Math.max(0, current.unread - (res.json.data?.marked ?? 0)) : 0,
+      unread: ids ? Math.max(0, current.unread - current.items.filter((item) => ids.has(item.id) && !item.readAt).length) : 0,
       items: current.items.map((item) => ((!ids || ids.has(item.id)) && !item.readAt ? { ...item, readAt: now } : item)),
     });
-  }, [token]);
+    const res = await apiRequest('/api/v1/notifications/read', { method: 'POST', token, body }).catch(() => null);
+    if (!res?.ok) await load();
+  }, [token, load]);
 
   function openItem(item: NotificationItem) {
     setOpen(false);
     if (!item.readAt) void markRead({ ids: [item.id] });
     if (item.link) router.push(item.link);
-  }
-
-  async function markAll() {
-    if (busy) return;
-    setBusy(true);
-    await markRead({ all: true });
-    setBusy(false);
   }
 
   const unread = data?.unread ?? 0;
@@ -139,12 +133,12 @@ export function NotificationBell() {
       {open && (
         <div role="dialog" aria-label="Notifications"
           // On phones the header wraps and the bell can sit at the left, so the panel spans the screen instead.
-          className="fixed inset-x-4 top-20 z-40 rounded-lg border border-border bg-card shadow-lg sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96">
+          className="fixed inset-x-4 top-20 z-40 origin-top-right rounded-lg border border-border glass-panel animate-pop sm:absolute sm:inset-x-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96">
           <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
             <h2 className="font-display text-sm font-semibold">Notifications</h2>
-            <button type="button" onClick={() => void markAll()} disabled={busy || unread === 0}
+            <button type="button" onClick={() => void markRead({ all: true })} disabled={unread === 0}
               className="text-xs text-primary hover:underline disabled:cursor-not-allowed disabled:text-muted-foreground disabled:no-underline">
-              {busy ? 'Marking…' : 'Mark all as read'}
+              Mark all as read
             </button>
           </div>
           <div className="max-h-[60vh] overflow-y-auto">
@@ -155,9 +149,9 @@ export function NotificationBell() {
               </div>
             )}
             {!data && !failed && (
-              <p role="status" className="flex items-center gap-2 px-4 py-6 text-xs text-muted-foreground">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> Loading…
-              </p>
+              <SkeletonRegion label="Loading notifications" className="space-y-5 px-4 py-4">
+                {[0, 1, 2].map((n) => <SkeletonLines key={n} lines={2} />)}
+              </SkeletonRegion>
             )}
             {data && data.items.length === 0 && (
               <p className="px-4 py-6 text-xs text-muted-foreground">

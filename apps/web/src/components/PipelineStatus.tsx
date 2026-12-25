@@ -482,7 +482,7 @@ export function PipelineIndicator() {
       </button>
       {open && (
         <div role="dialog" aria-label="Clipping progress"
-          className="absolute right-0 z-40 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[70vh] overflow-y-auto rounded-lg border border-border bg-card shadow-lg">
+          className="absolute right-0 z-40 mt-2 w-[min(24rem,calc(100vw-2rem))] max-h-[70vh] origin-top-right overflow-y-auto rounded-lg border border-border glass-panel animate-pop">
           <PipelineList className="rounded-none border-0" />
           <div className="border-t border-border px-4 py-2 text-right">
             <Link href="/approvals" className="text-xs text-primary hover:underline" onClick={() => setOpen(false)}>Open Approval queue</Link>

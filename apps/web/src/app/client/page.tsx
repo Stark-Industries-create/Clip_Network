@@ -97,7 +97,7 @@ export default function ClientReviewPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <title>Clips to review · Clip Network</title>
-      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
+      <header className="sticky top-0 z-30 border-b border-border glass-bar">
         <div className="mx-auto flex h-14 max-w-[1100px] items-center justify-between gap-3 px-4 sm:px-8">
           <div className="min-w-0">
             <div className="truncate font-display text-sm font-semibold">{data?.workspace.name || 'Clip Network'}</div>

@@ -63,7 +63,7 @@ export function MetricChart({ totals, days, from, to, metric, onMetric, empty }:
                   <Tooltip cursor={CHART_BAR_CURSOR} content={({ active, payload }) => {
                     const bar = payload?.[0]?.payload as (typeof bars)[number] | undefined;
                     return active && bar ? (
-                      <div className="rounded-md border border-border bg-card px-3 py-2 text-xs shadow-lg">
+                      <div className="rounded-md border border-border px-3 py-2 text-xs glass-panel">
                         <p className="text-muted-foreground">{byWeek ? 'Week of ' : ''}{dayText(bar.day)}</p>
                         <p className="mt-0.5 text-sm font-medium tabular-nums">{bar.value.toLocaleString()} {name.toLowerCase()}</p>
                         <p className="text-muted-foreground">{bar.posts} {bar.posts === 1 ? 'post' : 'posts'}</p>

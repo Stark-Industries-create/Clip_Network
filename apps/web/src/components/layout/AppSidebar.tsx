@@ -281,7 +281,7 @@ function AccountMenu({ expanded, onNavigate, onHint, active }: { expanded: boole
           role="dialog"
           aria-label="Account"
           style={{ top: place.top, left: place.left }}
-          className="fixed z-[60] w-64 max-w-[calc(100vw-1rem)] rounded-xl border border-border bg-card p-1.5 text-card-foreground shadow-xl"
+          className="fixed z-[60] w-64 max-w-[calc(100vw-1rem)] origin-bottom-left rounded-xl border border-border p-1.5 text-card-foreground glass-panel animate-pop"
         >
           <div className="px-2.5 pb-2 pt-1.5">
             <div className="truncate text-sm font-semibold">{user.name}</div>
@@ -545,10 +545,10 @@ export function SidebarDrawer({ open, onClose }: { open: boolean; onClose: () =>
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex lg:hidden">
-      <aside ref={panel} role="dialog" aria-modal="true" aria-label="Navigation" className="h-full w-[264px] max-w-[85vw] border-r border-border bg-card shadow-xl">
+      <aside ref={panel} role="dialog" aria-modal="true" aria-label="Navigation" className="h-full w-[264px] max-w-[85vw] border-r border-border glass-panel animate-drawer">
         <SidebarBody expanded onNavigate={onClose} />
       </aside>
-      <button type="button" tabIndex={-1} className="flex-1 bg-background/70 backdrop-blur-sm" onClick={onClose} aria-label="Close navigation" />
+      <button type="button" tabIndex={-1} className="cn-appear flex-1 bg-black/50" onClick={onClose} aria-label="Close navigation" />
     </div>
   );
 }

@@ -63,11 +63,17 @@ export function RulesTab({ campaign, canManage, onChanged }: {
     return res.ok;
   }
 
-  const toggle = (rule: CampaignRule, enabled: boolean) => run(
-    () => apiRequest(`/api/v1/campaigns/${campaign.id}/rules/${rule.id}`, { method: 'PATCH', token, body: { enabled } }),
-    enabled ? 'Rule turned on. Clips are checked again.' : 'Rule turned off. Clips are checked again.',
-    'Could not change this rule. Try again.',
-  );
+  // The switch just turned, shown at once; the campaign that comes back says what the server really holds.
+  const [turned, setTurned] = useState<{ id: string; enabled: boolean } | null>(null);
+  const toggle = async (rule: CampaignRule, enabled: boolean) => {
+    setTurned({ id: rule.id, enabled });
+    await run(
+      () => apiRequest(`/api/v1/campaigns/${campaign.id}/rules/${rule.id}`, { method: 'PATCH', token, body: { enabled } }),
+      enabled ? 'Rule turned on. Clips are checked again.' : 'Rule turned off. Clips are checked again.',
+      'Could not change this rule. Try again.',
+    );
+    setTurned(null);
+  };
 
   const remove = async (rule: CampaignRule) => {
     await run(
@@ -158,7 +164,7 @@ export function RulesTab({ campaign, canManage, onChanged }: {
                       </Link>
                     ) : canManage && (
                       <div className="flex items-center gap-2">
-                        <Switch checked={rule.enabled} disabled={busy} aria-label={`${rule.label} on or off`}
+                        <Switch checked={turned?.id === rule.id ? turned.enabled : rule.enabled} disabled={busy} aria-label={`${rule.label} on or off`}
                           onCheckedChange={(v) => void toggle(rule, v)} />
                         <Button size="icon" variant="ghost" className="h-8 w-8" disabled={busy} aria-label={`Edit ${rule.label}`}
                           onClick={() => { setEditingId(rule.id); setEditDraft(ruleDraftFrom(rule)); setEditError(''); }}>

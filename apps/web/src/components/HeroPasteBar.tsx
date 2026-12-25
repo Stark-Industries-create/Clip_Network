@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { upgradeHref } from '@/lib/upgrade';
+import { readReplay, useReadAhead } from '@/lib/replay-preview';
 import { CHANNEL_RIGHTS_NOTE, isFileLink } from '@/lib/upload-recording';
 import { StyleLine, StylePicker } from '@/components/styles/StylePicker';
 import { DEFAULT_PILLS, creatorDefaultsFromPills, pillsForStyle, runStyleFromPills, type StylePills } from '@/lib/run-style';
@@ -73,6 +74,8 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false, compact = fa
   // The next page is fetched as soon as there is a link, so the press opens it at once.
   const hasLink = Boolean(link.trim());
   useEffect(() => { if (hasLink) router.prefetch('/replays/new'); }, [hasLink, router]);
+  // So is what the page will show: title, length and what it costs. Reading a video spends nothing.
+  useReadAhead(link, token);
   const [error, setError] = useState('');
   const [overLimit, setOverLimit] = useState(false);
   const [added, setAdded] = useState<SetupCreator | null>(null);
@@ -95,6 +98,7 @@ export function HeroPasteBar({ onAdded, onTrySample, quiet = false, compact = fa
   function clipReplay(url: string) {
     const query = new URLSearchParams({ url });
     if (touched || styleId) query.set('style', JSON.stringify(runStyleFromPills(pills, styleId)));
+    if (token && !isFileLink(url)) void readReplay(url, token).catch(() => undefined);
     startOpening(() => router.push(`/replays/new?${query.toString()}`));
   }
 

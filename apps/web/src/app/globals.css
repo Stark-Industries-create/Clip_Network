@@ -660,6 +660,131 @@ input[type='range'].cn-scrub::-moz-range-thumb {
 }
 
 /*
+ * Glass (docs/FRONTEND_REFERENCE.md, "Glass and motion"): only for parts that float over moving content, never for
+ * cards in the page and never one on another. `glass-panel` is for menus, popovers, dialogs, sheets and toasts;
+ * `glass-bar` for sticky bars. The backdrop is dimmed (dark) or lightened (light) as well as blurred, so text keeps
+ * its contrast over a bright thumbnail. People who ask for less transparency or more contrast get a solid surface.
+ */
+:root {
+  --glass-panel: hsl(var(--card) / 0.86);
+  --glass-bar: hsl(var(--background) / 0.78);
+  --glass-filter: blur(24px) saturate(180%) brightness(1.08);
+  --glass-edge: hsl(0 0% 100% / 0.7);
+  --glass-shadow: 0 16px 40px -12px hsl(0 0% 0% / 0.22);
+}
+.dark {
+  --glass-panel: hsl(var(--card) / 0.78);
+  --glass-bar: hsl(var(--background) / 0.72);
+  --glass-filter: blur(24px) saturate(180%) brightness(0.6);
+  --glass-edge: hsl(0 0% 100% / 0.09);
+  --glass-shadow: 0 16px 40px -12px hsl(0 0% 0% / 0.7);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root, .dark {
+    --glass-panel: hsl(var(--card));
+    --glass-bar: hsl(var(--background));
+    --glass-filter: none;
+  }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  :root, .dark {
+    --glass-panel: hsl(var(--card));
+    --glass-bar: hsl(var(--background));
+  }
+}
+@utility glass-panel {
+  background-color: var(--glass-panel);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--glass-shadow);
+}
+/*
+ * The blur sits on a layer behind the bar's content, not on the bar itself: a menu that opens from the bar could not
+ * blur the page otherwise (an element with its own backdrop filter is the backdrop of everything inside it).
+ */
+@utility glass-bar {
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: var(--glass-bar);
+    backdrop-filter: var(--glass-filter);
+  }
+}
+
+/*
+ * How floating parts arrive: quickly, from the control that opened them, settling without a bounce. Set the corner
+ * with an `origin-*` class. With reduced motion they only fade.
+ */
+@keyframes cn-pop { from { opacity: 0; transform: scale(0.94); } }
+@keyframes cn-sheet { from { opacity: 0.6; transform: translateY(100%); } }
+@keyframes cn-drawer { from { opacity: 0.6; transform: translateX(-100%); } }
+@utility animate-pop {
+  animation: cn-pop 180ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  @media (prefers-reduced-motion: reduce) { animation: cn-appear 120ms ease-out; }
+}
+@utility animate-sheet {
+  animation: cn-sheet 280ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  @media (prefers-reduced-motion: reduce) { animation: cn-appear 120ms ease-out; }
+}
+@utility animate-drawer {
+  animation: cn-drawer 260ms cubic-bezier(0.2, 0.9, 0.25, 1);
+  @media (prefers-reduced-motion: reduce) { animation: cn-appear 120ms ease-out; }
+}
+
+/* A native <dialog>: grows in and shrinks back out, with its backdrop. Browsers without @starting-style just show it. */
+.cn-dialog,
+.cn-dialog::backdrop {
+  opacity: 0;
+  transition: opacity 160ms ease-out, transform 200ms cubic-bezier(0.2, 0.9, 0.25, 1), overlay 200ms allow-discrete, display 200ms allow-discrete;
+}
+.cn-dialog { transform: scale(0.96) translateY(6px); }
+.cn-dialog[open] { opacity: 1; transform: none; }
+.cn-dialog[open]::backdrop { opacity: 1; }
+@starting-style {
+  .cn-dialog[open] { opacity: 0; transform: scale(0.96) translateY(6px); }
+  .cn-dialog[open]::backdrop { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cn-dialog, .cn-dialog[open] { transform: none; }
+}
+
+/*
+ * Loading: a soft light passes slowly from left to right over each placeholder (components/ui/skeleton.tsx). The
+ * light is moved, not repainted, so many of them cost little. Still with reduced motion.
+ */
+@keyframes cn-shimmer { to { transform: translateX(100%); } }
+@utility cn-shimmer {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background-image: linear-gradient(100deg, transparent 20%, hsl(var(--foreground) / 0.07) 50%, transparent 80%);
+    animation: cn-shimmer 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &::after { content: none; }
+  }
+}
+
+/*
+ * Every tap answers on the press, before anything is sent or loaded. `Button` shrinks a little by itself; the other
+ * buttons and links dim. No double-tap wait and no grey flash on phones.
+ */
+@layer base {
+  a, button, summary, label, [role='button'] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  :where(a[href], button:not(:disabled), summary):not([tabindex='-1']):active {
+    opacity: 0.75;
+  }
+}
+
+/*
  * The logo's four pieces: laid out in a row like clips cut from one recording, then joined into the mark
  * (components/brand/BrandMark.tsx). Each piece carries its own place in the row.
  */

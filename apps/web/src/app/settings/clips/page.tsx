@@ -168,7 +168,7 @@ export default function ClipChoiceSettingsPage() {
 
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           {canEdit && (
-            <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-background/90 px-1 py-3 backdrop-blur">
+            <div className="sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center justify-end gap-2 border-t border-border px-1 py-3 glass-bar">
               {profile.weightsCustomized && (
                 <Button variant="ghost" disabled={busy} onClick={() => void save(true)}>Use default weights</Button>
               )}

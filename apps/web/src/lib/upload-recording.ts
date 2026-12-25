@@ -1,3 +1,4 @@
+import type { RunPlan, Segment } from '@/lib/replay-preview';
 import { apiRequest } from '@/lib/saas-types';
 
 /** Largest file the upload link accepts (the API enforces the same limit). */
@@ -18,6 +19,9 @@ export function uploadProblem(file: File): string {
   return '';
 }
 
+/** The recording's title: the file's name without its extension, as the server writes it (uploadTitle in replays.ts). */
+export const fileTitle = (name: string) => name.replace(/\.[a-z0-9]{2,4}$/i, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || 'Uploaded video';
+
 /** The video's length in seconds, read by the browser from the file itself; 0 when it cannot tell. */
 export function readDurationSec(file: File): Promise<number> {
   return new Promise((resolve) => {
@@ -34,9 +38,9 @@ export function readDurationSec(file: File): Promise<number> {
 
 /**
  * Sends a file to a signed upload link with PUT. XMLHttpRequest rather than fetch, because only it reports how much
- * has been sent (the progress bar). Resolves true when the upload succeeded.
+ * has been sent (the progress bar). Resolves true when the upload succeeded, false when it failed or was stopped.
  */
-export function putWithProgress(url: string, body: File, onProgress?: (percent: number) => void): Promise<boolean> {
+export function putWithProgress(url: string, body: File, onProgress?: (percent: number) => void, signal?: AbortSignal): Promise<boolean> {
   return new Promise((resolve) => {
     const request = new XMLHttpRequest();
     request.open('PUT', url);
@@ -49,6 +53,7 @@ export function putWithProgress(url: string, body: File, onProgress?: (percent: 
     request.onerror = () => resolve(false);
     request.onabort = () => resolve(false);
     request.ontimeout = () => resolve(false);
+    signal?.addEventListener('abort', () => request.abort(), { once: true });
     request.send(body);
   });
 }
@@ -78,24 +83,96 @@ export const UPLOAD_RIGHTS_NOTE = 'By uploading, you confirm you own the video o
 /** Shown where a channel is added: its new recordings are clipped without another question. */
 export const CHANNEL_RIGHTS_NOTE = 'By adding a channel, you confirm it is yours or you have permission to clip and repost its videos.';
 
+/** What is picked while the file uploads. */
+export interface UploadChoices { segment: Segment | null; wanted: string; language: string; styleId: string }
+
+/** A file on its way to storage. Clips are only made once `finishUpload` asks for them. */
+export interface StartedUpload {
+  videoId: string;
+  /** Read by the browser from the file; 0 when it cannot tell. */
+  durationSec: number;
+  plan: RunPlan;
+  /** Whether the whole file arrived. */
+  sent: Promise<boolean>;
+  /** Stops sending and takes the file back out of storage. `leaving`: the page is closing. */
+  cancel: (leaving?: boolean) => void;
+}
+
+/** Why an upload was refused: `overLimit` when an upgrade would change it. */
+export class UploadError extends Error {
+  constructor(message: string, readonly overLimit = false) { super(message); }
+}
+
+const refused = (res: { status: number; json: { error?: unknown } }, fallback: string) =>
+  new UploadError(typeof res.json.error === 'string' ? res.json.error : fallback, res.status === 402);
+
 /**
- * Uploads one video and queues it for clipping: nothing else is asked. Resolves with the recording's id (its progress
- * and clips show on /replays/<id>), or throws an Error whose message can be shown as is.
+ * Starts sending a file the moment it is chosen, while its part and style are still being picked. Resolves as soon as
+ * the server took it (not when the file has arrived), or throws an UploadError whose message can be shown as is.
  */
-export async function uploadRecording(file: File, token: string, onProgress?: (percent: number) => void, editingStyleId = ''): Promise<string> {
+export async function startUpload(file: File, token: string, onProgress: (percent: number) => void): Promise<StartedUpload> {
   const problem = uploadProblem(file);
-  if (problem) throw new Error(problem);
+  if (problem) throw new UploadError(problem);
   const durationSec = await readDurationSec(file);
-  const started = await apiRequest<{ videoId: string; uploadUrl: string }>('/api/v1/uploads', {
-    method: 'POST', token, body: { fileName: file.name, bytes: file.size, durationSec, rightsConfirmed: true, ...(editingStyleId ? { style: { editingStyleId, layout: 'CENTER_CROP_9_16' } } : {}) },
+  const res = await apiRequest<{ videoId: string; uploadUrl: string; plan: RunPlan }>('/api/v1/uploads', {
+    method: 'POST', token, body: { fileName: file.name, bytes: file.size, durationSec, rightsConfirmed: true, partLater: true },
   });
-  if (!started.ok || !started.json.data) {
-    throw new Error(typeof started.json.error === 'string' ? started.json.error : 'Uploads are not available right now. Try again later.');
+  if (!res.ok || !res.json.data?.plan) throw refused(res, 'Uploads are not available right now. Try again later.');
+  const { videoId, uploadUrl, plan } = res.json.data;
+  const stop = new AbortController();
+  return {
+    videoId, durationSec: Math.round(durationSec), plan,
+    sent: putWithProgress(uploadUrl, file, onProgress, stop.signal),
+    cancel: (leaving = false) => {
+      stop.abort();
+      void apiRequest(`/api/v1/uploads/${videoId}`, { method: 'DELETE', token, keepalive: leaving }).catch(() => undefined);
+    },
+  };
+}
+
+/** Waits for the file to arrive, then asks for its clips. This is the step that uses the month's time. */
+export async function finishUpload(upload: StartedUpload, token: string, { segment, wanted, language, styleId }: UploadChoices): Promise<void> {
+  if (!(await upload.sent)) throw new UploadError('Upload failed. Check your connection and try again.');
+  const ask = wanted.trim();
+  const style = {
+    ...(styleId ? { editingStyleId: styleId, layout: 'CENTER_CROP_9_16' } : {}),
+    ...(ask ? { strategy: { mode: 'BEST', ask } } : {}),
+  };
+  const res = await apiRequest(`/api/v1/uploads/${upload.videoId}/complete`, {
+    method: 'POST', token,
+    body: { segment, ...(Object.keys(style).length ? { style } : {}), ...(language !== 'auto' ? { spokenLanguage: language } : {}) },
+  });
+  if (!res.ok) throw refused(res, 'Could not start making clips. Try again.');
+}
+
+/** Small pictures from the file itself, evenly spread, one by one as they are read. Stops when `wanted` says so. */
+export async function videoFrames(file: File, count: number, onFrame: (dataUrl: string) => void, wanted: () => boolean): Promise<void> {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  const arrives = (name: string) => new Promise<boolean>((resolve) => {
+    const timer = window.setTimeout(() => resolve(false), 5_000);
+    video.addEventListener(name, () => { window.clearTimeout(timer); resolve(true); }, { once: true });
+  });
+  try {
+    video.muted = true;
+    video.preload = 'auto';
+    const ready = arrives('loadeddata');
+    video.src = url;
+    if (!(await ready) || !Number.isFinite(video.duration) || !video.videoWidth) return;
+    const canvas = document.createElement('canvas');
+    canvas.height = 128;
+    canvas.width = Math.round((128 * video.videoWidth) / video.videoHeight);
+    const draw = canvas.getContext('2d');
+    for (let i = 0; i < count && wanted(); i++) {
+      const seeked = arrives('seeked');
+      video.currentTime = (video.duration * (i + 0.5)) / count;
+      if (!(await seeked) || !wanted()) return;
+      draw?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      onFrame(canvas.toDataURL('image/jpeg', 0.7));
+    }
+  } catch { /* Pictures only: the choice works without them. */ } finally {
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(url);
   }
-  const { videoId, uploadUrl } = started.json.data;
-  onProgress?.(0);
-  if (!(await putWithProgress(uploadUrl, file, onProgress))) throw new Error('Upload failed. Check your connection and try again.');
-  const queued = await apiRequest(`/api/v1/uploads/${videoId}/complete`, { method: 'POST', token });
-  if (!queued.ok) throw new Error(typeof queued.json.error === 'string' ? queued.json.error : 'Could not start making clips. Try again.');
-  return videoId;
 }

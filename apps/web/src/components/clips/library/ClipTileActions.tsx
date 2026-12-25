@@ -115,7 +115,7 @@ export function ClipTileActions({ clip, api, busyDownload, busyApprove, rating, 
       </div>
       {menu && (
         <div ref={menuRef} role="menu" aria-label={`Actions for ${clip.title}`} onKeyDown={onMenuKey}
-          className="absolute bottom-12 right-1.5 z-30 w-48 overflow-hidden rounded-md border border-border bg-card py-1 text-card-foreground shadow-xs">
+          className="absolute bottom-12 right-1.5 z-30 w-48 origin-bottom-right overflow-hidden rounded-md border border-border py-1 text-card-foreground glass-panel animate-pop">
           <Link role="menuitem" href={`/clips/${clip.id}`} className={menuItem} onClick={() => setMenu(false)}>Open clip</Link>
           {canApproveFromMenu(clip, canReview) && (
             <button type="button" role="menuitem" className={menuItem} disabled={busyApprove} onClick={run(() => api.current.approve(clip))}>Approve &amp; post</button>

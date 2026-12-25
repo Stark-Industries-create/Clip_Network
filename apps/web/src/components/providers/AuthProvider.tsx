@@ -368,7 +368,7 @@ function Toast({ toast: t, onDismiss }: { toast: ToastNotice; onDismiss: (id: st
   const Icon = t.tone === 'error' ? AlertCircle : t.tone === 'milestone' ? Award : t.tone === 'success' ? CheckCircle2 : Info;
   return (
     <div
-      className={`animate-toast-in relative overflow-hidden rounded-md border bg-card text-xs font-medium text-foreground shadow-lg ${
+      className={`animate-toast-in relative overflow-hidden rounded-md border text-xs font-medium text-foreground glass-panel ${
         t.tone === 'error' ? 'border-destructive/60' : t.tone === 'success' || t.tone === 'milestone' ? 'border-primary/50' : 'border-border'}`}
     >
       <div className="flex items-start gap-2.5 px-3.5 py-2.5">

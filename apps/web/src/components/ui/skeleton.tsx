@@ -1,15 +1,15 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 
-/** A grey placeholder block that pulses while content loads. Size it with classes like the real content. */
+/** A grey placeholder block with a soft light passing over it while content loads. Size it with classes like the real content. */
 export function Skeleton({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div aria-hidden="true" className={cn('animate-pulse rounded-lg bg-secondary/80', className)} {...props} />;
+  return <div aria-hidden="true" className={cn('cn-shimmer rounded-lg bg-secondary/80', className)} {...props} />;
 }
 
-/** A loading region: announced once to screen readers, with visual placeholders inside. */
+/** A loading region: announced once to screen readers, with visual placeholders inside. A quick load ends before they show. */
 export function SkeletonRegion({ label = 'Loading', className, children }: { label?: string; className?: string; children: React.ReactNode }) {
   return (
-    <div role="status" aria-live="polite" aria-busy="true" className={className}>
+    <div role="status" aria-live="polite" aria-busy="true" className={cn('cn-appear cn-appear-late', className)}>
       <span className="sr-only">{label}…</span>
       {children}
     </div>

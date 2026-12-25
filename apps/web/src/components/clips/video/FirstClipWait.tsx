@@ -11,6 +11,7 @@ import { MomentCard } from '@/components/clips/MomentCard';
 import { clock } from '@/components/ReplayStart';
 import { timeLeftLabel, WAIT_STEPS, waitState } from '@/lib/wait-estimate';
 import { upgradeHref } from '@/lib/upgrade';
+import { cn } from '@/lib/utils';
 import type { ReplayStatus, Wait } from '@/lib/replay-page';
 import { beingMade } from '@/lib/video-flow';
 import { Progress } from '@/components/ui/progress';
@@ -78,8 +79,10 @@ export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, 
         action={now.steps && leftLabel ? <span aria-live="off" className="font-mono text-xs tabular-nums text-muted-foreground">{leftLabel}</span> : undefined}
         bodyClassName="grid gap-6 p-6 md:grid-cols-[minmax(0,20rem)_minmax(0,1fr)] md:gap-8"
       >
-        {/* The video itself, so it is plain which one this is about. */}
-        <Thumbnail src={video.thumbnailUrl} className="aspect-video h-auto w-full rounded-lg object-cover" />
+        {/* The video itself, so it is plain which one this is about. The light passes over it only while it is worked on. */}
+        <div className={cn('self-start overflow-hidden rounded-lg', now.steps && 'cn-shimmer')}>
+          <Thumbnail src={video.thumbnailUrl} className="aspect-video h-auto w-full object-cover" />
+        </div>
         <div className="min-w-0 space-y-4">
         {now.steps ? (
           <>

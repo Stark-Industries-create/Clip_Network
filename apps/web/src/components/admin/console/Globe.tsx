@@ -338,7 +338,7 @@ export function Globe({
         {hover && (
           <div
             role="tooltip"
-            className="pointer-events-none absolute z-10 w-48 -translate-x-1/2 -translate-y-full rounded-md border border-border bg-card px-3 py-2 text-xs shadow-lg"
+            className="pointer-events-none absolute z-10 w-48 -translate-x-1/2 -translate-y-full rounded-md border border-border px-3 py-2 text-xs glass-panel"
             style={{ left: `calc(50% - ${size / 2}px + ${hover.x}px)`, top: hover.y - 10 }}
           >
             <p className="font-medium">{countryName(hover.marker.code)}</p>
