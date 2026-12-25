@@ -42,6 +42,7 @@ export interface Kpis {
     clips: { made: number; failed: number; successPct: number | null; successPctBefore: number | null };
     posts: { out: number; failed: number; successPct: number | null; successPctBefore: number | null };
     firstClip: { median: number | null; p90: number | null; samples: number; withinHourPct: number | null; medianBefore: number | null };
+    payingStart: { median: number | null; p90: number | null; samples: number; onTimePct: number | null; waiting: number; oldestWaitSec: number | null };
     recordings: {
       waiting: number; oldestWaitSec: number | null; found: number; checked: number; hoursChecked: number; speed: number | null;
       found24h: number; checked24h: number; trend: 'CLEAR' | 'SHRINKING' | 'STEADY' | 'GROWING'; days: number | null;
@@ -89,6 +90,16 @@ const firstClipStat = (s: Kpis['service']): SpecItem => ({
   label: 'Wait for first clip', value: waitText(s.firstClip.median),
   note: s.firstClip.samples ? `Typical · slowest 10% ${formatDuration((s.firstClip.p90 ?? 0) * 60)}` : 'No first clips yet',
 });
+/** A paying customer's recording should start within 15 minutes, nine times in ten. */
+export const payingStartStat = (s: Kpis['service']): SpecItem => {
+  const { median, onTimePct, samples, waiting, oldestWaitSec } = s.payingStart;
+  const late = (onTimePct !== null && onTimePct < 90) || (oldestWaitSec ?? 0) >= 15 * 60;
+  return {
+    label: 'Wait to start, paying', value: waitText(median), tone: late ? 'warning' : 'default',
+    note: waiting ? `${formatNumber(waiting)} waiting now`
+      : samples ? `${onTimePct}% within 15 min` : 'None checked yet',
+  };
+};
 const waitingStat = (s: Kpis['service']): SpecItem => ({
   label: 'Recordings waiting', value: formatNumber(s.recordings.waiting), tone: s.recordings.trend === 'GROWING' ? 'warning' : 'default', note: backlogNote(s.recordings),
 });
@@ -311,6 +322,7 @@ export function ServiceStats({ kpis }: { kpis: Kpis }) {
         </Frame>
         <StatStrip
           stats={toStats([
+            payingStartStat(service),
             firstClipStat(service),
             { label: 'Checking speed', value: rec.speed === null ? <EmptyValue>{NOT_APPLICABLE}</EmptyValue> : `${Math.round(rec.speed * 10) / 10}×`, note: 'Against playing it through' },
             { label: 'Longest wait now', value: rec.oldestWaitSec === null ? <EmptyValue>{NOT_APPLICABLE}</EmptyValue> : formatDuration(rec.oldestWaitSec), note: 'Oldest recording waiting', href: '/admin/operations' },

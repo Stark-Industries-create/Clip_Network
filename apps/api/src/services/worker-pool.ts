@@ -8,6 +8,8 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import { planKindCaps, planPriorityBoost, type CappedWorkKind } from '@clip-network/shared';
 import { effectivePlan } from '../billing-period.js';
 import { clipMakingPaused } from './clip-making-pause.js';
+import { GIVEN_WORKSPACE, PAYING_WORKSPACE } from './paying.js';
+import { hostedTranscriptionOrNull, hostedTranscriptionPaused } from '../integrations/hosted-transcription.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
 import { autoPublishAllowed, dueScheduledPosts, publishClipPost, scheduledDueWhere } from '../engines/distribution/publish-clip.js';
@@ -53,6 +55,8 @@ interface PoolDeps {
   analyzer?: RecordingAnalyzer | undefined;
   /** Queues this process takes work from; all of them when not given. */
   queues?: ReadonlySet<WorkerQueue> | undefined;
+  /** Only start recording checks of paying customers (the paying lane). */
+  payingChecksOnly?: boolean | undefined;
   /**
    * Run when this process has nothing of its own to do: transcribes windows of recordings other workers are analysing
    * (shared-scan.ts). Returns how many it did.
@@ -122,6 +126,10 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date, askedOnly
 }
 
 
+/** Whose work a pick looks at: customers with a running subscription, plans we gave away (or that are overdue), or everyone. */
+type PlanGroup = 'PAYING' | 'GIVEN' | 'ANY';
+const PLAN_GROUPS: Record<PlanGroup, Prisma.WorkspaceWhereInput> = { PAYING: PAYING_WORKSPACE, GIVEN: GIVEN_WORKSPACE, ANY: {} };
+
 /**
  * Workspaces that have any ready work, least recently served first (never served goes first), one page at
  * a time. One indexed query with EXISTS filters, so the cost does not grow with the number of ready rows, and
@@ -129,13 +137,13 @@ function readyWorkFilters(queues: ReadonlySet<WorkerQueue>, now: Date, askedOnly
  * order, so with more than that some were never served).
  */
 export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlySet<WorkerQueue> = new Set(WORKER_QUEUES),
-  page: { take?: number; skip?: number; askedOnly?: boolean; paidOnly?: boolean } = {}) {
+  page: { take?: number; skip?: number; askedOnly?: boolean; plans?: PlanGroup } = {}) {
   // Only look for work this process takes.
   const OR = readyWorkFilters(queues, new Date(), page.askedOnly);
   if (!OR.length) return [];
   return prisma.workspace.findMany({
     // A workspace being deleted does no more work.
-    where: { ...RUNNABLE_WORKSPACE, OR, ...(page.paidOnly ? { planTier: { not: 'FREE' } } : {}) },
+    where: { ...RUNNABLE_WORKSPACE, OR, ...PLAN_GROUPS[page.plans ?? 'ANY'] },
     select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true, lastServedAt: true },
     orderBy: [{ lastServedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
     take: page.take ?? scanBatch(), skip: page.skip ?? 0,
@@ -265,27 +273,36 @@ let askedAnalysesInARow = 0;
 let analysisPassedOver = 0;
 
 /**
- * Jobs of paying workspaces that may start in a row before the next pick goes to whoever has waited longest on any
- * plan. Paying customers go first; Free work still moves on a busy day.
+ * Jobs of paying customers that may start in a row before the next pick goes to someone else. Paying customers go first;
+ * Free work still moves on a busy day. Recording checks are counted on their own, so clips being made do not hand the
+ * next long check to someone else. Plans we gave away have the same limit after paying customers.
  */
 export const PAID_IN_A_ROW = 4;
-let paidInARow = 0;
+let givenInARow = 0;
+const payingInARow = { checks: 0, others: 0 };
+const isCheck = (kind: TaskKind) => cappedKind(kind) === 'ANALYZE';
 
 /** Test hook: forget what was picked before. */
 export function resetAskedTurns() {
   askedInARow = 0;
   askedAnalysesInARow = 0;
   analysisPassedOver = 0;
-  paidInARow = 0;
+  givenInARow = 0;
+  payingInARow.checks = 0;
+  payingInARow.others = 0;
 }
 
 /**
- * Pick the next task. Work a person is waiting for (readyWorkFilters, askedOnly) comes before recordings found by
+ * Pick the next task. A paying customer's work comes first, what they asked for before what their channels brought in,
+ * PAID_IN_A_ROW at most before someone else's turn. A new stream of a paying customer so never waits behind the videos
+ * Free workspaces pasted.
+ *
+ * Then, for everyone else: work a person is waiting for (readyWorkFilters, askedOnly) comes before recordings found by
  * watching a channel, in every workspace. After ASKED_IN_A_ROW of those the automatic work has one pick, of anything but an
  * analysis; an automatic analysis has its pick after ASKED_IN_A_ROW analyses people asked for. A slot that made
  * ASKED_IN_A_ROW other jobs instead of an analysis starts one next: one a person asked for, else an automatic one.
  *
- * Within each, paying workspaces are picked first, PAID_IN_A_ROW at most before everyone's turn comes.
+ * Within each, plans we gave away are picked first, PAID_IN_A_ROW at most before everyone's turn comes.
  *
  * Then fair scheduling: workspaces take turns (least recently served first, paid plans with
  * a small headstart: orderByPlanTurn), each runs at most its plan's `workerConcurrency` jobs at once, of
@@ -297,12 +314,30 @@ export function resetAskedTurns() {
  * process never exceed the cap or pick the same subject. Each task's own atomic database claim (lease
  * or compare-and-set) is the guard across processes.
  */
-export async function nextTask({ prisma, storage, analyzer, queues: wanted = new Set(WORKER_QUEUES) }: PoolDeps): Promise<PoolTask | null> {
+export async function nextTask({ prisma, storage, analyzer, queues: wanted = new Set(WORKER_QUEUES), payingChecksOnly }: PoolDeps): Promise<PoolTask | null> {
   // While posting is paused this process takes no publish work at all: a held post would otherwise be picked
   // first on every loop, return at once, and spin the slot without sleeping.
   const queues = wanted.has('publish') && await postingPaused(prisma)
     ? new Set([...wanted].filter((queue) => queue !== 'publish')) : wanted;
   const batch = scanBatch();
+  if (payingChecksOnly) return queues.has('analysis') ? pickPaying(new Set(['analysis'])) : null;
+  // Figures for posts are no reason to go ahead of anyone.
+  const paying = await pickPaying(new Set([...queues].filter((queue) =>
+    queue !== 'metrics' && (queue === 'analysis' ? payingInARow.checks : payingInARow.others) < PAID_IN_A_ROW)));
+  if (paying) {
+    if (paying.kind !== 'PUBLISH') payingInARow[isCheck(paying.kind) ? 'checks' : 'others']++;
+    return paying;
+  }
+  const task = await pickInTurn();
+  if (task && task.kind !== 'PUBLISH') payingInARow[isCheck(task.kind) ? 'checks' : 'others'] = 0;
+  return task;
+
+  async function pickPaying(queues: ReadonlySet<WorkerQueue>) {
+    if (!queues.size) return null;
+    return await pickFrom(true, 'PAYING', queues) ?? await pickFrom(false, 'PAYING', queues);
+  }
+
+  async function pickInTurn(): Promise<PoolTask | null> {
   if (askedAnalysesInARow >= ASKED_IN_A_ROW && queues.has('analysis')) {
     askedAnalysesInARow = 0;
     analysisPassedOver = 0;
@@ -332,30 +367,31 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
     return asked;
   }
   return pickPaidFirst(false, queues);
+  }
 
   async function pickPaidFirst(askedOnly: boolean, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
-    if (paidInARow < PAID_IN_A_ROW) {
-      const paid = await pickFrom(askedOnly, true, queues);
-      if (paid) {
-        if (paid.kind !== 'PUBLISH') paidInARow++;
-        return paid;
+    if (givenInARow < PAID_IN_A_ROW) {
+      const given = await pickFrom(askedOnly, 'GIVEN', queues);
+      if (given) {
+        if (given.kind !== 'PUBLISH') givenInARow++;
+        return given;
       }
     }
-    const any = await pickFrom(askedOnly, false, queues);
-    if (any) paidInARow = 0;
+    const any = await pickFrom(askedOnly, 'ANY', queues);
+    if (any) givenInARow = 0;
     return any;
   }
 
-  async function pickFrom(askedOnly: boolean, paidOnly: boolean, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
+  async function pickFrom(askedOnly: boolean, plans: PlanGroup, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
     for (let page = 0; page < MAX_SCAN_PAGES; page++) {
-      const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch, askedOnly, paidOnly });
-      const task = await pickFromPage(workspaces, askedOnly, paidOnly, queues);
+      const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch, askedOnly, plans });
+      const task = await pickFromPage(workspaces, askedOnly, plans, queues);
       if (task || workspaces.length < batch) return task;
     }
     return null;
   }
 
-  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>, askedOnly: boolean, paidOnly: boolean, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
+  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>, askedOnly: boolean, plans: PlanGroup, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
   if (!workspaces.length) return null;
   const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
   const ids = workspaces.map((workspace) => workspace.id);
@@ -370,7 +406,7 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
     // Past due beyond the grace period runs at Free concurrency (see billing-period.ts).
     const { plan, restricted } = await effectivePlan(prisma, workspace);
     // An unpaid plan has no head start: it waits with Free.
-    if (paidOnly && restricted) continue;
+    if (plans !== 'ANY' && restricted) continue;
     // A time a person picked comes first, whatever Autopilot is set to. Posting is short network work, so
     // a due post does not wait behind the plan's job limit (a long recording analysis would hold it for
     // many minutes on plans that run one job at a time).
@@ -488,6 +524,21 @@ export function quickLaneQueues(queues: ReadonlySet<WorkerQueue>, concurrency: n
   return new Set([...queues].filter((queue) => queue !== 'analysis'));
 }
 
+/**
+ * Whether a process keeps one more slot that only starts recording checks of paying customers, so their stream does not
+ * wait for a Free recording that takes an hour. `WORKER_PAID_LANE=off` turns it off.
+ */
+export function hasPayingLane(queues: ReadonlySet<WorkerQueue>, concurrency: number, env: NodeJS.ProcessEnv = process.env) {
+  return concurrency >= 2 && queues.has('analysis') && !['off', 'false', '0', 'no'].includes((env['WORKER_PAID_LANE'] ?? '').trim().toLowerCase());
+}
+
+/**
+ * The paying lane works only while the hosted service turns speech into text. Two checks that both do it on this processor
+ * slow each other down far more than twofold (scanThreadBudget), so waiting for a turn is then the faster way. Read each
+ * time: the key can be saved in the admin while the worker runs.
+ */
+export const payingLaneOpen = () => !!hostedTranscriptionOrNull() && !hostedTranscriptionPaused();
+
 /** The work that writes no new video. */
 export const withoutMaking = (queues: ReadonlySet<WorkerQueue>): ReadonlySet<WorkerQueue> =>
   new Set([...queues].filter((queue) => queue !== 'analysis' && queue !== 'render'));
@@ -513,19 +564,23 @@ export function startWorkerPool(deps: PoolDeps & {
   beat();
   const queues = deps.queues ?? new Set(WORKER_QUEUES);
   const slotQueues = quickLaneQueues(queues, deps.concurrency);
+  const payingLane = hasPayingLane(queues, deps.concurrency);
   const slot = async (index: number) => {
+    const forPaying = index >= Math.max(1, deps.concurrency);
     // Slot 0 can be the quick lane: it never starts a recording analysis, so renders and posts never wait for hours
     // behind analyses that took every slot.
-    const slotDeps = index === 0 && slotQueues ? { ...deps, queues: slotQueues } : deps;
+    const slotDeps = forPaying ? { ...deps, queues: new Set<WorkerQueue>(['analysis']), payingChecksOnly: true }
+      : index === 0 && slotQueues ? { ...deps, queues: slotQueues } : deps;
     while (!stopping) {
       let task: PoolTask | null = null;
       try {
         // With the disk almost full, or clip making paused by staff, nothing new is made; posts, metrics and clean-up go on.
-        task = await nextTask(await diskTooFullForClips() || await clipMakingPaused(deps.prisma) ? { ...slotDeps, queues: withoutMaking(queues) } : slotDeps);
+        const making = !(forPaying && !payingLaneOpen()) && !await diskTooFullForClips() && !await clipMakingPaused(deps.prisma);
+        task = making ? await nextTask(slotDeps) : forPaying ? null : await nextTask({ ...slotDeps, queues: withoutMaking(queues) });
       } catch (error) {
         console.error('Worker could not pick a task', logSafeError(error));
       }
-      if (!task && deps.helper && active === 0 && !stopping) {
+      if (!task && !forPaying && deps.helper && active === 0 && !stopping) {
         // Idle: help another worker's long analysis instead of waiting.
         const helped = await deps.helper().catch((error: unknown) => { console.error('Scan helper failed', logSafeError(error)); return 0; });
         if (helped) {
@@ -554,7 +609,7 @@ export function startWorkerPool(deps: PoolDeps & {
       }
     }
   };
-  const slots = Array.from({ length: Math.max(1, deps.concurrency) }, (_, index) => slot(index));
+  const slots = Array.from({ length: Math.max(1, deps.concurrency) + (payingLane ? 1 : 0) }, (_, index) => slot(index));
   const stop = async (deadlineMs = SHUTDOWN_DEADLINE_MS) => {
     stopping = true;
     if (heartbeat) clearInterval(heartbeat);

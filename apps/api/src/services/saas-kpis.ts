@@ -2,7 +2,8 @@ import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 import { isBillingPeriodExpired } from '../billing-period.js';
 import { MAY_ANALYZE } from '../engines/editing/source-automation.js';
-import { queueMetrics } from './queue-metrics.js';
+import { queueMetrics, waitingSince } from './queue-metrics.js';
+import { PAYING_WORKSPACE } from './paying.js';
 import { cohortWeek, percentile } from './retention-metrics.js';
 
 /**
@@ -308,6 +309,27 @@ export function firstClipMinutes(rows: readonly { detectedAt: Date; requestedAt:
   };
 }
 
+/** A paying customer's recording should start within this many minutes. */
+export const START_TARGET_MIN = 15;
+
+/**
+ * Minutes a recording waited before its check started. The start is its end less the time it took; tries that failed before
+ * count as waiting, because for the customer they were.
+ */
+export function startWaitMinutes(rows: readonly { detectedAt: Date; readyAt: Date | null; requestedAt: Date | null; analysisFinishedAt: Date | null; analysisMs: number | null }[]) {
+  const minutes = rows.flatMap((row) => {
+    if (!row.analysisFinishedAt || row.analysisMs === null) return [];
+    const started = row.analysisFinishedAt.getTime() - row.analysisMs;
+    // Asked for, or released, again after this check: that did not start the wait.
+    const since = waitingSince(row, new Date(started));
+    return since ? [(started - since.getTime()) / 60_000] : [];
+  });
+  return {
+    median: percentile(minutes, 0.5), p90: percentile(minutes, 0.9), samples: minutes.length,
+    onTimePct: pct(minutes.filter((m) => m <= START_TARGET_MIN).length, minutes.length),
+  };
+}
+
 /** Of the clips a person decided on, the share they kept, by the last decision on each. Rows oldest first. */
 export function keptByPeople(decisions: readonly { clipId: string; action: string }[]) {
   const last = new Map<string, string>();
@@ -338,7 +360,7 @@ export async function loadKpis(prisma: PrismaClient, days: number, now = new Dat
     workspaces, events, reviews, started, startedBefore, cancelled, cancelledBefore, payments,
     clipsMade, clipsMadeBefore, clipFailures, clipFailuresBefore, postsOut, postsOutBefore, postFailures, postFailuresBefore,
     firstClips, firstClipsBefore, found, checked, openTickets, oldestTicket, queue,
-    watching, connected, posting, editing, styled, uploaded,
+    watching, connected, posting, editing, styled, uploaded, payingChecked,
   ] = await Promise.all([
     prisma.workspace.findMany({ select: {
       id: true, name: true, createdAt: true, planTier: true, subscriptionStatus: true, billingSubscriptionId: true, clipsUsedThisPeriod: true, monthlyClipLimit: true, periodResetAt: true,
@@ -377,6 +399,8 @@ export async function loadKpis(prisma: PrismaClient, days: number, now = new Dat
     prisma.clipVersion.findMany({ where: { version: { gt: 1 }, createdAt: { gte: monthAgo } }, distinct: ['workspaceId'], select: { workspaceId: true } }),
     prisma.editingStyle.findMany({ distinct: ['workspaceId'], select: { workspaceId: true } }),
     prisma.mediaAsset.findMany({ distinct: ['workspaceId'], select: { workspaceId: true } }),
+    prisma.channelVideo.findMany({ where: { analysisFinishedAt: { gte: from }, workspace: PAYING_WORKSPACE },
+      select: { detectedAt: true, readyAt: true, requestedAt: true, analysisFinishedAt: true, analysisMs: true }, take: 50_000 }),
   ]);
 
   const ids = (rows: readonly { workspaceId: string | null }[]) => rows.flatMap((row) => (row.workspaceId ? [row.workspaceId] : []));
@@ -435,6 +459,8 @@ export async function loadKpis(prisma: PrismaClient, days: number, now = new Dat
       clips: { made: clipsMade, failed: clipFailures.length, successPct: pct(clipsMade, clipsMade + clipFailures.length), successPctBefore: pct(clipsMadeBefore, clipsMadeBefore + clipFailuresBefore) },
       posts: { out: postsOut, failed: postFailures.length, successPct: pct(postsOut, postsOut + postFailures.length), successPctBefore: pct(postsOutBefore, postsOutBefore + postFailuresBefore) },
       firstClip: { ...firstClipMinutes(firstClips), medianBefore: firstClipMinutes(firstClipsBefore).median },
+      /** Paying customers only: how long their recordings waited to start, and what waits now. */
+      payingStart: { ...startWaitMinutes(payingChecked), waiting: queue.paying.count, oldestWaitSec: queue.paying.oldestWaitSec },
       recordings: {
         waiting, oldestWaitSec: queue.waiting.analysis.oldestWaitSec, found: found.length, checked: checked.length,
         hoursChecked: Math.round(checked.reduce((sum, v) => sum + v.durationSec, 0) / 360) / 10,

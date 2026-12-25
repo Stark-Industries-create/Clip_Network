@@ -138,7 +138,7 @@ export async function endFinishedBroadcasts(prisma: PrismaClient, creator: { id:
     if (state !== 'ENDED') continue;
     const { count } = await prisma.channelVideo.updateMany({
       where: { id: video.id, detectionStatus: video.detectionStatus },
-      data: { detectionStatus: 'DETECTED', kind: 'STREAM', nextAutomationAttemptAt: null, clipJobId: null, planHold: null, liveClipping: false,
+      data: { detectionStatus: 'DETECTED', kind: 'STREAM', readyAt: new Date(), nextAutomationAttemptAt: null, clipJobId: null, planHold: null, liveClipping: false,
         ...(askedFor ? { requestedAt: new Date() } : {}) },
     });
     ended += count;
@@ -285,7 +285,7 @@ export async function scanWorkspaceChannels(params: {
             // hold from live clipping is lifted (that analysis checks the plan again).
             data: {
               detectionStatus, nextAutomationAttemptAt: null,
-              ...(detectionStatus === 'DETECTED' ? { kind: 'STREAM', ...(plan.watching ? {} : { requestedAt: new Date() }) } : {}),
+              ...(detectionStatus === 'DETECTED' ? { kind: 'STREAM', readyAt: new Date(), ...(plan.watching ? {} : { requestedAt: new Date() }) } : {}),
               ...(wasLive && detectionStatus === 'DETECTED' ? { clipJobId: null, planHold: null } : {}),
               ...(goesLive && liveClippingAllowed(creator.platform, plan) && creator.autoMonitorEnabled
                 ? { liveClipping: true, liveStartedAt: new Date() } : {}),

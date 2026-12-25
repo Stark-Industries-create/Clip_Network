@@ -2,6 +2,7 @@ import { hostname } from 'node:os';
 import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
 import { ASKED_FOR, MAY_ANALYZE, RUNNABLE_WORKSPACE } from '../engines/editing/source-automation.js';
+import { PAYING_WORKSPACE } from './paying.js';
 import { percentile, stageSummary } from './stage-stats.js';
 
 export { percentile, recordDuration, recordStages, resetStageSamples, stageSummary } from './stage-stats.js';
@@ -17,6 +18,12 @@ const ageSec = (date: Date | null | undefined, now: Date) => (date ? Math.max(0,
 
 const longest = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
 
+/** When the wait of a recording began: the last time it was found, asked for or free to be checked, up to `until`. */
+export function waitingSince(row: { requestedAt: Date | null; readyAt: Date | null; detectedAt: Date }, until = new Date()) {
+  const times = [row.detectedAt, row.readyAt, row.requestedAt].flatMap((at) => (at && at <= until ? [at.getTime()] : []));
+  return times.length ? new Date(Math.max(...times)) : null;
+}
+
 /** A database snapshot of the work queues (every replica shares it). */
 export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const stale = new Date(now.getTime() - RENDER_LEASE_MS);
@@ -29,7 +36,7 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const hourAgo = new Date(now.getTime() - 3_600_000);
   const [
     analysisCount, askedCount, oldestAsked, oldestFound, analysisWorkspaces, renderCount, oldestRender, renderWorkspaces,
-    versionCount, oldestVersion, postCount, oldestPost,
+    versionCount, oldestVersion, postCount, oldestPost, payingWaiting,
     analysesRunning, rendersRunning, versionsRunning, heartbeats, rendersDone, analysesDone,
   ] = await Promise.all([
     prisma.channelVideo.count({ where: analysisWaiting }),
@@ -46,6 +53,7 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
     prisma.clipVersion.findFirst({ where: versionWaiting, orderBy: { updatedAt: 'asc' }, select: { updatedAt: true } }),
     prisma.publishPost.count({ where: postsDue }),
     prisma.publishPost.findFirst({ where: postsDue, orderBy: { scheduledFor: 'asc' }, select: { scheduledFor: true } }),
+    prisma.channelVideo.findMany({ where: { ...analysisWaiting, workspace: { ...RUNNABLE_WORKSPACE, ...PAYING_WORKSPACE } }, select: { requestedAt: true, readyAt: true, detectedAt: true }, take: 10_000 }),
     prisma.channelVideo.count({ where: { analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } } }),
     prisma.clipJob.count({ where: { executionStatus: 'RUNNING', renderLeaseAt: { gt: stale, lte: new Date(now.getTime() + 60_000) } } }),
     prisma.clipVersion.count({ where: { renderStatus: 'RUNNING', updatedAt: { gt: stale, lte: new Date(now.getTime() + 60_000) } } }),
@@ -62,11 +70,15 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
     versions: { count: versionCount, oldestWaitSec: ageSec(oldestVersion?.updatedAt, now) },
     scheduledPosts: { count: postCount, oldestWaitSec: ageSec(oldestPost?.scheduledFor, now) },
   };
+  /** Recordings of paying customers, waiting for a check. */
+  const paying = { count: payingWaiting.length,
+    oldestWaitSec: payingWaiting.reduce<number | null>((oldest, row) => longest(oldest, ageSec(waitingSince(row, now), now)), null) };
   const oldestWaitSec = Math.max(0, ...Object.values(waiting).map((kind) => kind.oldestWaitSec ?? 0));
   const workers = { replicas: heartbeats.length, activeTasks: heartbeats.reduce((sum, row) => sum + row.activeTasks, 0) };
   return {
     at: now.toISOString(),
     waiting,
+    paying,
     oldestWaitSec,
     running: { analysis: analysesRunning, render: rendersRunning, versions: versionsRunning },
     workers,

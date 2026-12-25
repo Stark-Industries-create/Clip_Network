@@ -48,7 +48,7 @@ export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string)
   if (!ids.length && !liveIds.length) return 0;
   const resumed = ids.length ? await prisma.channelVideo.updateMany({
     where: { id: { in: ids }, workspaceId, planHold: { not: null }, clipJobId: null, detectionStatus: { notIn: ['LIVE', 'FINALIZING'] } },
-    data: { detectionStatus: 'DETECTED', planHold: null, automationError: null, nextAutomationAttemptAt: null, analysisStartedAt: null },
+    data: { detectionStatus: 'DETECTED', planHold: null, automationError: null, nextAutomationAttemptAt: null, analysisStartedAt: null, readyAt: new Date() },
   }) : { count: 0 };
   const resumedLive = liveIds.length ? await prisma.channelVideo.updateMany({
     where: { id: { in: liveIds }, workspaceId, planHold: { not: null }, detectionStatus: { in: ['LIVE', 'FINALIZING'] } },

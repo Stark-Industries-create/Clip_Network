@@ -21,6 +21,8 @@ interface HealthData {
   database: { ok: boolean; latencyMs: number };
   workers: { online: number; list: Array<{ id: string; seenAt: string; activeTasks: number; online: boolean }> };
   queue: {
+    /** Missing while the server still runs the version before. */
+    paying?: { count: number; oldestWaitSec: number | null };
     waiting: { analysis: WaitKind; render: WaitKind; versions: WaitKind; scheduledPosts: WaitKind };
     running: { analysis: number; render: number; versions: number };
     oldestWaitSec: number;
@@ -48,6 +50,8 @@ function verdict(data: HealthData) {
   if (data.workers.online === 0) issues.push('no workers are online, so clips are not being made');
   if (data.clipMakingPaused) issues.push('clip making is paused');
   if (data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT) issues.push(`${data.lastDay.failureRatePct}% of clips failed in the last 24 h`);
+  const payingWaitSec = data.queue.paying?.oldestWaitSec ?? 0;
+  if (payingWaitSec >= OLDEST_WAIT_WARN_SEC) issues.push(`a paying customer's recording has waited ${formatDuration(payingWaitSec)}`);
   if (data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC) issues.push(`the oldest work has waited ${formatDuration(data.queue.oldestWaitSec)}`);
   return issues;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activation, activeCount, activeDays, backlog, engagementKpis, failureReason, firstClipMinutes, keptByPeople, paymentRecovery, pct, quietCustomers, retentionGrid, revenueKpis, revenueMovement, topFailures, upgradeReady,
+  activation, activeCount, activeDays, backlog, engagementKpis, failureReason, firstClipMinutes, keptByPeople, paymentRecovery, pct, quietCustomers, retentionGrid, revenueKpis, revenueMovement, startWaitMinutes, topFailures, upgradeReady,
 } from '../services/saas-kpis.js';
 
 const NOW = new Date('2026-12-23T12:00:00Z'); // a Wednesday
@@ -91,6 +91,21 @@ describe('Admin key figures', () => {
       { detectedAt: ago(1, 3), requestedAt: ago(0), firstClipReadyAt: ready },
       { detectedAt: ago(3), requestedAt: null, firstClipReadyAt: null },
     ])).toEqual({ median: 120, p90: 168, samples: 2, withinHourPct: 50 });
+  });
+
+  it('times how long a recording waited to start, from when it could first be checked', () => {
+    const HALF = HOUR / 2;
+    const row = (over: object) => ({ detectedAt: ago(1), readyAt: null, requestedAt: null, analysisFinishedAt: ago(0), analysisMs: HALF, ...over });
+    expect(startWaitMinutes([
+      // Seen live a day ago, ended an hour ago, started half an hour ago.
+      row({ readyAt: ago(0, 1) }),
+      // Found 40 minutes ago; asked for again after it was checked.
+      row({ detectedAt: new Date(NOW.getTime() - 40 * 60_000), requestedAt: NOW }),
+      // Held by the plan after someone asked, then released.
+      row({ requestedAt: ago(0, 9), readyAt: ago(0, 1) }),
+      row({ analysisFinishedAt: null }), row({ analysisMs: null }),
+    ])).toEqual({ median: 30, p90: 30, samples: 3, onTimePct: 33.3 });
+    expect(startWaitMinutes([])).toEqual({ median: null, p90: null, samples: 0, onTimePct: null });
   });
 
   it('counts a clip once, by the last decision on it', () => {

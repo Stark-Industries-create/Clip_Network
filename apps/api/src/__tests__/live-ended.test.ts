@@ -24,7 +24,7 @@ describe('broadcasts that ended', () => {
     const { prisma, findMany, updateMany } = fakePrisma([{ id: 'v1', videoUrl: 'https://twitch.tv/x', detectionStatus: 'LIVE' }]);
     expect(await endFinishedBroadcasts(prisma, { id: 'c', platform: 'TWITCH' }, [live('now')])).toBe(1);
     expect(findMany.mock.calls[0]![0]).toMatchObject({ where: { creatorId: 'c', externalVideoId: { notIn: ['now'] } } });
-    expect(updateMany.mock.calls[0]![0]).toMatchObject({ where: { id: 'v1', detectionStatus: 'LIVE' }, data: { detectionStatus: 'DETECTED', kind: 'STREAM' } });
+    expect(updateMany.mock.calls[0]![0]).toMatchObject({ where: { id: 'v1', detectionStatus: 'LIVE' }, data: { detectionStatus: 'DETECTED', kind: 'STREAM', readyAt: expect.any(Date) } });
   });
 
   it('ends a YouTube broadcast only when YouTube says it is over', async () => {

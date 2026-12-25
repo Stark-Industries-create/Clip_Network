@@ -537,6 +537,7 @@ model ChannelVideo {
   requestedAt             DateTime? // when a person asked for this recording; it is analysed even while its creator's automatic clipping is off
   publishedAt             DateTime  @default(now())
   detectedAt              DateTime  @default(now())
+  readyAt                 DateTime? // when it could first be checked, if later than detectedAt: the broadcast ended, or a plan hold was lifted
   // Live clipping (docs/LIVE_CLIPPING_PLAN.md): clips made while the broadcast is still live, in rolling windows.
   liveClipping            Boolean   @default(false) // fixed when the monitor first sees the broadcast live (LIVE_CLIPPING and the plan allow it)
   liveStartedAt           DateTime? // when the monitor first saw the broadcast live

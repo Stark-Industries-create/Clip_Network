@@ -775,7 +775,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         online,
         database: { ok: databaseOk, latencyMs: databaseMs },
         workers: { online: workers.filter((w) => w.online).length, list: workers },
-        queue: { waiting: queue.waiting, running: queue.running, oldestWaitSec: queue.oldestWaitSec, advice: queue.advice, lastHour: queue.lastHour, stages: queue.stages },
+        queue: { waiting: queue.waiting, paying: queue.paying, running: queue.running, oldestWaitSec: queue.oldestWaitSec, advice: queue.advice, lastHour: queue.lastHour, stages: queue.stages },
         // This API process only (each instance counts its own requests), since it last started.
         http: { instance: hostname(), sinceSec: routeStatsSinceSec(), routes: routeSummary().slice(0, 25) },
         lastDay: {

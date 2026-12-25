@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
 
 /**
@@ -17,6 +18,16 @@ export const isPaying = (w: Billed) => onPaidPlan(w) && w.billingSubscriptionId 
 
 /** On a paid plan nobody is charged for. */
 export const isGiven = (w: Billed) => onPaidPlan(w) && w.billingSubscriptionId === null;
+
+/** isPaying as a filter on workspaces. */
+export const PAYING_WORKSPACE = {
+  planTier: { not: 'FREE' }, subscriptionStatus: 'ACTIVE', billingSubscriptionId: { not: null },
+} satisfies Prisma.WorkspaceWhereInput;
+
+/** The other workspaces on a paid plan: given by staff, or with a payment that did not go through. */
+export const GIVEN_WORKSPACE = {
+  planTier: { not: 'FREE' }, OR: [{ subscriptionStatus: { not: 'ACTIVE' } }, { billingSubscriptionId: null }],
+} satisfies Prisma.WorkspaceWhereInput;
 
 /** What one workspace brings in per month, at the plan's list price. */
 export const monthlyUsd = (w: Billed) => (isPaying(w) ? listPrice(w.planTier) : 0);

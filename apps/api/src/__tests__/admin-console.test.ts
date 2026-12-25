@@ -294,6 +294,8 @@ describe('Admin console API', () => {
 
   it('health: database, workers, failures and which services and location sources are on', async () => {
     const data = await get('/api/v1/admin/console/health');
+    // The page reads this; without it the page does not load.
+    expect(data.queue.paying).toMatchObject({ count: expect.any(Number) });
     expect(data.database.ok).toBe(true);
     expect(data.workers).toMatchObject({ online: 0, list: [] });
     expect(data.lastDay).toMatchObject({ failedClips: 0, failureRatePct: 0 });

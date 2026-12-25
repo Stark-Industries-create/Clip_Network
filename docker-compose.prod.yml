@@ -283,6 +283,8 @@ services:
       HIGHLIGHT_LLM_API_KEY: ${HIGHLIGHT_LLM_API_KEY:-}
       HIGHLIGHT_LLM_MODEL: ${HIGHLIGHT_LLM_MODEL:-}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      # One more place that only checks recordings of paying customers, while hosted transcription is set up. off: none.
+      WORKER_PAID_LANE: ${WORKER_PAID_LANE:-on}
       # A recording scan uses every core the container may use (or WHISPER_SCAN_THREADS), split into whisper
       # processes of WHISPER_THREADS_PER_PROCESS threads that transcribe windows in parallel.
       WHISPER_SCAN_THREADS: ${WHISPER_SCAN_THREADS:-}

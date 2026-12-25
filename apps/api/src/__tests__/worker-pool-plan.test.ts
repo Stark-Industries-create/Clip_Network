@@ -10,8 +10,10 @@ import { PLAN_PRIORITY_BOOST, planKindCaps, planPriorityBoost, SAAS_PLANS } from
 import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
+import { noteHostedFailure, resetHostedPause } from '../integrations/hosted-transcription.js';
 import { analyzeSource } from '../engines/editing/source-automation.js';
-import { hasRoomFor, nextTask, orderByPlanTurn, PLAN_TURN_HEADSTART_MS, PAID_IN_A_ROW, releaseTask, resetAskedTurns, type PoolTask } from '../services/worker-pool.js';
+import { queueMetrics } from '../services/queue-metrics.js';
+import { hasRoomFor, nextTask, orderByPlanTurn, PLAN_TURN_HEADSTART_MS, PAID_IN_A_ROW, releaseTask, resetAskedTurns, hasPayingLane, payingLaneOpen, startWorkerPool, type PoolTask } from '../services/worker-pool.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-worker-pool-plan.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -121,6 +123,97 @@ describe('Plan-tier queue priority and per-kind job caps', () => {
     const order = [];
     for (let i = 0; i < PAID_IN_A_ROW + 2; i++) order.push((await take())?.workspaceId);
     expect(order).toEqual([...paid.slice(0, PAID_IN_A_ROW), free.workspace.id, paid[PAID_IN_A_ROW]]);
+  });
+
+  /** A customer with a running subscription, and a new stream found on their channel. */
+  async function customer(name: string, recordings = 1) {
+    const at = await workspace(name, 'STARTER', new Date(Date.now() - 10_000), { recordings });
+    await prisma.workspace.update({ where: { id: at.workspace.id }, data: { billingSubscriptionId: `sub_${name}` } });
+    await prisma.creatorAccount.update({ where: { id: at.creator.id }, data: { autoMonitorEnabled: true } });
+    return at.workspace.id;
+  }
+  /** A workspace that pasted a video and has waited an hour. */
+  async function pasted(name: string, planTier = 'FREE') {
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    const at = await workspace(name, planTier, hourAgo, { recordings: 1 });
+    await prisma.channelVideo.updateMany({ where: { workspaceId: at.workspace.id }, data: { requestedAt: hourAgo } });
+    return at.workspace.id;
+  }
+
+  it('starts a paying customer\'s new stream before the videos others pasted, gifted plans included', async () => {
+    const others = [await pasted('free0'), await pasted('gift', 'ENTERPRISE'), await pasted('free1')];
+    const paying = await customer('paying');
+    const order = [];
+    for (let i = 0; i < 4; i++) order.push((await take(new Set(['analysis'])))?.workspaceId);
+    expect(order[0]).toBe(paying);
+    expect(order[1]).toBe(others[1]);
+    expect([...order.slice(2)].sort()).toEqual([others[0], others[2]].sort());
+  });
+
+  it('still gives Free a check after PAID_IN_A_ROW of paying customers, whatever clips were made in between', async () => {
+    for (let i = 0; i < PAID_IN_A_ROW + 1; i++) await customer(`busy${i}`);
+    const free = await pasted('free');
+    const renders = await workspace('renders', 'PRO', null, { clips: 1 });
+    await prisma.workspace.update({ where: { id: renders.workspace.id }, data: { billingSubscriptionId: 'sub_renders' } });
+    expect((await take(new Set(['render'])))?.workspaceId).toBe(renders.workspace.id);
+    const order = [];
+    for (let i = 0; i < PAID_IN_A_ROW + 2; i++) order.push((await take(new Set(['analysis'])))?.workspaceId);
+    expect(order.indexOf(free)).toBe(PAID_IN_A_ROW);
+  });
+
+  it('keeps a slot for paying customers, off by a switch and only while speech is turned into text elsewhere', () => {
+    const all = new Set(['analysis', 'render'] as const);
+    expect(hasPayingLane(all, 2, {})).toBe(true);
+    expect(hasPayingLane(all, 1, {})).toBe(false);
+    expect(hasPayingLane(new Set(['render']), 2, {})).toBe(false);
+    expect(hasPayingLane(all, 2, { WORKER_PAID_LANE: 'off' })).toBe(false);
+    expect(payingLaneOpen()).toBe(false);
+    vi.stubEnv('TRANSCRIPTION_API_URL', 'https://speech.example/v1');
+    vi.stubEnv('TRANSCRIPTION_API_KEY', 'test');
+    try {
+      expect(payingLaneOpen()).toBe(true);
+      noteHostedFailure(new Error('down'));
+      expect(payingLaneOpen()).toBe(false);
+    } finally { resetHostedPause(); vi.unstubAllEnvs(); }
+  });
+
+  it('starts a paying customer\'s stream while a Free check runs, and never a Free or gifted one there', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 404 }));
+    const free = [await pasted('long'), await pasted('next'), await pasted('gifted', 'PRO')];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> => { await gate; return { status: 'NOT_READY', reason: 'test' }; });
+    const running = async () => (await prisma.channelVideo.findMany({ where: { analysisStartedAt: { not: null } }, select: { workspaceId: true } })).map((row) => row.workspaceId);
+    const pool = async (check: (stop: ReturnType<typeof startWorkerPool>) => Promise<void>) => {
+      const stop = startWorkerPool({ prisma, storage, analyzer, concurrency: 2, idleMs: 20 });
+      try { await check(stop); } finally { release(); await stop(); }
+    };
+    vi.stubEnv('TRANSCRIPTION_API_URL', 'https://speech.example/v1');
+    vi.stubEnv('TRANSCRIPTION_API_KEY', 'test');
+    try {
+      await pool(async () => {
+        await vi.waitFor(async () => expect(await running()).toHaveLength(1), { timeout: 5000, interval: 25 });
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        // The place is free, and stays free: nobody who waits pays.
+        expect(await running()).toHaveLength(1);
+        expect(free).toContain((await running())[0]);
+        const paying = await customer('arrives');
+        await vi.waitFor(async () => expect(await running()).toContain(paying), { timeout: 5000, interval: 25 });
+        expect(await running()).toHaveLength(2);
+      });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it('reports the wait of paying customers alone, from when a held or live recording could be checked', async () => {
+    await pasted('free');
+    await pasted('gift', 'ENTERPRISE');
+    expect((await queueMetrics(prisma)).paying).toEqual({ count: 0, oldestWaitSec: null });
+    const paying = await customer('waits');
+    await prisma.channelVideo.updateMany({ where: { workspaceId: paying }, data: { detectedAt: new Date(Date.now() - 7_200_000), readyAt: new Date(Date.now() - 120_000) } });
+    const { count, oldestWaitSec } = (await queueMetrics(prisma)).paying;
+    expect(count).toBe(1);
+    expect(oldestWaitSec).toBeGreaterThanOrEqual(120);
+    expect(oldestWaitSec).toBeLessThan(180);
   });
 
   it('gives a plan whose payment lapsed no head start', async () => {

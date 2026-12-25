@@ -501,6 +501,8 @@ As a rule of thumb, plan 2 vCPU and 1.5 GB RAM per concurrent render, and 4 or m
 - `CLIP_FFMPEG_THREADS`: encoder threads per render.
 - `WHISPER_AUDIO_CTX=auto` times clip captions 2-3x faster. On 4 clips it took 4.8-9.1 s instead of 9.3-20.8 s with the same words, but word starts moved 30-100 ms on average and up to 1.2 s on one word, so it is off by default.
 
+**Paying customers first.** Work of customers with a running subscription is picked before everyone else's, at most four jobs in a row, whether they asked for it or their channel brought it in. A worker with `WORKER_CONCURRENCY` of 2 or more also keeps one extra place that only checks their recordings, so a long Free recording does not hold them up. That place works only while hosted transcription is set up and answering: two checks that both run whisper on a small server slow each other down several times over. `WORKER_PAID_LANE=off` removes it. The admin's Service view shows how long paying customers waited, and System health warns after 15 minutes.
+
 **When to add workers.** Each worker logs `QUEUE_METRICS` once a minute: active tasks and stage p50/p95 for `analysis.*`, `render.*` and `task.*`. The upkeep worker's line also carries the queue snapshot. The same snapshot is on `GET /api/v1/admin/queue` (super admin):
 - Waiting count and oldest wait per kind.
 - Running jobs.
