@@ -56,8 +56,10 @@ dev work --> origin (private)  Stark-Industries-create/Clip_Network
   `VPS_KNOWN_HOSTS`, and the variables `VPS_USER=deploy`, `APP_DIR` and `APP_URL`. It runs only after CI
   passes on `main`.
 - **`deploy/deploy.sh`** backs up the database, tags the running images `:previous`, builds, migrates,
-  restarts and waits for readiness. It restores the previous images if any step fails.
-  `deploy/rollback.sh` does the same by hand later. Migrations are never undone, so keep them additive.
+  starts the new site beside the old one and moves nginx over once it answers (`deploy/switch-site.sh`), so the site
+  stays up. If any step fails the old version keeps serving. `deploy/rollback.sh` goes back by hand later, the same way.
+  Migrations are never undone and run while the old version serves, so keep them additive
+  (`apps/api/src/__tests__/migration-safety.test.ts` checks).
 - **Hand deploy** (only if Actions is down): SSH in as `deploy`, `cd /opt/clip-network`, `git pull`,
   then `./deploy/deploy.sh --no-pull`.
 - **Every deploy**: follow [DEPLOY_CHECKLIST.md](DEPLOY_CHECKLIST.md), which covers pausing posting around a

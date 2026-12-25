@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Deploys the latest code on the VPS: backs up the database, pulls, builds new images, applies
-# database migrations and restarts. Run it as the deploy user (see deploy/setup-vps.sh), not root:
+# database migrations and moves the site to the new version without taking it down (switch-site.sh). Run it as the deploy user (see deploy/setup-vps.sh), not root:
 #
 #   ./deploy/deploy.sh            # pull the current branch, then rebuild
 #   ./deploy/deploy.sh --no-pull  # rebuild what is already on disk (e.g. after rsync or CI's merge)
 #
-# The images that were running before are kept as clip-network-<service>:previous. If the build,
-# the migrations or the readiness check fails, the previous images are put back automatically;
-# deploy/rollback.sh does the same by hand later.
+# The images that were running before are kept as clip-network-<service>:previous. If the build, the migrations or the
+# new version's start fails, the old version never stops serving and its images are put back under :latest;
+# deploy/rollback.sh goes back by hand later. Migrations run while the old version serves, so they must work with both
+# (apps/api/src/__tests__/migration-safety.test.ts).
 set -euo pipefail
 # Nothing here reads input. Without this, `sudo ... deploy.sh | tail` from a web console gave docker compose exec a
 # terminal it could not read in the background, and the database backup stopped (state T) forever.
@@ -21,6 +22,8 @@ MIGRATE=(sh -ec 'cd /app/apps/api && node node_modules/prisma/build/index.js mig
 cd "$REPO_DIR"
 
 step() { printf '==> %s\n' "$*"; }
+# shellcheck source=deploy/switch-site.sh
+source "$REPO_DIR/deploy/switch-site.sh"
 
 # Tells Bing, Yandex and the other IndexNow search engines that the public pages may have changed, so they
 # re-crawl them soon instead of on their own schedule. The key is public by design: search engines check it
@@ -85,21 +88,34 @@ wait_until_ready() {
   return 1
 }
 
+if [[ "${1:-}" != "--no-pull" && -d .git ]]; then
+  step "Pulling the latest code"
+  git pull --ff-only
+  # The rest runs from the pulled version of this script.
+  exec bash "$REPO_DIR/deploy/deploy.sh" --no-pull
+fi
+
 if "${COMPOSE[@]}" ps --status running --services 2>/dev/null | grep -cx postgres >/dev/null; then
   step "Backing up the database before deploying"
   BACKUP_DIR="$REPO_DIR/backups" BACKUP_MEDIA=false BACKUP_OFFSITE=false ./scripts/backup-postgres.sh
 fi
 
-if [[ "${1:-}" != "--no-pull" && -d .git ]]; then
-  step "Pulling the latest code"
-  git pull --ff-only
-fi
-
 step "Keeping the current images as :previous for rollback"
-for image in "${IMAGES[@]}"; do
-  if docker image inspect "$image:latest" >/dev/null 2>&1; then
-    docker tag "$image:latest" "$image:previous"
+# The image in use, not :latest: a deploy that was cut off after its build leaves a :latest that never served anyone.
+image_in_use() {
+  local id=""
+  if site_running; then
+    case "$1" in
+      clip-network-api) id="$(serving_container api 4100)" ;;
+      clip-network-web) id="$(serving_container web 3100)" ;;
+      *) id="$("${COMPOSE[@]}" ps -q --status running worker | tr -d '\r' | head -n1)" ;;
+    esac
   fi
+  if [[ -n "$id" ]]; then image_of "$id"; else image_id "$1:latest"; fi
+}
+for image in "${IMAGES[@]}"; do
+  current="$(image_in_use "$image")" || current=""
+  if [[ -n "$current" ]]; then docker tag "$current" "$image:previous"; fi
 done
 
 step "Building new images (the running containers keep serving meanwhile)"
@@ -110,7 +126,11 @@ if ! "${COMPOSE[@]}" build; then
 fi
 
 step "Applying database migrations"
-"${COMPOSE[@]}" up -d --wait postgres
+if ! "${COMPOSE[@]}" up -d --wait postgres; then
+  echo "The database did not become ready; the site was not switched." >&2
+  restore_previous_images || true
+  exit 1
+fi
 if ! "${COMPOSE[@]}" run --rm --no-deps -T api "${MIGRATE[@]}"; then
   echo "Database migrations failed; keeping the previous images running." >&2
   echo "Inspect with: ${COMPOSE[*]} run --rm --no-deps api node apps/api/node_modules/prisma/build/index.js migrate status --schema=apps/api/prisma/schema.postgresql.prisma" >&2
@@ -119,24 +139,21 @@ if ! "${COMPOSE[@]}" run --rm --no-deps -T api "${MIGRATE[@]}"; then
   exit 1
 fi
 
-# The site first, by itself: replacing everything in one go kept it down for as long as the worker took to finish its
-# current job (up to nine minutes of 502 on 2026-12-23). Skipped on a first install, where the full `up` below also
-# starts what the api needs.
-# `up` fails when the new api never turns healthy. Under set -e that would exit before the rollback below, so its result
+declare -A built=()
+for image in "${IMAGES[@]}"; do built["$image"]="$(image_id "$image:latest")" || true; done
+
+# The site first, by itself, so it never waits for the worker to finish its current job. On a first install nothing is
+# running yet, and the full `up` below starts everything.
+if site_running && ! switch_site; then
+  restore_previous_images || true
+  exit 1
+fi
+# `up` fails when something never turns healthy. Under set -e that would exit before the rollback below, so its result
 # is left to the readiness check.
 started=1
-if [[ -n "$("${COMPOSE[@]}" ps -q --status running api)" ]]; then
-  step "Switching the site to the new images"
-  "${COMPOSE[@]}" up -d --no-build --no-deps --wait --wait-timeout 300 api || started=0
-  if [[ $started -eq 1 ]]; then "${COMPOSE[@]}" up -d --no-build --no-deps --wait --wait-timeout 300 web || started=0; fi
-  # nginx resolves api/web once at start; recreated containers may have new addresses.
-  "${COMPOSE[@]}" restart nginx || true
-fi
-if [[ $started -eq 1 ]]; then
-  step "Restarting the rest (the worker finishes its current job first, up to 10 minutes; the site stays up)"
-  "${COMPOSE[@]}" up -d --no-build --remove-orphans || started=0
-  "${COMPOSE[@]}" restart nginx || true
-fi
+step "Restarting the rest (the worker finishes its current job first, up to 10 minutes; the site stays up)"
+"${COMPOSE[@]}" up -d --no-build --remove-orphans || started=0
+point_nginx_at api web || true
 
 step "Waiting for the API"
 if [[ $started -eq 1 ]] && wait_until_ready; then
@@ -154,8 +171,14 @@ echo "The API did not become ready. Recent API logs:" >&2
 "${COMPOSE[@]}" logs --tail 80 api >&2
 if restore_previous_images; then
   echo "Rolling back to the previous images." >&2
+  if site_running && ! switch_site && site_answers; then
+    # Replacing a site that works with images that did not start would take it down.
+    for image in "${IMAGES[@]}"; do [[ -z "${built[$image]}" ]] || docker tag "${built[$image]}" "$image:latest"; done
+    echo "The previous version did not start either. The new one keeps serving the site; check '${COMPOSE[*]} ps'." >&2
+    exit 1
+  fi
   "${COMPOSE[@]}" up -d --no-build --remove-orphans || true
-  "${COMPOSE[@]}" restart nginx || true
+  point_nginx_at api web || true
   if wait_until_ready; then
     echo "Rolled back: the previous version is serving again. Migrations applied by this deploy stay in place." >&2
   else

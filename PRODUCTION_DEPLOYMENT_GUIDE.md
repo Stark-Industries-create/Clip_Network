@@ -98,7 +98,7 @@ presigned URLs; Caddy only proxies the media links handed to social platforms (s
    [Creem billing](#creem-billing)), and each platform's OAuth keys. Register
    `https://app.example.com/social-accounts` and `https://app.example.com/auth/google` as redirect URIs.
 6. **Updates.** As the deploy user, `bash deploy/deploy.sh` backs up the database, pulls, builds new
-   images, applies migrations and restarts. See [Deploys and rollback](#deploys-and-rollback).
+   images, applies migrations and moves the site over without taking it down. See [Deploys and rollback](#deploys-and-rollback).
 
 ### Deploy user
 
@@ -264,14 +264,19 @@ How the app uses it: checkout saves the workspace's Creem customer, creates a ch
    previous images are restored and the running containers are not touched; check
    `prisma migrate status`, fix the migration (or `prisma migrate resolve`) and restore the
    pre-deploy dump with `scripts/restore-postgres.sh` if the database was left half-migrated.
-5. Restarts on the new images and waits up to 5 minutes for `/api/readyz`. If the API does not become
-   ready, it restores the previous images and restarts on them.
+5. Starts new `api` and `web` containers beside the old ones and waits up to 5 minutes for them to become
+   healthy (`deploy/switch-site.sh`). Then nginx is reloaded to send visitors to them, the page and the API
+   are checked through nginx, and the old containers stop once their open requests are done. If any of this
+   fails, the old containers keep serving and the new ones are removed. Both versions run together for about
+   a minute, which needs up to 2 GB of extra memory (`API_MEM_LIMIT` and `WEB_MEM_LIMIT`).
+   The worker restarts last, after its current job.
 6. Removes only untagged images, so `:previous` survives for a manual rollback.
 
 To roll back by hand later: `bash deploy/rollback.sh`. It points `:latest` at `:previous`
-(keeping the bad build as `:rolled-back`), restarts and waits for readiness. Database migrations are
-not undone, so keep migrations additive (add columns and tables; drop them in a later release once no
-running version uses them). To undo a migration, restore the pre-deploy dump.
+(keeping the bad build as `:rolled-back`) and moves the site over the same way. Database migrations are
+not undone, and they run while the old version still serves, so keep migrations additive (add columns and
+tables; drop them in a later release once no running version uses them). `migration-safety.test.ts` fails
+on a migration that does not. To undo a migration, restore the pre-deploy dump.
 
 ## Backups
 

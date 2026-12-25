@@ -21,8 +21,9 @@ real data.
 cd /opt/clip-network && git pull --ff-only && ./deploy/deploy.sh --no-pull
 ```
 
-The script backs up the database, builds new images while the old ones keep serving, applies migrations, restarts,
-and goes back to the previous images by itself if the API does not become ready. If it stops with an error, the
+The script backs up the database, builds new images while the old ones keep serving, applies migrations,
+then starts the new version beside the old one and sends visitors to it once it answers. If the new version does not
+start, visitors never see it. Pages can be slower during the build, which uses the same processor. If it stops with an error, the
 old version is still running; read the last lines it printed before trying again.
 
 ## Right after (signed in as staff)

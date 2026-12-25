@@ -15,6 +15,9 @@ ENV_FILE="$REPO_DIR/.env.production"
 COMPOSE=(docker compose -f "$REPO_DIR/docker-compose.prod.yml" --env-file "$ENV_FILE")
 IMAGES=(clip-network-api clip-network-worker clip-network-web)
 cd "$REPO_DIR"
+step() { printf '==> %s\n' "$*"; }
+# shellcheck source=deploy/switch-site.sh
+source "$REPO_DIR/deploy/switch-site.sh"
 
 if [[ ! -f "$ENV_FILE" ]]; then echo ".env.production is missing; nothing to roll back." >&2; exit 1; fi
 # Keep on-disk media (MinIO) running when the server uses it.
@@ -35,11 +38,23 @@ for image in "${IMAGES[@]}"; do
   docker tag "$image:previous" "$image:latest"
 done
 
-echo "==> Restarting (the worker finishes its current job first, up to 10 minutes)"
+# The site moves over first, without a gap. If the previous version does not start, a site that still works is left as
+# it is; one that is down is replaced by the full `up` below.
+if site_running && ! switch_site; then
+  if site_answers; then
+    for image in "${IMAGES[@]}"; do
+      if docker image inspect "$image:rolled-back" >/dev/null 2>&1; then docker tag "$image:rolled-back" "$image:latest"; fi
+    done
+    echo "The previous version did not start, so the current one keeps serving. Nothing was rolled back." >&2
+    exit 1
+  fi
+  echo "The site is not answering; replacing its containers directly." >&2
+fi
+
+echo "==> Restarting the rest (the worker finishes its current job first, up to 10 minutes)"
 # Readiness below decides success; `up` alone fails when a dependant waits on an unhealthy api.
 "${COMPOSE[@]}" up -d --no-build --remove-orphans || true
-# nginx resolves api/web once at start; recreated containers may have new addresses.
-"${COMPOSE[@]}" restart nginx || true
+point_nginx_at api web || true
 
 echo "==> Waiting for the API"
 for _ in $(seq 1 60); do
