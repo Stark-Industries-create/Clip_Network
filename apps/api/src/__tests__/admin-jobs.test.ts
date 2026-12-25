@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
+import { NOT_AUTOMATIC_MESSAGE } from '../engines/editing/source-automation.js';
 import { failureDetail } from '../services/admin-jobs.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-admin-jobs.db');
@@ -149,6 +150,9 @@ describe('Admin job dashboard', () => {
     const held = await make('held', { detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS' });
 
     expect(await find(failed.id)).toMatchObject({ kind: 'ANALYSIS', state: 'FAILED', canRetry: true });
+    // Left alone because the plan does not clip new videos by itself: nothing went wrong, and "Try again" must not queue it.
+    const aside = await make('aside', { detectionStatus: 'SKIPPED', automationError: NOT_AUTOMATIC_MESSAGE });
+    expect(await find(aside.id)).toMatchObject({ state: 'DONE', canRetry: false, error: null });
     expect(await find(waiting.id)).toMatchObject({ state: 'WAITING', canCancel: true });
     expect(await find(running.id)).toMatchObject({ state: 'RUNNING', canCancel: false });
     expect(await find(held.id)).toMatchObject({ state: 'HELD', canRetry: false, note: 'Upgrade the plan or raise its limits to continue.' });

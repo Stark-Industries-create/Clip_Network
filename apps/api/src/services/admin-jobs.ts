@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
 import { rechargeClipQuota, refundClipQuota } from '../billing-period.js';
 import { isSkippedShort } from '../engines/editing/channel-monitor.js';
+import { NOT_AUTOMATIC_MESSAGE } from '../engines/editing/source-automation.js';
 import { UNCONFIRMED_MESSAGE } from '../engines/distribution/publish-clip.js';
 import { reclaimMoment } from '../engines/editing/source-automation.js';
 import { isRecordingGone, RECORDING_GONE_MESSAGE } from '../engines/editing/render-failures.js';
@@ -154,6 +155,8 @@ export async function listJobs(prisma: PrismaClient, filter: { kind?: JobKind; s
     } else if (v.detectionStatus === 'SKIPPED' && isSkippedShort(v.automationError)) {
       // Skipped on purpose (a Short from a watched channel), not something that went wrong.
       state = 'DONE'; progress = 'Skipped: already a Short';
+    } else if (v.detectionStatus === 'SKIPPED' && v.automationError === NOT_AUTOMATIC_MESSAGE) {
+      state = 'DONE'; progress = 'Set aside: this plan does not clip new videos by itself';
     } else if (v.detectionStatus === 'SKIPPED' && v.automationError) {
       state = 'FAILED'; progress = 'Stopped';
     } else if (v.detectionStatus === 'SKIPPED') {

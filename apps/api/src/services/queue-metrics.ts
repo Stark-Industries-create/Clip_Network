@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
-import { MAY_ANALYZE } from '../engines/editing/source-automation.js';
+import { ASKED_FOR, MAY_ANALYZE } from '../engines/editing/source-automation.js';
 import { percentile, stageSummary } from './stage-stats.js';
 
 export { percentile, recordDuration, recordStages, resetStageSamples, stageSummary } from './stage-stats.js';
@@ -26,11 +26,12 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const postsDue = { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null };
   const hourAgo = new Date(now.getTime() - 3_600_000);
   const [
-    analysisCount, oldestAnalysis, analysisWorkspaces, renderCount, oldestRender, renderWorkspaces,
+    analysisCount, askedCount, oldestAnalysis, analysisWorkspaces, renderCount, oldestRender, renderWorkspaces,
     versionCount, oldestVersion, postCount, oldestPost,
     analysesRunning, rendersRunning, versionsRunning, heartbeats, rendersDone, analysesDone,
   ] = await Promise.all([
     prisma.channelVideo.count({ where: analysisWaiting }),
+    prisma.channelVideo.count({ where: { ...analysisWaiting, AND: [ASKED_FOR] } }),
     prisma.channelVideo.findFirst({ where: analysisWaiting, orderBy: { detectedAt: 'asc' }, select: { detectedAt: true } }),
     prisma.channelVideo.findMany({ where: analysisWaiting, distinct: ['workspaceId'], select: { workspaceId: true }, take: 10_000 }),
     prisma.clipJob.count({ where: renderWaiting }),
@@ -51,7 +52,7 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const sortedAnalysis = analysesDone.map((row) => row.analysisMs!).sort((a, b) => a - b);
   const factors = analysesDone.map((row) => row.realtimeFactor).filter((value): value is number => typeof value === 'number');
   const waiting = {
-    analysis: { count: analysisCount, oldestWaitSec: ageSec(oldestAnalysis?.detectedAt, now), workspaces: analysisWorkspaces.length },
+    analysis: { count: analysisCount, /** Of those, the ones a person asked for. */ asked: askedCount, oldestWaitSec: ageSec(oldestAnalysis?.detectedAt, now), workspaces: analysisWorkspaces.length },
     render: { count: renderCount, oldestWaitSec: ageSec(oldestRender?.createdAt, now), workspaces: renderWorkspaces.length },
     versions: { count: versionCount, oldestWaitSec: ageSec(oldestVersion?.createdAt, now) },
     scheduledPosts: { count: postCount, oldestWaitSec: ageSec(oldestPost?.scheduledFor, now) },

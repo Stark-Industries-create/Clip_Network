@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { PostingPausePanel } from '@/components/admin/console/PostingPausePanel';
 
 // Shapes from GET /api/v1/admin/console/health (apps/api/src/admin-console-routes.ts, services/queue-metrics.ts).
-interface WaitKind { count: number; oldestWaitSec: number | null; workspaces?: number }
+interface WaitKind { count: number; asked?: number; oldestWaitSec: number | null; workspaces?: number }
 interface Timing { count: number; p50Ms: number | null; p95Ms: number | null }
 interface HealthData {
   at: string;
@@ -232,7 +232,12 @@ function HealthBody({ data }: { data: HealthData }) {
             <tbody className="divide-y divide-border">
               {queueRows.map((row) => (
                 <tr key={row.label}>
-                  <Td>{row.label}</Td>
+                  <Td>
+                    {row.label}
+                    {row.kind.asked !== undefined && row.kind.count > 0 && (
+                      <span className="block text-xs text-muted-foreground">{formatNumber(row.kind.asked)} asked for, {formatNumber(row.kind.count - row.kind.asked)} automatic</span>
+                    )}
+                  </Td>
                   <Td align="right" className="font-mono text-[13px]">{formatNumber(row.kind.count)}</Td>
                   <Td align="right" className="font-mono text-[13px]">{row.kind.count ? formatDuration(row.kind.oldestWaitSec) : <EmptyValue />}</Td>
                   <Td align="right" className="font-mono text-[13px]">{row.running === null ? <EmptyValue>{NOT_APPLICABLE}</EmptyValue> : formatNumber(row.running)}</Td>

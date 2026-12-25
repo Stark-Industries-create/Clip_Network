@@ -109,7 +109,9 @@ export function startBackgroundMonitorScheduler(
       }
       const workspaces = await prisma.workspace.findMany({
         // Held recordings count too: a workspace that only pastes replays watches no channel, but its holds must resume.
-        where: { deletionScheduledAt: null, OR: [{ creators: { some: { autoMonitorEnabled: true, watchNewRecordings: true } } }, { publishPosts: { some: { status: 'SUBMITTED' } } }, { channelVideos: { some: { planHold: { not: null } } } }] },
+        where: { deletionScheduledAt: null, OR: [{ creators: { some: { autoMonitorEnabled: true, watchNewRecordings: true } } }, { publishPosts: { some: { status: 'SUBMITTED' } } }, { channelVideos: { some: { planHold: { not: null } } } },
+          // Automatic recordings still waiting on a channel nobody watches now: the tick sets them aside on a plan without watching.
+          { channelVideos: { some: { detectionStatus: 'DETECTED', clipJobId: null, requestedAt: null } } }] },
         select: { id: true },
       });
       // Listing channels is network-bound, so a few workspaces are scanned at once.
