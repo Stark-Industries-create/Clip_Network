@@ -1,3 +1,4 @@
+import { storageRefusal } from '../../services/storage-limit.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { MediaAsset, PrismaClient } from '@prisma/client';
@@ -70,6 +71,8 @@ export function registerMediaRoutes(app: FastifyInstance, prisma: PrismaClient, 
     }
     const s3 = getS3StorageConfig(true);
     if (!s3) return reply.status(503).send({ success: false, error: NOT_SET_UP });
+    const full = await storageRefusal(prisma, s3, ctx.workspaceId, sizeBytes);
+    if (full) return reply.status(full.status).send(full.body);
     const count = await prisma.mediaAsset.count({ where: { workspaceId: ctx.workspaceId, kind } });
     if (count >= MAX_ASSETS_PER_KIND) return reply.status(409).send({ success: false, error: 'The library is full for this kind. Remove some files first.' });
     const objectKey = `${mediaPrefix(ctx.workspaceId, kind)}${randomUUID()}.${EXTENSIONS[contentType] ?? 'bin'}`;

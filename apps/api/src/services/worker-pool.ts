@@ -1,4 +1,5 @@
 import { autoApproveClips, logSafeError } from '../engines/distribution/pipeline.js';
+import { diskTooFullForClips } from './storage-limit.js';
 import { postingPaused } from './posting-pause.js';
 import { readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -460,6 +461,10 @@ export function quickLaneQueues(queues: ReadonlySet<WorkerQueue>, concurrency: n
   return new Set([...queues].filter((queue) => queue !== 'analysis'));
 }
 
+/** The work that writes no new video. */
+export const withoutMaking = (queues: ReadonlySet<WorkerQueue>): ReadonlySet<WorkerQueue> =>
+  new Set([...queues].filter((queue) => queue !== 'analysis' && queue !== 'render'));
+
 export function startWorkerPool(deps: PoolDeps & {
   concurrency: number; idleMs?: number; log?: (event: Record<string, unknown>) => void;
   onHeartbeat?: (activeTasks: number) => Promise<void>; heartbeatMs?: number;
@@ -488,7 +493,8 @@ export function startWorkerPool(deps: PoolDeps & {
     while (!stopping) {
       let task: PoolTask | null = null;
       try {
-        task = await nextTask(slotDeps);
+        // With the disk almost full nothing new is made; posts, metrics and clean-up go on.
+        task = await nextTask(await diskTooFullForClips() ? { ...slotDeps, queues: withoutMaking(queues) } : slotDeps);
       } catch (error) {
         console.error('Worker could not pick a task', logSafeError(error));
       }

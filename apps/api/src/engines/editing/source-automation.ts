@@ -1,4 +1,5 @@
 import { autoApproveClips, logSafeError } from '../distribution/pipeline.js';
+import { ORIGINAL_REMOVED_MESSAGE } from './media-errors.js';
 import { seriesAutopilotEnabled } from '../discovery/series-planner.js';
 import { planRecordingSeries } from './clip-series.js';
 import { resolveStyle, storedStyleOnPlan } from './editing-styles.js';
@@ -1056,7 +1057,9 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       const media = await fetch(createPresignedS3Url({ config: storage, method: 'HEAD', objectKey: sourceKey }), {
         method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
       });
-      if (media.status === 404) throw new Error('Recording upload is missing');
+      if (media.status === 404) {
+        throw manifest.chunkSeconds ? new Error('Recording upload is missing') : new UnreadableMediaError(null, ORIGINAL_REMOVED_MESSAGE);
+      }
       if (!media.ok) throw new Error('Source video unavailable');
       const size = Number(media.headers.get('content-length'));
       // An upload may be large (each render then cuts only its part); recording chunks never are.

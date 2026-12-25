@@ -79,7 +79,8 @@ export default function PrivacyPage() {
       <h2>Retention and your rights</h2>
       <p>
         We keep workspace data while your workspace is active and delete it after you close it, except records we must keep
-        by law. You can ask us to access, correct, export or delete your personal data, and disconnect any social account at
+        by law. Videos you upload are removed 30 days after you last worked on their clips; the clips stay. Rejected clips are
+        removed after 30 days, and clips never approved on the Free plan after 90 days. You can ask us to access, correct, export or delete your personal data, and disconnect any social account at
         any time in Social Accounts.
       </p>
 

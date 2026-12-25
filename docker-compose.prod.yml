@@ -88,6 +88,8 @@ services:
     environment:
       NODE_ENV: production
       PORT: 4100
+      # Uploads are refused when the server has less free disk than this.
+      MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB:-10}
       # YouTube through the warp service unless a proxy of your own is set; YTDLP_PROXY=off goes direct.
       YTDLP_PROXY: ${YTDLP_PROXY:-http://warp:1080}
       WARP_CONTROL_DIR: /run/warp-control
@@ -333,6 +335,8 @@ services:
       MEDIA_RETENTION_SUPERSEDED_DAYS: ${MEDIA_RETENTION_SUPERSEDED_DAYS:-30}
       MEDIA_RETENTION_SOURCE_DAYS: ${MEDIA_RETENTION_SOURCE_DAYS:-7}
       MEDIA_RETENTION_FREE_UNAPPROVED_DAYS: ${MEDIA_RETENTION_FREE_UNAPPROVED_DAYS:-90}
+      MEDIA_RETENTION_UPLOAD_DAYS: ${MEDIA_RETENTION_UPLOAD_DAYS:-30}
+      MIN_FREE_DISK_GB: ${MIN_FREE_DISK_GB:-10}
     depends_on:
       postgres:
         condition: service_healthy

@@ -1,3 +1,4 @@
+import { diskSpace, minFreeDiskBytes } from './services/storage-limit.js';
 import type { FastifyInstance } from 'fastify';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
@@ -771,6 +772,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           failureRatePct: finished ? Math.round((failedClips / finished) * 1000) / 10 : 0,
         },
         services: { payments: isCreemConfigured(), email: isLiveEmailConfigured(), storage: Boolean(getS3StorageConfig()) },
+        disk: await diskSpace().then((disk) => disk && { freeBytes: disk.free, totalBytes: disk.total, minFreeBytes: minFreeDiskBytes() }),
         location: geoSourceStatus(),
       },
     };

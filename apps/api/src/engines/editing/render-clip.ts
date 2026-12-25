@@ -1,4 +1,5 @@
 import { BUNDLED_CAPTION_FONTS, recordingLanguage } from '@clip-network/shared';
+import { ORIGINAL_REMOVED_MESSAGE } from './media-errors.js';
 import { depthPictures, depthWordsModel } from './depth-words.js';
 import { motionInsert } from './motion.js';
 import { signalTitle, signalSound, signalInserts } from './signal.js';
@@ -95,6 +96,17 @@ export const MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024;
 const STORED_SECTION_PAD_SEC = 1;
 
 /** Size of a stored object in bytes, or 0 when storage does not say. */
+/** An upload stored as one file, as opposed to a recording stored in parts. */
+const isUploadedOriginal = (key: string) => key.startsWith('workspaces/') && key.includes('/sources/') && key.endsWith('/source.mp4');
+
+/** Whether a stored original has been removed (media-retention.ts), as opposed to storage not answering. */
+async function originalGone(storage: S3StorageConfig, key: string) {
+  const response = await fetch(createPresignedS3Url({ config: storage, method: 'HEAD', objectKey: key }), {
+    method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
+  });
+  return response.status === 404;
+}
+
 async function storedSize(storage: S3StorageConfig, key: string) {
   const response = await fetch(createPresignedS3Url({ config: storage, method: 'HEAD', objectKey: key }), {
     method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
@@ -1298,6 +1310,10 @@ export async function produceClipMedia(
   }
   let downloaded = 0;
   // A large upload is one stored file: only this clip's part of it is fetched.
+  if (sourceKeys.length === 1 && isUploadedOriginal(sourceKeys[0]!) && await originalGone(storage, sourceKeys[0]!)) {
+    stage.message = ORIGINAL_REMOVED_MESSAGE;
+    throw new Error('The uploaded original was removed');
+  }
   const onlyKey = sourceKeys.length === 1 && clip.automationSourceKey ? sourceKeys[0]! : null;
   if (onlyKey && await storedSize(storage, onlyKey) > MAX_SOURCE_BYTES) {
     offset = await cutStoredSection(storage, onlyKey, clip.sourceOffsetSec, clip.startSec, clip.endSec, source, directory);
@@ -2131,7 +2147,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     // Retry an automatic clip once with wide framing before asking a person to review it. Not when the section
     // could not be downloaded: wide framing cannot help, and it would drop the creator's layout for nothing.
     // Nor when the worker itself ran out of memory, space or time: the layout is not to blame.
-    const downloading = stage.message === SECTION_DOWNLOAD_FAILURE;
+    const downloading = stage.message === SECTION_DOWNLOAD_FAILURE || stage.message === ORIGINAL_REMOVED_MESSAGE;
     const automatic = Boolean(clip.automationSourceKey);
     const retryWide = automatic && clip.framingMode !== 'WIDE' && !downloading && !isOutOfResources(error) && !isTimedOut(error);
     const message = downloading && isRecordingGone(error) ? RECORDING_GONE_MESSAGE : stage.message;

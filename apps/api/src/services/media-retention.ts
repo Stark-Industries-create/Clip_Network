@@ -2,6 +2,7 @@ import { standardKeyOf } from './hd-clips.js';
 import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { deleteObject, listObjects, type S3StorageConfig, type StoredObject } from '../integrations/storage.js';
+import { diskNearlyFull, diskSpace } from './storage-limit.js';
 import { removeDeletedMedia } from './clip-deletion.js';
 
 /**
@@ -15,6 +16,8 @@ import { removeDeletedMedia } from './clip-deletion.js';
  *   (`shared/recordings/.../windows/*.json`, `progress.json`), 7 days after they were written. Both are caches:
  *   a later render downloads the section again. Transcripts are kept (edits and regenerations read them);
  * - clips of workspaces on the Free plan that were never approved, 90 days after they were made.
+ * - uploaded originals (`workspaces/<id>/sources/.../source.mp4`), 30 days after they were stored or their clips last
+ *   changed. The clips and the transcript stay; making more clips from it then needs the video again.
  *
  * Clips with a post that went out are never touched. A clip whose files are removed keeps its row (title,
  * transcript, scores) with no video and an error message starting with MEDIA_REMOVED_PREFIX, so the app shows
@@ -22,7 +25,7 @@ import { removeDeletedMedia } from './clip-deletion.js';
  * batched; whatever does not fit in one pass is picked up by the next.
  *
  * Day counts: MEDIA_RETENTION_REJECTED_DAYS, MEDIA_RETENTION_SUPERSEDED_DAYS, MEDIA_RETENTION_SOURCE_DAYS,
- * MEDIA_RETENTION_FREE_UNAPPROVED_DAYS. 0 switches that category off.
+ * MEDIA_RETENTION_FREE_UNAPPROVED_DAYS, MEDIA_RETENTION_UPLOAD_DAYS. 0 switches that category off.
  */
 
 export const MEDIA_REMOVED_PREFIX = 'Media removed';
@@ -31,8 +34,13 @@ const DAY = 86_400_000;
 const POSTED_STATUSES = ['SUBMITTED', 'PUBLISHED_SANDBOX', 'PUBLISHED_LIVE'];
 const CURSOR_KEY = 'media-retention';
 
-export interface RetentionDays { rejected: number; superseded: number; sources: number; freeUnapproved: number }
-export const DEFAULT_RETENTION_DAYS: RetentionDays = { rejected: 30, superseded: 30, sources: 7, freeUnapproved: 90 };
+/** Also said beside the upload button and in the privacy policy. */
+export const UPLOAD_KEPT_DAYS = 30;
+/** Uploads from before this rule was announced get the full 30 days as well: none is removed before this day. */
+export const UPLOADS_REMOVED_FROM = new Date('2027-01-25T00:00:00Z');
+
+export interface RetentionDays { rejected: number; superseded: number; sources: number; freeUnapproved: number; uploads: number }
+export const DEFAULT_RETENTION_DAYS: RetentionDays = { rejected: 30, superseded: 30, sources: 7, freeUnapproved: 90, uploads: UPLOAD_KEPT_DAYS };
 
 export function retentionDaysFromEnv(env: NodeJS.ProcessEnv = process.env): RetentionDays {
   const read = (name: string, fallback: number) => {
@@ -46,6 +54,7 @@ export function retentionDaysFromEnv(env: NodeJS.ProcessEnv = process.env): Rete
     superseded: read('MEDIA_RETENTION_SUPERSEDED_DAYS', DEFAULT_RETENTION_DAYS.superseded),
     sources: read('MEDIA_RETENTION_SOURCE_DAYS', DEFAULT_RETENTION_DAYS.sources),
     freeUnapproved: read('MEDIA_RETENTION_FREE_UNAPPROVED_DAYS', DEFAULT_RETENTION_DAYS.freeUnapproved),
+    uploads: read('MEDIA_RETENTION_UPLOAD_DAYS', DEFAULT_RETENTION_DAYS.uploads),
   };
 }
 
@@ -77,6 +86,7 @@ export interface RetentionResult {
   supersededVersions: number;
   freeClips: number;
   sourceObjects: number;
+  uploadObjects: number;
   objectsDeleted: number;
   bytesFreed: number;
   failed: number;
@@ -101,7 +111,7 @@ export async function runMediaRetentionPass(prisma: PrismaClient, storage: Reten
   const days = options.days ?? retentionDaysFromEnv();
   const batchSize = options.batchSize ?? 200;
   const log = options.log ?? (() => undefined);
-  const result: RetentionResult = { rejectedClips: 0, supersededVersions: 0, freeClips: 0, sourceObjects: 0, objectsDeleted: 0, bytesFreed: 0, failed: 0, more: false };
+  const result: RetentionResult = { rejectedClips: 0, supersededVersions: 0, freeClips: 0, sourceObjects: 0, uploadObjects: 0, objectsDeleted: 0, bytesFreed: 0, failed: 0, more: false };
   const removedClipIds: Record<ClipCategory, string[]> = { REJECTED: [], FREE_UNAPPROVED: [] };
 
   /** Deletes every object of a clip, then clears its media fields, unless the clip changed meanwhile. */
@@ -252,6 +262,50 @@ export async function runMediaRetentionPass(prisma: PrismaClient, storage: Reten
     }
   }
 
+  // 5. Uploaded originals.
+  if (days.uploads > 0 && now >= UPLOADS_REMOVED_FROM) {
+    const cutoff = new Date(now.getTime() - days.uploads * DAY);
+    const owners = await prisma.creatorAccount.findMany({
+      where: { channelVideos: { some: { detectedAt: { lt: cutoff } } }, OR: [{ platform: 'UPLOAD' }, { clips: { some: { automationSourceKey: { startsWith: 'workspaces/' } } } }] },
+      select: { id: true, workspaceId: true },
+    });
+    for (const owner of owners) {
+      try {
+        const folder = `workspaces/${owner.workspaceId.replace(/[^a-zA-Z0-9_-]/g, '')}/sources/${owner.id}/`;
+        const old = (await storage.list(folder)).filter((o) => o.key.endsWith('/source.mp4') && o.lastModified < cutoff);
+        if (!old.length) continue;
+        const idOf = (key: string) => key.slice(folder.length).split('/')[0]!;
+        // Still needed: being read or clipped now, moments still waiting to be picked, or somebody worked on one of its clips lately.
+        const needed = new Set((await prisma.channelVideo.findMany({
+          where: { id: { in: [...new Set(old.map((o) => idOf(o.key)))] }, OR: [
+            { detectionStatus: { notIn: ['CLIPPED', 'SKIPPED'] } },
+            { requestedAt: { gte: cutoff } },
+          ] },
+          select: { id: true },
+        })).map((video) => video.id));
+        // By the file a clip was cut from, so clips whose recording was removed from the list count too.
+        const working = await prisma.clipJob.findMany({
+          where: { creatorId: owner.id, automationSourceKey: { startsWith: folder }, OR: [
+            { updatedAt: { gte: cutoff } },
+            { executionStatus: { in: ['QUEUED', 'RUNNING'] } },
+            { versions: { some: { renderStatus: { in: ['QUEUED', 'RUNNING'] } } } },
+          ] },
+          select: { automationSourceKey: true },
+        });
+        for (const clip of working) needed.add(idOf(clip.automationSourceKey!));
+        for (const object of old.filter((o) => !needed.has(idOf(o.key)))) {
+          await storage.delete(object.key);
+          result.uploadObjects += 1;
+          result.objectsDeleted += 1;
+          result.bytesFreed += object.size;
+        }
+      } catch (error) {
+        result.failed += 1;
+        console.error('Media retention: uploaded originals could not be cleaned; will retry', owner.id, error instanceof Error ? error.message : error);
+      }
+    }
+  }
+
   if (result.objectsDeleted || result.rejectedClips || result.freeClips || result.supersededVersions || result.failed) {
     log({
       event: 'MEDIA_RETENTION', ...result, days,
@@ -306,8 +360,15 @@ export function startMediaRetention(params: {
     running = (async () => {
       // Files of clips people deleted, whatever the daily pass is up to.
       await removeDeletedMedia(params.prisma, store, 200);
-      if (!await claimRetentionRun(params.prisma, new Date(), DAY - 5 * 60_000)) return;
-      const result = await runMediaRetentionPass(params.prisma, store, { log: params.log });
+      // With the disk nearly full the pass runs every hour and keeps downloaded recordings, only a cache, for a day.
+      const tight = await diskNearlyFull();
+      if (!await claimRetentionRun(params.prisma, new Date(), (tight ? DAY / 24 : DAY) - 5 * 60_000)) return;
+      const days = retentionDaysFromEnv();
+      if (tight) {
+        if (days.sources > 0) days.sources = 1;
+        params.log({ event: 'DISK_NEARLY_FULL', ...(await diskSpace()) });
+      }
+      const result = await runMediaRetentionPass(params.prisma, store, { days, log: params.log });
       if (result.more) await releaseRetentionRun(params.prisma);
     })()
       .catch((error) => {

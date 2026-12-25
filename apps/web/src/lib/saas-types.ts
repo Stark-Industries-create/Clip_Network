@@ -60,6 +60,7 @@ export interface PlanDef {
   editingStyles?: readonly string[] | null;
   /** Clips a month in full HD; null is every clip. */
   hdClips?: number | null;
+  storageGb?: number;
   maxCreators: number;
   maxSocialAccounts: number;
   apiKeysAllowed: number;

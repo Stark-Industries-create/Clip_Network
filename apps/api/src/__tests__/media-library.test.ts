@@ -35,6 +35,8 @@ describe('Media library, stock footage and logo detection', () => {
         return stored.has(key) ? new Response(null, { headers: { 'content-length': String(stored.get(key)) } }) : new Response(null, { status: 404 });
       }
       if (url.origin === 'https://storage.example' && init?.method === 'DELETE') { stored.delete(key); return new Response(null, { status: 204 }); }
+      // What the workspace stores, read for its plan's storage limit.
+      if (url.origin === 'https://storage.example' && url.searchParams.has('list-type')) return new Response('<ListBucketResult></ListBucketResult>');
       return new Response('unexpected', { status: 500 });
     }));
     rmSync(DB_PATH, { force: true });

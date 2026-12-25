@@ -33,6 +33,7 @@ interface HealthData {
   http?: { instance: string; sinceSec: number; routes: Array<{ route: string; count: number; p50Ms: number; p95Ms: number; p95Bytes: number; errorPct: number }> };
   lastDay: { failedClips: number; failedPosts: number; failedVersions: number; completedClips: number; failureRatePct: number };
   services: { payments: boolean; email: boolean; storage: boolean };
+  disk?: { freeBytes: number; totalBytes: number; minFreeBytes: number } | null;
   location: { proxyHeader: boolean; rangeFile: boolean; rangeFileLoaded: boolean; rangeCount: number };
 }
 
@@ -284,6 +285,17 @@ function HealthBody({ data }: { data: HealthData }) {
                 <OnOff on={service.on} onLabel="Connected" offLabel="Not set up" />
               </li>
             ))}
+            {data.disk && (
+              <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <div>Server disk</div>
+                  <div className="text-xs text-muted-foreground">
+                    {Math.floor(data.disk.freeBytes / 1024 ** 3)} GB free of {Math.round(data.disk.totalBytes / 1024 ** 3)} GB. Uploads stop under {Math.round(data.disk.minFreeBytes / 1024 ** 3)} GB.
+                  </div>
+                </div>
+                <OnOff on={data.disk.freeBytes >= data.disk.minFreeBytes} onLabel="Has room" offLabel="Nearly full" />
+              </li>
+            )}
           </ul>
         </Panel>
 

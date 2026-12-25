@@ -32,7 +32,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { downloadPublicVideo, downloadUrlFor, LinkImportError } from '../../integrations/link-import.js';
-import { buildSourceBundlePrefix, createPresignedS3Url, getS3StorageConfig, type S3StorageConfig } from '../../integrations/storage.js';
+import { buildSourceBundlePrefix, createPresignedS3Url, deleteObject, getS3StorageConfig, type S3StorageConfig } from '../../integrations/storage.js';
+import { storageRefusal } from '../../services/storage-limit.js';
 import { MAX_UPLOAD_BYTES } from './render-clip.js';
 import { clipsAllowedThisRun, MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, readTranscript, UPLOAD_PLATFORM, waitsForRequest } from './source-automation.js';
 import { chapterList } from '../discovery/topic-segments.js';
@@ -451,6 +452,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig(true);
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
+    const full = await storageRefusal(prisma, storage, ctx.workspaceId, bytes);
+    if (full) return reply.status(full.status).send(full.body);
 
     const title = uploadTitle(body.fileName);
     const created = await createUpload(ctx, title, durationSec, runStyleJson, 'Uploading…');
@@ -486,6 +489,14 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
     }).catch(() => null);
     if (!head?.ok) return reply.status(409).send({ success: false, error: 'The upload did not finish. Choose the file again.' });
+    // Several uploads started at once each fitted alone; the one that went over is not kept. Only the plan's limit
+    // counts here: a file that has arrived is never thrown away because storage or the disk is having trouble.
+    const full = await storageRefusal(prisma, storage, ctx.workspaceId, 0);
+    if (full?.status === 402) {
+      await deleteObject(storage, key);
+      await prisma.channelVideo.updateMany({ where: { id: video.id, detectionStatus: 'SKIPPED' }, data: { automationError: full.body.error } });
+      return reply.status(full.status).send(full.body);
+    }
     await prisma.channelVideo.updateMany({
       where: { id: video.id, detectionStatus: 'SKIPPED', clipJobId: null },
       data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: new Date() },
@@ -520,6 +531,9 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     const runStyleJson = storedRunStyle(style?.success ? style.data : null);
     const storage = getS3StorageConfig();
     if (!storage) return reply.status(503).send({ success: false, error: 'Video storage is temporarily unavailable. Try again shortly.' });
+    // The file's size is only known once it is here; importFromLink checks again then.
+    const full = await storageRefusal(prisma, storage, ctx.workspaceId, 0);
+    if (full) return reply.status(full.status).send(full.body);
     if ((activeLinkImports.get(ctx.workspaceId) ?? 0) >= MAX_LINK_IMPORTS_PER_WORKSPACE || activeLinkImportsTotal >= MAX_LINK_IMPORTS_TOTAL) {
       return reply.status(429).send({ success: false, errorCode: 'RATE_LIMITED', error: 'Other imports are still downloading. Try this link again once they finish.' });
     }
@@ -543,6 +557,8 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
       directory = await mkdtemp(join(tmpdir(), 'clip-import-'));
       const file = join(directory, 'source.mp4');
       const { bytes, fileName } = await downloadPublicVideo(url, file, { maxBytes: MAX_UPLOAD_BYTES });
+      const full = await storageRefusal(prisma, storage, workspaceId, bytes);
+      if (full) throw new LinkImportError(full.body.error);
       const stored = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey: `${prefix}/source.mp4`, contentLength: bytes, expiresSec: 3600 }), {
         method: 'PUT', body: await openAsBlob(file, { type: 'video/mp4' }), redirect: 'error', signal: AbortSignal.timeout(60 * 60_000),
       });

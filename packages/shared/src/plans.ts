@@ -39,6 +39,8 @@ export interface SaasPlanDefinition {
   editingStyles: readonly string[] | null;
   /** Clips a month that can be saved and posted in full HD; the others are in standard quality. Null is all of them. */
   hdClips: number | null;
+  /** Gigabytes of stored video (uploads and clips) before new uploads are refused. */
+  storageGb: number;
   highlighted?: boolean;
 }
 
@@ -66,6 +68,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     automation: false,
     editingStyles: FREE_EDITING_STYLES,
     hdClips: 3,
+    storageGb: 5,
     features: [
       'Clip any video you paste or upload',
       `${FREE_EDITING_STYLES.length} editing styles`,
@@ -91,6 +94,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     automation: true,
     editingStyles: null,
     hdClips: null,
+    storageGb: 25,
     features: [
       'Every clip in full HD, no watermark',
       'Every editing style, and your own',
@@ -117,6 +121,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     automation: true,
     editingStyles: null,
     hdClips: null,
+    storageGb: 100,
     features: [
       'Everything in Starter',
       'Makes 2 clips at a time',
@@ -140,6 +145,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     automation: true,
     editingStyles: null,
     hdClips: null,
+    storageGb: 250,
     features: [
       'Everything in Pro',
       'Makes 4 clips at a time',

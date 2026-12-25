@@ -167,7 +167,8 @@ export async function timelineExport(prisma: PrismaClient, storage: S3StorageCon
     if (section) { sourceKey = section.key; fileStartSec = section.fromSec; }
   } else {
     const keys = sourceChunkKeys(clip.automationSourceKey ?? buildTenantClipObjectKey(clip.workspaceId, clip.id, 'source.mp4'), clip.sourceChunkCount);
-    if (keys.length === 1) sourceKey = keys[0]!;
+    // An uploaded original is removed some time after its clips were last worked on (media-retention.ts).
+    if (keys.length === 1 && (await listObjectKeys(storage, keys[0]!)).includes(keys[0]!)) sourceKey = keys[0]!;
   }
   if (!sourceKey) return null;
 

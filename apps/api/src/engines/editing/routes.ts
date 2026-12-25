@@ -1,4 +1,5 @@
 import { recordingLanguage } from '@clip-network/shared';
+import { storageRefusal } from '../../services/storage-limit.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { createCreatorWithinPlan } from './creator-limit.js';
 import { deleteClip, removeCreator, removeDeletedMedia } from '../../services/clip-deletion.js';
@@ -1782,6 +1783,8 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
         },
       };
     }
+    const full = await storageRefusal(prisma, s3, ctx.workspaceId, sizeBytes);
+    if (full) return reply.status(full.status).send(full.body);
     const uploadUrl = createPresignedS3Url({
       config: s3,
       method: 'PUT',

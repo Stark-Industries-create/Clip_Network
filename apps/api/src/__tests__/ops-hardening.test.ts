@@ -12,6 +12,8 @@ import { isAllowedSourceUrl } from '../auth.js';
 import { isCreatorPlatformUrl } from '../integrations/source-connector.js';
 import { listObjects, type S3StorageConfig, type StoredObject } from '../integrations/storage.js';
 import { MEDIA_REMOVED_PREFIX, retentionDaysFromEnv, runMediaRetentionPass, type RetentionStorage } from '../services/media-retention.js';
+import { diskTooFullForClips, storageRefusal } from '../services/storage-limit.js';
+import { withoutMaking } from '../services/worker-pool.js';
 import { pingIfHealthy } from '../services/uptime-ping.js';
 import { assertProductionConfig } from '../production-config.js';
 
@@ -170,10 +172,63 @@ describe('Ops hardening: retention, export, uptime, source allowlist', () => {
     expect((await prisma.clipJob.findUniqueOrThrow({ where: { id: unapproved.id } })).errorMessage).toMatch(/^Media removed on .*Free plan/);
   });
 
+  it('removes uploaded originals nobody works with, and keeps the ones in use', async () => {
+    const now = Date.parse('2027-03-01T00:00:00Z');
+    const { objects, put, storage } = fakeStorage(now);
+    const owner = await register('uploads-owner@example.test');
+    const creator = await prisma.creatorAccount.create({ data: { workspaceId: owner.workspaceId, handle: 'uploads', displayName: 'Uploads', platform: 'UPLOAD', channelUrl: '' } });
+    const video = (id: string, detectionStatus: string) => prisma.channelVideo.create({ data: {
+      id, workspaceId: owner.workspaceId, creatorId: creator.id, externalVideoId: id, videoUrl: `upload:${id}`, title: id,
+      durationSec: 60, publishedAt: new Date(now - 60 * DAY), detectedAt: new Date(now - 60 * DAY), detectionSource: 'UPLOAD', detectionStatus,
+    } });
+    await video('done', 'CLIPPED');
+    await video('edited', 'CLIPPED');
+    await video('waiting', 'DETECTED');
+    await video('picking', 'MOMENTS_READY');
+    const key = (id: string, file = 'source.mp4') => `workspaces/${owner.workspaceId}/sources/${creator.id}/${id}/${file}`;
+    const made = await clip(owner.workspaceId, creator.id, { title: 'Edited lately' });
+    await prisma.clipJob.update({ where: { id: made.id }, data: { sourceVideoId: null, automationSourceKey: key('edited'), updatedAt: new Date(now - DAY) } });
+    for (const id of ['done', 'edited', 'waiting', 'picking']) put(key(id), 40, 1000);
+    put(key('done', 'transcript.json'), 40);
+    put(key('fresh'), 5);
+
+    // Not before the announced day.
+    const early = await runMediaRetentionPass(prisma, storage, { now: new Date('2027-01-24T00:00:00Z'), batchSize: 50 });
+    expect(early.uploadObjects).toBe(0);
+    const pass = await runMediaRetentionPass(prisma, storage, { now: new Date(now), batchSize: 50 });
+    expect(pass).toMatchObject({ uploadObjects: 1, failed: 0 });
+    expect([...objects.keys()].sort()).toEqual([key('done', 'transcript.json'), key('edited'), key('fresh'), key('waiting'), key('picking')].sort());
+  });
+
+  it('refuses an upload past the plan\'s storage or onto a nearly full disk', async () => {
+    const GB = 1024 ** 3;
+    const { workspaceId } = await register('storage-owner@example.test');
+    const config = {} as S3StorageConfig;
+    const list = async (_config: S3StorageConfig, prefix: string) => {
+      expect(prefix).toBe(`workspaces/${workspaceId}/`);
+      return [{ key: 'a', lastModified: new Date(), size: 4 * GB }];
+    };
+    const roomy = async () => ({ free: 40 * GB, total: 200 * GB });
+    expect(await storageRefusal(prisma, config, workspaceId, GB, { list, disk: roomy })).toBeNull();
+    expect(await storageRefusal(prisma, config, workspaceId, GB + 1, { list, disk: roomy }))
+      .toMatchObject({ status: 402, body: { errorCode: 'PLAN_LIMIT_REACHED', error: expect.stringContaining('4.0 GB of the 5 GB on Free') } });
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'STARTER', subscriptionStatus: 'ACTIVE' } });
+    expect(await storageRefusal(prisma, config, workspaceId, 2 * GB, { list, disk: roomy })).toBeNull();
+    expect(await storageRefusal(prisma, config, workspaceId, 1, { list, disk: async () => ({ free: 9 * GB, total: 200 * GB }) })).toMatchObject({ status: 503 });
+    expect(await diskTooFullForClips(async () => ({ free: 9 * GB, total: 200 * GB }))).toBe(false);
+    expect(await diskTooFullForClips(async () => ({ free: 4 * GB, total: 200 * GB }))).toBe(true);
+    const down = async () => { throw new Error('storage down'); };
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+    expect(await storageRefusal(prisma, config, workspaceId, 1, { list: down, disk: roomy })).toMatchObject({ status: 503 });
+    // A disk that cannot be read never stops anyone.
+    expect(await diskTooFullForClips(async () => null)).toBe(false);
+    expect([...withoutMaking(new Set(['publish', 'render', 'analysis', 'metrics']))]).toEqual(['publish', 'metrics']);
+  });
+
   it('reads retention days from the environment, with defaults', () => {
-    expect(retentionDaysFromEnv({})).toEqual({ rejected: 30, superseded: 30, sources: 7, freeUnapproved: 90 });
+    expect(retentionDaysFromEnv({})).toEqual({ rejected: 30, superseded: 30, sources: 7, freeUnapproved: 90, uploads: 30 });
     expect(retentionDaysFromEnv({ MEDIA_RETENTION_SOURCE_DAYS: '3', MEDIA_RETENTION_REJECTED_DAYS: '0', MEDIA_RETENTION_SUPERSEDED_DAYS: 'x' }))
-      .toEqual({ rejected: 0, superseded: 30, sources: 3, freeUnapproved: 90 });
+      .toEqual({ rejected: 0, superseded: 30, sources: 3, freeUnapproved: 90, uploads: 30 });
   });
 
   it('lists storage objects with their age and size', async () => {

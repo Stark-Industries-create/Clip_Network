@@ -26,6 +26,7 @@ const COMPARED: { name: string; value: (plan: PlanDef) => React.ReactNode }[] = 
   { name: 'Longest recording', value: (p) => `${recordingHoursFor(p.id)} hours` },
   { name: 'Clips a month', value: (p) => p.monthlyClipLimit.toLocaleString('en-US') },
   { name: 'Clips in full HD (1080p)', value: (p) => (p.hdClips == null ? 'All' : `${p.hdClips} a month, the rest in 540p`) },
+  { name: 'Storage for uploads and clips', value: (p) => (p.storageGb ? `${p.storageGb} GB` : '') },
   { name: 'Clips new streams automatically', value: automated },
   { name: 'Autopilot', value: automated },
   { name: 'Scheduled posts', value: automated },
