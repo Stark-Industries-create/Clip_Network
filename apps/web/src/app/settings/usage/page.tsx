@@ -50,6 +50,10 @@ export default function SettingsUsagePage() {
       used: counts.analysisHours,
       limit: counts.analysisLimit || 1,
     },
+    ...(workspace?.hdClips ? [{
+      label: 'Clips in full HD', href: '/clips', group: 'month' as const,
+      used: workspace.hdClips.limit - workspace.hdClips.left, limit: workspace.hdClips.limit,
+    }] : []),
     {
       label: 'Creators',
       href: '/creators',

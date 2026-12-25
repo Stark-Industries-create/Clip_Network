@@ -2,7 +2,7 @@
 
 > Clip Network is a stream clipping tool. It turns long Twitch, YouTube and Kick streams and videos into captioned vertical short clips with sound effects, checks every clip against a team's brand rules, and posts the clips the team approves to TikTok, YouTube Shorts, Instagram Reels, Facebook Reels and X.
 
-Clip Network is built for clipping agencies, creators and brands that run clipping campaigns. The Free plan includes 10 clips a month without a Clip Network watermark. The signup page shows current availability.
+Clip Network is built for clipping agencies, creators and brands that run clipping campaigns. The Free plan includes 10 clips a month, 3 of them in full HD without a watermark; the rest are in standard quality with a small Clip Network watermark. Paid plans add no watermark. The signup page shows current availability.
 
 ## What it does
 
@@ -16,7 +16,7 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 
 ## Plans
 
-- Free: 10 clips a month, approval before posting, brand rules.
+- Free: 10 clips a month (3 in full HD with no watermark), approval before posting, brand rules.
 - Paid plans add more clips, creators and social accounts. See the pricing page for current prices.
 
 ## Pages
@@ -32,7 +32,7 @@ Clip Network is built for clipping agencies, creators and brands that run clippi
 ## Use cases
 
 - [AI clipping tool](/ai-clipping-tool): AI picks the best moments in streams and clips them.
-- [Free clipping tool](/free-clipping-tool): 10 clips a month free, no watermark on any plan, no card.
+- [Free clipping tool](/free-clipping-tool): 10 clips a month free, 3 of them with no watermark, no card.
 - [Auto clipper](/auto-clipper): stream clipping hub; every new stream recording clipped automatically.
 - [Free Opus Clip alternative](/vs-opusclip): Clip Network vs OpusClip on editing, stream workflows, free plans and publishing, with Klap and Submagic free plans alongside.
 - [Vizard alternative](/vizard-alternative): compare stream clipping workflows.

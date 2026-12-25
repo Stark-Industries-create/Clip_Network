@@ -28,7 +28,7 @@ Kick channel and every new recording is clipped automatically: AI picks the stro
 for 9:16, adds word-by-word captions and sound effects, and scores each clip against your brand rules
 (required topics, banned words, clickbait, logos). Clips you approve post to TikTok, YouTube Shorts,
 Instagram Reels, Facebook Reels and X, at once or on a schedule. Built for clippers, creators and clipping
-agencies: many creators, one approval queue, and no watermark on any plan. Free for 10 clips a month.
+agencies: many creators, one approval queue, and no watermark on paid plans. Free for 10 clips a month, 3 with no watermark.
 
 **Categories:** AI video editing, Video clipping, Social media, Content creation, Marketing automation
 

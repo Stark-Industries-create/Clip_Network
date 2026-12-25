@@ -12,6 +12,8 @@ import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { AnnouncementBar } from '@/components/layout/AnnouncementBar';
+import { UpgradePrompt } from '@/components/UpgradePrompt';
+import { DownloadQuality } from '@/components/clips/DownloadQuality';
 import { QuickJump } from '@/components/layout/QuickJump';
 import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
 import { useAuth } from '@/components/providers/AuthProvider';
@@ -253,7 +255,9 @@ export function AppShell({
           </div>
         )}
 
-        <main className={cn('mx-auto w-full flex-1 px-4 py-6 sm:px-8', wide ? 'max-w-[1760px]' : 'max-w-[1344px]')}>
+        {/* A clip is saved with Download, which knows the plan's quality; the browser's own menu on a video does not. */}
+        <main onContextMenu={(e) => { if (e.target instanceof HTMLVideoElement) e.preventDefault(); }}
+          className={cn('mx-auto w-full flex-1 px-4 py-6 sm:px-8', wide ? 'max-w-[1760px]' : 'max-w-[1344px]')}>
           <AnnouncementBar />
           <div className="mb-6 space-y-1">
             <div ref={setMasthead}>
@@ -269,6 +273,8 @@ export function AppShell({
           </div>
           {children}
         </main>
+        <DownloadQuality />
+        <UpgradePrompt />
       </div>
     </div>
   );

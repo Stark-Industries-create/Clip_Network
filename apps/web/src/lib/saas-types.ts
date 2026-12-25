@@ -1,5 +1,6 @@
 import { looksTechnical } from '@/lib/humanize';
 import { activeWorkspaceId } from '@/lib/active-workspace';
+import { reportPlanLimit } from '@/lib/plan-limit';
 import { cachedGet, cacheKey, clearApiCache, invalidatesCache, isCacheablePath } from '@/lib/api-cache';
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:4100';
@@ -39,6 +40,8 @@ export interface SaasWorkspace {
   limitsRestricted?: boolean;
   /** False on Free: no automatic clipping, Autopilot or scheduled posts. */
   automation?: boolean;
+  /** Clips that can still be saved or posted in full HD this month; null or missing when all can. */
+  hdClips?: { limit: number; left: number } | null;
   /** When this workspace's earlier Free limits end, while they still apply. */
   planChangesAt?: string | null;
   /** The caps that apply now. */
@@ -55,6 +58,8 @@ export interface PlanDef {
   automation?: boolean;
   /** The styles on the plan, by id; null is every style. */
   editingStyles?: readonly string[] | null;
+  /** Clips a month in full HD; null is every clip. */
+  hdClips?: number | null;
   maxCreators: number;
   maxSocialAccounts: number;
   apiKeysAllowed: number;
@@ -363,6 +368,7 @@ export async function apiRequest<T = unknown>(
   if (changes) clearApiCache();
   const result = await sendApiRequest<T>(path, options);
   if (changes) clearApiCache();
+  if (result.status === 402 && method !== 'GET' && typeof result.json.error === 'string') reportPlanLimit(result.json.error);
   return result;
 }
 

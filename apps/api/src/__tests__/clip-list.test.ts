@@ -195,7 +195,7 @@ describe('Clip list views, filters and summary', () => {
       'campaignStatus', 'captionStyle', 'completedAt', 'compliancePassed', 'complianceReport', 'complianceReportJson', 'complianceScore',
       'contentType', 'createdAt', 'creator', 'creatorId', 'cropJson', 'currentVersion', 'detectedLogosJson', 'durationMs', 'durationSec',
       'editReviewJson', 'editingStyleId', 'enableSfx', 'endSec', 'errorMessage', 'executionLogs', 'executionLogsJson', 'executionStatus',
-      'framingMode', 'highlight', 'id', 'layout', 'liveWindowIndex', 'logosCheckedAt', 'outputFormat', 'outputMp4Path', 'priority',
+      'framingMode', 'hdAt', 'highlight', 'id', 'layout', 'liveWindowIndex', 'logosCheckedAt', 'outputFormat', 'outputMp4Path', 'priority',
       'publishPosts', 'qualityIssue', 'quotaChargedAt', 'rating', 'ratingReason', 'renderAttempts', 'renderLeaseAt', 'retentionRiskJson', 'series', 'seriesId', 'seriesPart', 'seriesTeaser', 'sfxCues',
       'sfxCuesJson', 'shareToken', 'sourceChunkCount', 'sourceOffsetSec', 'sourceSectionUrl', 'sourceUrl', 'sourceVideo', 'sourceVideoId',
       'speakerTurnsJson', 'startSec', 'styleJson', 'thumbnailKey', 'thumbnailUrl', 'title', 'transcript', 'updatedAt', 'workspaceId',
@@ -359,11 +359,11 @@ describe('Clip list views, filters and summary', () => {
         expect(res.statusCode, res.body).toBe(200);
         return res;
       };
-      // Without the param the body is exactly the plain presigned GET the route always sent.
+      // Without the param the link is exactly the plain presigned GET the route always sent, plus the file's quality.
       const plain = await mediaUrl('');
       const expected = createPresignedS3Url({ config: getS3StorageConfig(true)!, method: 'GET', objectKey: 'workspaces/w/clips/approved.mp4', expiresSec: 900 });
       expect(plain.body).toBe(JSON.stringify({
-        success: true, data: { storageMode: 'S3_LIVE', objectKey: 'workspaces/w/clips/approved.mp4', signedUrl: expected, expiresSec: 900 },
+        success: true, data: { storageMode: 'S3_LIVE', objectKey: 'workspaces/w/clips/approved.mp4', signedUrl: expected, expiresSec: 900, quality: 'HD' },
       }));
       expect(plain.body).not.toContain('response-content-disposition');
       for (const query of ['?download=0', '?download=true', '?download=']) expect((await mediaUrl(query)).body, query).toBe(plain.body);

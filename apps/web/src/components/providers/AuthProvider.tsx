@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { saidByUpgradePrompt } from '@/lib/plan-limit';
 import { AlertCircle, Award, CheckCircle2, Info } from 'lucide-react';
 import {
   apiRequest,
@@ -123,6 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { capturePendingLinkFromUrl(); capturePendingInviteFromUrl(); }, []);
 
   const notify = useCallback((message: string, tone: ToastTone = 'info', action?: ToastAction) => {
+    if (saidByUpgradePrompt(message)) return;
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     // A toast with a link stays long enough to reach it; a milestone stays long enough to enjoy.
     const ms = action ? 9000 : tone === 'milestone' ? 7000 : 4500;

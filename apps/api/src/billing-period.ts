@@ -174,6 +174,7 @@ async function loadCurrentBillingPeriod(
     data: {
       clipsUsedThisPeriod: 0,
       analysisSecondsUsed: 0,
+      hdClipsUsed: 0,
       periodResetAt: currentMonth,
       // Referral extra clips last for the month they were earned in (services/referrals.ts).
       ...(workspace.bonusClips > 0 ? { monthlyClipLimit: { decrement: workspace.bonusClips }, bonusClips: 0 } : {}),
@@ -207,9 +208,9 @@ type PlanLimits = Pick<SaasPlanDefinition, 'maxCreators' | 'maxSocialAccounts' |
  */
 export async function withEffectiveLimits<W extends Pick<Workspace, 'id' | 'planTier' | 'subscriptionStatus' | 'monthlyClipLimit' | 'createdAt'>>(
   db: PrismaClient | Prisma.TransactionClient,
-  workspace: W,
+  workspace: W & { hdClipsUsed?: number },
   now = new Date(),
-): Promise<W & { limitsPlanTier: string; limitsRestricted: boolean; automation: boolean; planChangesAt: string | null; limits: PlanLimits }> {
+): Promise<W & { limitsPlanTier: string; limitsRestricted: boolean; automation: boolean; hdClips: { limit: number; left: number } | null; planChangesAt: string | null; limits: PlanLimits }> {
   const effective = await effectivePlan(db, workspace, now);
   return {
     ...workspace,
@@ -217,6 +218,8 @@ export async function withEffectiveLimits<W extends Pick<Workspace, 'id' | 'plan
     limitsPlanTier: effective.plan.id,
     limitsRestricted: effective.restricted,
     automation: effective.plan.automation,
+    hdClips: effective.plan.hdClips === null ? null
+      : { limit: effective.plan.hdClips, left: Math.max(0, effective.plan.hdClips - (workspace.hdClipsUsed ?? 0)) },
     limits: { maxCreators: effective.plan.maxCreators, maxSocialAccounts: effective.plan.maxSocialAccounts, apiKeysAllowed: effective.plan.apiKeysAllowed },
     /** When this workspace's earlier Free limits end, while they still apply (FREE_PLAN_CHANGE). */
     planChangesAt: effective.plan === PREVIOUS_FREE_PLAN ? new Date(FREE_PLAN_CHANGE.at).toISOString() : null,

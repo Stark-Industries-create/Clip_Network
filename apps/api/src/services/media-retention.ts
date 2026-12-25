@@ -1,3 +1,4 @@
+import { standardKeyOf } from './hd-clips.js';
 import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS } from '@clip-network/shared';
 import { deleteObject, listObjects, type S3StorageConfig, type StoredObject } from '../integrations/storage.js';
@@ -202,7 +203,7 @@ export async function runMediaRetentionPass(prisma: PrismaClient, storage: Reten
         try {
           const prefix = clipPrefix(version.workspaceId, version.clipId);
           // Only this clip's own files, and never what the clip itself still shows.
-          const keys = [version.outputKey, version.thumbnailKey].filter((key): key is string =>
+          const keys = [version.outputKey, version.outputKey && standardKeyOf(version.outputKey), version.thumbnailKey].filter((key): key is string =>
             !!key && key.startsWith(prefix) && key !== version.clip.outputMp4Path && key !== version.clip.thumbnailKey);
           for (const key of keys) {
             await storage.delete(key);

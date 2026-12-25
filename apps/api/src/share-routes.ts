@@ -4,6 +4,7 @@ import type { PrismaClient } from '@prisma/client';
 import { requireAuth } from './auth.js';
 import { roleCan } from './permissions.js';
 import { createPresignedS3Url, getS3StorageConfig } from './integrations/storage.js';
+import { clipFile } from './services/hd-clips.js';
 import { SharedRateLimiter } from './services/rate-limit.js';
 import type { LogAudit } from './engines/shared.js';
 import { ensureReferralCode } from './services/referrals.js';
@@ -92,7 +93,7 @@ export function registerShareRoutes(app: FastifyInstance, prisma: PrismaClient, 
       ? await prisma.clipJob.findUnique({
         where: { shareToken: token },
         select: {
-          title: true, durationSec: true, executionStatus: true, outputMp4Path: true,
+          id: true, workspaceId: true, hdAt: true, title: true, durationSec: true, executionStatus: true, outputMp4Path: true,
           creator: { select: { displayName: true } },
           workspace: { select: { name: true, referralCode: true } },
         },
@@ -105,7 +106,7 @@ export function registerShareRoutes(app: FastifyInstance, prisma: PrismaClient, 
     // Null when the install keeps media locally or the video was removed by media retention.
     const s3 = getS3StorageConfig(true);
     const mediaUrl = s3 && clip.outputMp4Path
-      ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: clip.outputMp4Path, expiresSec: SHARE_MEDIA_EXPIRES_SEC })
+      ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: (await clipFile(prisma, clip, clip.outputMp4Path)).key, expiresSec: SHARE_MEDIA_EXPIRES_SEC })
       : null;
     return {
       success: true,

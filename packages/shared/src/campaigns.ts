@@ -138,7 +138,7 @@ export interface CampaignClipFacts {
   durationSec: number;
   width?: number;
   height?: number;
-  /** Whether Clip Network adds any logo or watermark to the video. It does not today. */
+  /** Whether Clip Network adds a logo or watermark to the clip itself. It does not; only the Free plan's standard copy has one. */
   addsLogos: boolean;
   /** Logos a vision model saw in sampled frames of the rendered clip; absent when not checked. */
   footageLogos?: { name: string; atSec: number }[] | null;
@@ -250,7 +250,7 @@ function checkRule(rule: CampaignRuleInput, config: Record<string, unknown>, fac
       }
       return facts.addsLogos
         ? miss('A logo or watermark is added to this clip.')
-        : { outcome: 'PASS', explanation: 'Clip Network adds no logos or watermarks. Logos already in the stream footage are not checked.' };
+        : { outcome: 'PASS', explanation: 'The clip has no added logos or watermarks. Logos already in the stream footage are not checked.' };
     case 'LOGO_REQUIRED': {
       const wanted = String(config['logo']);
       const seen = facts.footageLogos?.filter((logo) => phrasePattern(wanted).test(logo.name) || phrasePattern(logo.name).test(wanted)) ?? [];

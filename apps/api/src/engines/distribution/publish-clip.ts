@@ -1,5 +1,6 @@
-import { campaignHashtagsForClip } from '../campaign/service.js';
-import { automationAllowed } from '../../billing-period.js';
+import { allowsWatermark, campaignHashtagsForClip } from '../campaign/service.js';
+import { automationAllowed, ensureCurrentBillingPeriod } from '../../billing-period.js';
+import { clipFile, unlockHd } from '../../services/hd-clips.js';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { allowedPlatforms, dailyLimitReached, remainingDailySlots, utcDayStart } from './campaign-limits.js';
 import { EXPLORATION_LEVELS, EXPLORATION_SD, thompsonOrder, type ExplorationLevel } from '@clip-network/shared';
@@ -248,9 +249,8 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
   // With direct posting (an audited TikTok app) they post like every other platform.
   if (credential?.provider === 'tiktok' && !isTikTokDirectPostEnabled() && !sendTikTokDraft && !scheduledRun) return { post, dispatched: false };
   const storage = getS3StorageConfig();
-  const mediaUrl = storage && clip.outputMp4Path
-    ? publicMediaUrl(createPresignedS3Url({ config: storage, method: 'GET', objectKey: clip.outputMp4Path, expiresSec: 3600 }))
-    : null;
+  const signMedia = (objectKey: string) => publicMediaUrl(createPresignedS3Url({ config: storage!, method: 'GET', objectKey, expiresSec: 3600 }));
+  let mediaUrl = storage && clip.outputMp4Path ? signMedia((await clipFile(prisma, clip, clip.outputMp4Path)).key) : null;
   const requiresMedia = Boolean(credential) || process.env['NODE_ENV'] === 'production';
   if (requiresMedia && !mediaUrl) return { post, dispatched: false };
 
@@ -370,6 +370,16 @@ export async function publishClipPost(prisma: PrismaClient, id: string, workspac
     const detail = `${message} Trying again at ${clockUtc(retryAt)}.`;
     return finish('RETRY', { status: 'SCHEDULED', scheduledFor: retryAt, errorMessage: detail }, { code, detail, retryAt });
   };
+
+  // A post goes out in HD while the month still has HD clips, and in standard quality with our mark after that.
+  if (mediaUrl && clip.outputMp4Path) {
+    await ensureCurrentBillingPeriod(prisma, workspaceId);
+    if (await unlockHd(prisma, clip)) mediaUrl = signMedia(clip.outputMp4Path);
+    else if (!(await allowsWatermark(prisma, clip.creatorId))) {
+      const message = 'This campaign allows no added logos, and your HD clips without a watermark are used up this month. Every clip is without one on Starter.';
+      return finish('FAILED', { status: 'FAILED', errorMessage: message }, { code: 'WATERMARK_NOT_ALLOWED', detail: message });
+    }
+  }
 
   if (credential && post.socialAccount.encryptedToken && mediaUrl) {
     // YouTube needs every upload's audience declared. Unless the platform admin sets

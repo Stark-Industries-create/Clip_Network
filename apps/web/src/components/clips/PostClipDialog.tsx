@@ -40,7 +40,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
   onClose: () => void;
   onDone?: () => Promise<void> | void;
 }) {
-  const { token, notify, permissions } = useAuth();
+  const { token, notify, permissions, workspace } = useAuth();
   const automation = useAutomationPlan();
   const canReview = permissions.includes('clip.review');
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
@@ -310,6 +310,9 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
                 </button>
               ))}
             </div>
+            {workspace?.hdClips && (workspace.hdClips.left > 0
+              ? <p className="text-xs text-muted-foreground">Posts in full HD with no watermark. You have {workspace.hdClips.left} of {workspace.hdClips.limit} left this month.</p>
+              : <PlanOffer>Your HD clips are used up, so this posts with a watermark. On Starter none has one.</PlanOffer>)}
             {later && !automation && <PlanOffer>Picking a time is part of Starter.</PlanOffer>}
             {later && automation && (
               <div>

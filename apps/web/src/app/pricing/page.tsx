@@ -25,6 +25,7 @@ const COMPARED: { name: string; value: (plan: PlanDef) => React.ReactNode }[] = 
   { name: 'Hours of streams a month', value: (p) => streamHoursFor(p.id).toLocaleString('en-US') },
   { name: 'Longest recording', value: (p) => `${recordingHoursFor(p.id)} hours` },
   { name: 'Clips a month', value: (p) => p.monthlyClipLimit.toLocaleString('en-US') },
+  { name: 'Clips in full HD (1080p)', value: (p) => (p.hdClips == null ? 'All' : `${p.hdClips} a month, the rest in 540p`) },
   { name: 'Clips new streams automatically', value: automated },
   { name: 'Autopilot', value: automated },
   { name: 'Scheduled posts', value: automated },
@@ -34,7 +35,7 @@ const COMPARED: { name: string; value: (plan: PlanDef) => React.ReactNode }[] = 
   { name: 'Clips made at a time', value: (p) => clipsAtOnceFor(p.id) },
   { name: 'API keys', value: (p) => p.apiKeysAllowed },
   { name: 'Editing styles', value: (p) => p.editingStyles?.length ?? 'All, and your own' },
-  { name: 'No watermark', value: included },
+  { name: 'No watermark', value: (p) => (p.hdClips == null ? included() : `On the ${p.hdClips} HD clips`) },
   { name: 'Brand checks and approval', value: included },
 ];
 

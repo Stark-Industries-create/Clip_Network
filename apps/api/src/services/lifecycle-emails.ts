@@ -79,12 +79,16 @@ export const NEAR_LIMIT_EMAIL = {
     gives: [
       `${SAAS_PLANS.STARTER.monthlyClipLimit} clips a month`,
       `${SAAS_PLANS.STARTER.monthlyAnalysisHours} hours of video a month`,
+      'Every clip in full HD, with no watermark',
       'Every editing style, and your own',
       'New streams on your channel clipped for you',
     ],
   },
   label: 'Get Starter', path: '/settings/billing?checkout=starter',
 };
+
+/** The line under the Monday summary for someone on Free, so active people hear about Starter once a week. */
+export const DIGEST_PLAN_NOTE = `On Starter you get ${SAAS_PLANS.STARTER.monthlyClipLimit} clips a month, all in full HD with no watermark, and new streams on your channel are clipped for you. It is $${SAAS_PLANS.STARTER.priceMonthlyUsd} a month, under Billing in your settings.`;
 
 export const TIPS_FOOTER = 'You get this because Tips and weekly summary is on in your settings.';
 
@@ -144,7 +148,7 @@ type Send = typeof sendTransactionalEmail;
 
 interface Owner {
   userId: string; email: string; name: string; createdAt: Date; workspaceId: string; workspaceName: string;
-  autopilot: boolean; automation: boolean; clipsUsed: number; clipLimit: number;
+  autopilot: boolean; automation: boolean; free: boolean; clipsUsed: number; clipLimit: number;
 }
 
 /** Whether the person left "Tips and weekly summary" on (on unless they turned it off). */
@@ -175,7 +179,7 @@ async function owners(prisma: PrismaClient, where: Prisma.UserWhereInput, take: 
     if (!ws || !wantsTips(u.notificationPrefsJson)) return [];
     return [{
       userId: u.id, email: u.email, name: u.name, createdAt: u.createdAt, workspaceId: ws.id, workspaceName: ws.name,
-      autopilot: ws.autoApproveAfterHours !== null, automation: ws.subscriptionStatus !== 'CANCELLED' && planFor(ws, now).automation, clipsUsed: ws.clipsUsedThisPeriod,
+      autopilot: ws.autoApproveAfterHours !== null, automation: ws.subscriptionStatus !== 'CANCELLED' && planFor(ws, now).automation, free: ws.planTier === 'FREE', clipsUsed: ws.clipsUsedThisPeriod,
       clipLimit: ws.monthlyClipLimit || (SAAS_PLANS[ws.planTier as PlanTier] ?? SAAS_PLANS.FREE).monthlyClipLimit,
     }];
   });
@@ -196,7 +200,7 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
   const appUrl = (process.env['PUBLIC_APP_URL'] ?? '').replace(/\/$/, '');
   if (!appUrl || (send === sendTransactionalEmail && !isLiveEmailConfigured())) return { nudges: 0, digests: 0, winbacks: 0 };
   const result = { nudges: 0, digests: 0, winbacks: 0 };
-  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string, extra: { progress?: { step: number; label: string }; image?: EmailImage | undefined; stats?: EmailStat[]; statsIntro?: string; showWaiting?: boolean } = {}) => {
+  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string, extra: { progress?: { step: number; label: string }; image?: EmailImage | undefined; stats?: EmailStat[]; statsIntro?: string; showWaiting?: boolean; note?: string } = {}) => {
     if (!(await claim(prisma, owner.userId, key))) return false;
     // Their own waiting clips when they have some; a failure here must not stop the email.
     const clips: EmailClip[] = extra.showWaiting ? await emailClips(prisma, owner.workspaceId, { waiting: true }).catch(() => []) : [];
@@ -209,6 +213,7 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
       ...(extra.stats ? { stats: extra.stats } : {}),
       ...(extra.statsIntro ? { statsIntro: extra.statsIntro } : {}),
       ...(clips.length ? { clips } : {}),
+      ...(extra.note ? { note: extra.note } : {}),
       ...(stop ? { unsubscribeUrl: stop } : {}),
     }).catch(() => ({ delivered: false }));
     return sent.delivered;
@@ -248,7 +253,7 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
       const message = digestMessage(numbers);
       if (!message) continue;
       const copy = digestEmail(made, waiting);
-      if (await deliver(owner, key, copy.headline, message, copy.label, copy.path, { stats: digestStats(numbers), statsIntro: copy.statsIntro, showWaiting: waiting > 0 })) result.digests += 1;
+      if (await deliver(owner, key, copy.headline, message, copy.label, copy.path, { stats: digestStats(numbers), statsIntro: copy.statsIntro, showWaiting: waiting > 0, ...(owner.free ? { note: DIGEST_PLAN_NOTE } : {}) })) result.digests += 1;
     }
   }
 

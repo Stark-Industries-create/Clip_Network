@@ -41,6 +41,7 @@ import {
 } from '@clip-network/clip-engine';
 import { assertPublicUrl, requireAuth, requirePermission, type AuthContext } from '../../auth.js';
 import { roleCan } from '../../permissions.js';
+import { clipFile, hdStanding, unlockHd } from '../../services/hd-clips.js';
 import { SharedRateLimiter } from '../../services/rate-limit.js';
 import { MAX_SOURCE_BYTES, renderStoredClip } from './render-clip.js';
 import { checkFixPlanForClip, loadCurrentVersion, storyBeatsForClip } from './check-fixes.js';
@@ -1274,12 +1275,12 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!scope) return;
     const { clipId } = request.params as { clipId: string };
     const clip = scope.campaignIds.length
-      ? await prisma.clipJob.findFirst({ where: clientClipWhere(scope.ctx, scope.campaignIds, clipId), select: { outputMp4Path: true } })
+      ? await prisma.clipJob.findFirst({ where: clientClipWhere(scope.ctx, scope.campaignIds, clipId), select: { id: true, workspaceId: true, hdAt: true, outputMp4Path: true } })
       : null;
     if (!clip) return reply.status(404).send({ success: false, error: CLIENT_NOT_FOUND });
     const s3 = getS3StorageConfig(true);
     if (!s3 || !clip.outputMp4Path) return { success: true, data: { signedUrl: null } };
-    const signedUrl = createPresignedS3Url({ config: s3, method: 'GET', objectKey: clip.outputMp4Path, expiresSec: 900 });
+    const signedUrl = createPresignedS3Url({ config: s3, method: 'GET', objectKey: (await clipFile(prisma, clip, clip.outputMp4Path)).key, expiresSec: 900 });
     return { success: true, data: { signedUrl, expiresSec: 900 } };
   });
 
@@ -1328,7 +1329,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       where: { tokenHash: reviewTokenHash(token) },
       include: {
         workspace: { select: { name: true } },
-        clip: { select: { id: true, title: true, durationSec: true, approvalStatus: true, archivedAt: true, thumbnailKey: true, outputMp4Path: true } },
+        clip: { select: { id: true, workspaceId: true, hdAt: true, title: true, durationSec: true, approvalStatus: true, archivedAt: true, thumbnailKey: true, outputMp4Path: true } },
       },
     });
     if (!link || link.expiresAt.getTime() <= Date.now()) return null;
@@ -1383,7 +1384,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     if (!link || link.clip.archivedAt) return reply.status(404).send({ success: false, error: REVIEW_LINK_GONE });
     const s3 = getS3StorageConfig(true);
     const videoUrl = s3 && link.clip.outputMp4Path
-      ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: link.clip.outputMp4Path, expiresSec: 900 })
+      ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: (await clipFile(prisma, link.clip, link.clip.outputMp4Path)).key, expiresSec: 900 })
       : null;
     const open = !link.usedAt && ['AWAITING_APPROVAL', 'NEEDS_REVIEW'].includes(link.clip.approvalStatus);
     return {
@@ -1533,7 +1534,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     return {
       success: true,
       data: {
-        signedUrl: s3 && outputKey ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: outputKey, expiresSec: 900 }) : null,
+        signedUrl: s3 && outputKey ? createPresignedS3Url({ config: s3, method: 'GET', objectKey: (await clipFile(prisma, clip, outputKey)).key, expiresSec: 900 }) : null,
         thumbnailUrl: signedThumbnail(thumbnailKey),
       },
     };
@@ -1689,17 +1690,42 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     // ?download=1 signs a link that saves the file (named after the clip) instead of playing it.
     const download = (request.query as { download?: string }).download === '1';
     const fileName = `${clip.title.replace(/[^A-Za-z0-9 -]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'clip'}.mp4`;
+    const file = await clipFile(prisma, clip, clip.outputMp4Path);
     const signedUrl = createPresignedS3Url({
       config: s3,
       method: 'GET',
-      objectKey: clip.outputMp4Path,
+      objectKey: file.key,
       expiresSec: 900,
       ...(download ? { query: { 'response-content-disposition': `attachment; filename="${fileName}"` } } : {}),
     });
     return {
       success: true,
-      data: { storageMode: 'S3_LIVE', objectKey: clip.outputMp4Path, signedUrl, expiresSec: 900 },
+      data: {
+        storageMode: 'S3_LIVE', objectKey: file.key, signedUrl, expiresSec: 900, quality: file.hd ? 'HD' : 'STANDARD',
+        // What the download dialog offers when this clip is not in HD yet.
+        ...(download && !file.hd ? { hd: await hdStanding(prisma, ctx.workspaceId) } : {}),
+      },
     };
+  });
+
+  // Uses one of the month's HD clips on this clip. It then plays, saves and posts in HD for good.
+  app.post('/api/v1/clips/:clipId/hd', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { clipId } = request.params as { clipId: string };
+    const clip = await prisma.clipJob.findFirst({
+      where: { id: clipId, workspaceId: ctx.workspaceId }, select: { id: true, workspaceId: true, hdAt: true, outputMp4Path: true },
+    });
+    if (!clip) return reply.status(404).send({ success: false, error: 'That clip no longer exists.' });
+    if (!clip.outputMp4Path) return reply.status(409).send({ success: false, error: 'This clip is still being made.' });
+    await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
+    if (!(await unlockHd(prisma, clip))) {
+      return reply.status(402).send({
+        success: false, errorCode: 'PLAN_LIMIT_REACHED',
+        error: 'You have used your HD clips for this month. On Starter every clip is in full HD with no watermark.',
+      });
+    }
+    return { success: true, data: { hd: await hdStanding(prisma, ctx.workspaceId) } };
   });
 
   // The burned-in captions as a WebVTT track, for players and screen readers. Built from the clip's

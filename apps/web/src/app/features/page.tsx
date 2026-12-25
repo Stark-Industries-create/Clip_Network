@@ -108,7 +108,7 @@ export default function FeaturesPage() {
       </main>
 
       <ClosingBand title={<>Try every feature <span className="italic">free.</span></>} source="/features#end">
-        The Free plan makes finished clips with no watermark. No card needed.
+        The Free plan makes 10 finished clips a month, 3 of them in full HD with no watermark. No card needed.
       </ClosingBand>
       <PublicFooter />
     </div>

@@ -20,10 +20,25 @@ import { claimEngineEvents, completeEngineEvent, emitEngineEvent, failEngineEven
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** Clip Network's renderer adds no logo or watermark (engines/editing/render-clip.ts, packages/clip-engine). */
+/**
+ * The clip itself carries no added logo or watermark. Only the standard-quality copy on Free does (services/hd-clips.ts);
+ * publishing never sends that copy where a rule forbids it (allowsWatermark).
+ */
 const RENDERER_ADDS_LOGOS = false;
 /** Posts this engine blocked carry this message, so it only ever unblocks its own. */
 export const CAMPAIGN_BLOCK_MESSAGE = 'This clip doesn\'t meet its campaign rules. Open the clip to see why.';
+
+/**
+ * Whether a clip of this creator may go out with our mark on it: no campaign they are in forbids added logos. The
+ * creator's own default campaign does not count, because its rule is on for every creator without anyone choosing it;
+ * the post dialog says the clip will carry the mark.
+ */
+export async function allowsWatermark(prisma: Db, creatorId: string) {
+  const rules = await prisma.campaignRule.findMany({
+    where: { type: 'LOGO_FORBIDDEN', enabled: true, campaign: { status: 'ACTIVE', defaultForCreatorId: null, creators: { some: { creatorId } } } }, select: { configJson: true },
+  });
+  return !rules.some((rule) => (JSON.parse(rule.configJson) as { scope?: string }).scope !== 'IN_FOOTAGE');
+}
 
 // ---- Default campaign per creator ---------------------------------------------------------------
 

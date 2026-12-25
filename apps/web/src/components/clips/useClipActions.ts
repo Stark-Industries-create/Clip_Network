@@ -3,7 +3,8 @@
 import { useCallback, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { approvalToast } from '@/lib/approval-toast';
-import { getMediaUrl } from '@/lib/media-url-cache';
+import { dropMediaUrl, getMediaUrl } from '@/lib/media-url-cache';
+import { askDownloadQuality, type HdStanding } from './DownloadQuality';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import type { ClipDislikeReason } from '@clip-network/shared';
 import { recordClipEvent } from './ClipPreviewActions';
@@ -30,7 +31,7 @@ export interface ClipListBinding {
  * library, a recording's clips and the replay page call `onChanged` to reload.
  */
 export function useClipActions(onChanged?: () => Promise<void> | void, list?: ClipListBinding) {
-  const { token, notify, permissions } = useAuth();
+  const { token, notify, permissions, refreshSession } = useAuth();
   // Busy work is tracked per clip (keys such as `dl:<id>`), so one slow download never blocks the other tiles.
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
   const busyRef = useRef(new Set<string>());
@@ -71,14 +72,38 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
    * Saves the clip's file. The link is signed with `download=1`, so the server's answer tells the browser to save
    * it rather than play it, and following it from a plain link keeps this page open (no new tab). That link is not
    * the playback link the cache keeps, so it is always asked for fresh. Returns whether the save started.
+   *
+   * On Free a clip that is not in HD yet asks which quality to save it in; saving several at once (`quiet`) takes
+   * standard quality without asking.
    */
   const download = useCallback(async (clip: Pick<ClipListItem, 'id'>, options?: { quiet?: boolean }): Promise<boolean> => {
     const key = `dl:${clip.id}`;
     if (!token || !startBusy(key)) return false;
+    const path = `/api/v1/clips/${encodeURIComponent(clip.id)}`;
+    const link = async () => {
+      const res = await apiRequest<{ signedUrl: string | null; hd?: HdStanding }>(`${path}/media-url?download=1`, { token });
+      return res.ok ? res.json.data ?? null : null;
+    };
     let url: string | null = null;
     try {
-      const res = await apiRequest<{ signedUrl: string | null }>(`/api/v1/clips/${encodeURIComponent(clip.id)}/media-url?download=1`, { token });
-      url = res.ok ? res.json.data?.signedUrl ?? null : null;
+      const file = await link();
+      url = file?.signedUrl ?? null;
+      if (url && file?.hd && !options?.quiet) {
+        const choice = await askDownloadQuality(file.hd);
+        if (!choice) return false;
+        if (choice === 'HD') {
+          const unlocked = await apiRequest(`${path}/hd`, { token, method: 'POST' });
+          if (!unlocked.ok) {
+            notify(typeof unlocked.json.error === 'string' ? unlocked.json.error : 'Could not save this clip in HD. Try again.', 'error');
+            return false;
+          }
+          // The kept playback link is the standard file; the next play asks again and gets the HD one.
+          dropMediaUrl(clip.id);
+          void refreshSession();
+        }
+        // Signed again either way: the question can stay open longer than a link lasts.
+        url = (await link())?.signedUrl ?? null;
+      }
     } catch {
       url = null;
     } finally {
@@ -89,14 +114,14 @@ export function useClipActions(onChanged?: () => Promise<void> | void, list?: Cl
       return false;
     }
     recordClipEvent(token, clip.id, 'DOWNLOADED');
-    const link = document.createElement('a');
-    link.href = url;
-    link.rel = 'noopener';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.rel = 'noopener';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
     return true;
-  }, [token, notify, startBusy, endBusy]);
+  }, [token, notify, refreshSession, startBusy, endBusy]);
 
   const play = useCallback(async (clip: Pick<ClipListItem, 'id'>) => {
     const key = `play:${clip.id}`;

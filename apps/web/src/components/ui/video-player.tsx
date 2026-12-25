@@ -141,7 +141,7 @@ export const VideoPlayer = React.forwardRef<HTMLVideoElement, Props>(function Vi
         onClick={(e) => {
           // On a touch screen the first tap brings the controls back; with them showing it plays or pauses.
           if ((e.nativeEvent as PointerEvent).pointerType === 'touch' && !wasAwake.current) wake(); else toggle();
-        }} onDoubleClick={fullScreen} {...props}>{children}</video>
+        }} onDoubleClick={fullScreen} controlsList="nodownload" onContextMenu={(e) => e.preventDefault()} {...props}>{children}</video>
 
       {state.waiting && <Loader2 className="cn-appear pointer-events-none absolute left-1/2 top-1/2 -ml-5 -mt-5 h-10 w-10 animate-spin drop-shadow" aria-label="Loading" />}
       {!state.started && (

@@ -74,7 +74,7 @@ export const HOME_FAQS: Faq[] = [
 ];
 
 export const BILLING_FAQ: Faq[] = [
-  { q: 'What do I get on Free?', a: `${SAAS_PLANS.FREE.monthlyClipLimit} clips and ${SAAS_PLANS.FREE.monthlyAnalysisHours} hours of video a month, in ${SAAS_PLANS.FREE.editingStyles?.length} editing styles, with no watermark. You paste or upload each video. No card needed.` },
+  { q: 'What do I get on Free?', a: `${SAAS_PLANS.FREE.monthlyClipLimit} clips and ${SAAS_PLANS.FREE.monthlyAnalysisHours} hours of video a month, in ${SAAS_PLANS.FREE.editingStyles?.length} editing styles. ${SAAS_PLANS.FREE.hdClips} of the clips can be in full HD with no watermark; the rest are in standard quality with a small Clip Network watermark. You paste or upload each video. No card needed.` },
   { q: 'What does Starter add?', a: 'Every editing style and your own, and the work happens without you. New streams on your channels are clipped automatically, Autopilot can approve and post the clips that pass your checks, and you can schedule posts. Your clips also go ahead of Free in the queue.' },
   { q: 'Who takes the payment?', a: 'Creem, our merchant of record, takes the payment and handles sales tax and VAT for you.' },
   { q: 'When does my new plan start?', a: 'As soon as Creem confirms the payment. Until then your current plan stays as it is.' },

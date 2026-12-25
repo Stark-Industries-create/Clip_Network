@@ -37,6 +37,8 @@ export interface SaasPlanDefinition {
   automation: boolean;
   /** The editing styles new clips can use, by id. Null is every style, and the workspace's own. */
   editingStyles: readonly string[] | null;
+  /** Clips a month that can be saved and posted in full HD; the others are in standard quality. Null is all of them. */
+  hdClips: number | null;
   highlighted?: boolean;
 }
 
@@ -63,9 +65,12 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     liveClipping: false,
     automation: false,
     editingStyles: FREE_EDITING_STYLES,
+    hdClips: 3,
     features: [
       'Clip any video you paste or upload',
-      `${FREE_EDITING_STYLES.length} editing styles, full quality, no watermark`,
+      `${FREE_EDITING_STYLES.length} editing styles`,
+      '3 clips a month in full HD, no watermark',
+      'The rest in standard quality, with our watermark',
       'Post to one account when you are ready',
     ],
   },
@@ -85,7 +90,9 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     liveClipping: true,
     automation: true,
     editingStyles: null,
+    hdClips: null,
     features: [
+      'Every clip in full HD, no watermark',
       'Every editing style, and your own',
       'New streams clipped automatically',
       'Autopilot and scheduled posts',
@@ -109,6 +116,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     liveClipping: true,
     automation: true,
     editingStyles: null,
+    hdClips: null,
     features: [
       'Everything in Starter',
       'Makes 2 clips at a time',
@@ -131,6 +139,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     liveClipping: true,
     automation: true,
     editingStyles: null,
+    hdClips: null,
     features: [
       'Everything in Pro',
       'Makes 4 clips at a time',
@@ -150,7 +159,7 @@ export const FREE_PLAN_CHANGE = {
 
 /** Free as it was before FREE_PLAN_CHANGE. */
 export const PREVIOUS_FREE_PLAN: SaasPlanDefinition = {
-  ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxCreators: 2, maxSocialAccounts: 2, automation: true, editingStyles: null,
+  ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxCreators: 2, maxSocialAccounts: 2, automation: true, editingStyles: null, hdClips: null,
 };
 
 /** The plan a workspace has now, by its stored tier and when it signed up. An unknown tier gets Free. */

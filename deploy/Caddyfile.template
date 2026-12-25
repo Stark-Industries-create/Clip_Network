@@ -14,6 +14,15 @@ __APP_DOMAIN__ {
 	# for. With STORAGE=local-minio every upload and download goes to MinIO on this server, with this
 	# domain kept as the Host so the signatures still match.
 	handle /__S3_BUCKET__/* {
+		# A video plays inside our pages. Opened as a page of its own (a new tab, a frame) it is refused, unless
+		# the link was signed for saving. Browsers send Sec-Fetch-Dest themselves; a page cannot change it.
+		@video_page {
+			path *.mp4
+			header_regexp Sec-Fetch-Dest ^(document|iframe|frame|embed|object)$
+			not query response-content-disposition=*
+		}
+		respond @video_page "This video plays in Clip Network. Use Download on the clip to save it." 403
+
 		reverse_proxy __S3_UPSTREAM__ {
 			header_up Host __S3_UPSTREAM_HOST__
 		}

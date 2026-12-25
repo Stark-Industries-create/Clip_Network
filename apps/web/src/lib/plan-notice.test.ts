@@ -10,8 +10,9 @@ const workspace = (over: Partial<SaasWorkspace>) => ({
 }) as SaasWorkspace;
 
 describe('planNotice', () => {
-  it('stays quiet while there are clips left and nothing changes', () => {
-    expect(planNotice(workspace({}), FALLBACK_PLANS, now)).toBeNull();
+  it('stays quiet for someone who made no clip this month, and on paid plans', () => {
+    expect(planNotice(workspace({ clipsUsedThisPeriod: 0 }), FALLBACK_PLANS, now)).toBeNull();
+    expect(planNotice(workspace({ planTier: 'STARTER', monthlyClipLimit: 100 }), FALLBACK_PLANS, now)).toBeNull();
     expect(planNotice(null, FALLBACK_PLANS, now)).toBeNull();
   });
 
@@ -26,7 +27,18 @@ describe('planNotice', () => {
 
   it('tells early Free workspaces what changes until the day it does', () => {
     const early = workspace({ planChangesAt: '2027-01-01T00:00:00Z' });
-    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toMatch(/^Free changes on January 1\. .*4 editing styles\. The other styles, /);
-    expect(planNotice(early, FALLBACK_PLANS, new Date('2027-01-01T00:00:00Z'))).toBeNull();
+    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toMatch(/^Free changes on January 1\. .*4 editing styles\. 3 new clips a month are in full HD, and the others get a small watermark\. The other styles, /);
+    expect(planNotice(early, FALLBACK_PLANS, new Date('2027-01-01T00:00:00Z'))?.reminder).toBe(true);
+  });
+
+  it('reminds someone on Free of one thing Starter adds, a new line each week', () => {
+    const free = workspace({ hdClips: { limit: 3, left: 2 } });
+    const weeks = [0, 7, 14, 21].map((days) => planNotice(free, FALLBACK_PLANS, new Date(now.getTime() + days * 86_400_000))!);
+    expect(new Set(weeks.map((n) => n.id)).size).toBe(4);
+    expect(new Set(weeks.map((n) => n.message)).size).toBe(4);
+    expect(weeks.every((n) => n.reminder && n.actionLabel === 'Get Starter' && n.message.includes('$29 a month'))).toBe(true);
+    expect(weeks.some((n) => n.message.startsWith('You have 2 of 3 HD clips left this month.'))).toBe(true);
+    // The same week keeps its id, so a closed reminder stays closed.
+    expect(planNotice(free, FALLBACK_PLANS, new Date(now.getTime() + 3_600_000))?.id).toBe(weeks[0]!.id);
   });
 });

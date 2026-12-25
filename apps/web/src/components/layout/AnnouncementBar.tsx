@@ -30,13 +30,18 @@ export function AnnouncementBar() {
   }, [token]);
 
   useEffect(() => {
-    // A line about the plan goes first, so the message has not been seen yet.
-    if (!message || planLine || recorded.current === message.id) return;
+    // News about the plan goes first, so the message has not been seen yet; a reminder waits for the message.
+    if (!message || (planLine && !planLine.reminder) || recorded.current === message.id) return;
     recorded.current = message.id;
     trackPlacement(token, announcementPlacement(message.id), 'SEEN');
   }, [message, planLine, token]);
 
-  if (planLine) return <NoticeBar message={planLine.message} action={pathname === planLine.href ? null : { label: planLine.actionLabel, href: planLine.href }} onClose={closePlanLine} />;
+  if (planLine && (!planLine.reminder || !message || closed)) {
+    return (
+      <NoticeBar message={planLine.message} onClose={closePlanLine} action={pathname === planLine.href.split('?')[0] ? null
+        : { label: planLine.actionLabel, href: planLine.href, ...(planLine.reminder ? { onClick: closePlanLine } : {}) }} />
+    );
+  }
   if (!message || closed) return null;
   const placement = announcementPlacement(message.id);
 

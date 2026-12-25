@@ -33,7 +33,9 @@ import { ensureOriginalVersion, readVersionSpec, type VersionTiming } from './ve
 import { editQualitySnapshot } from './edit-quality.js';
 import { styleForClip } from './editing-styles.js';
 import { emitEngineEvent } from '../events.js';
-import { refundClipQuota } from '../../billing-period.js';
+import { planOf, refundClipQuota } from '../../billing-period.js';
+import { standardFileArgs, standardKeyOf } from '../../services/hd-clips.js';
+import { WATERMARK_PNG } from '../../services/watermark.js';
 import { buildTenantClipObjectKey, createPresignedS3Url, listObjectKeys, type S3StorageConfig } from '../../integrations/storage.js';
 import { timeCaptionWords } from './caption-alignment.js';
 import { transcribeSpeech } from './speech-timing.js';
@@ -1906,7 +1908,15 @@ export async function produceClipMedia(
   stage.message = 'Could not store the rendered MP4.';
   const outputBytes = (await stat(output)).size;
   if (outputBytes > MAX_SOURCE_BYTES) throw new Error('Rendered video is too large');
-  const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}.mp4`);
+  // A plan with a monthly number of HD clips gets a standard-quality file with our mark next to it (services/hd-clips.ts).
+  const paired = (await planOf(prisma, clip.workspaceId)).hdClips !== null;
+  const objectKey = buildTenantClipObjectKey(clip.workspaceId, clip.id, `${randomUUID()}${paired ? '.hd' : ''}.mp4`);
+  if (paired) {
+    await writeFile(join(directory, 'watermark.png'), WATERMARK_PNG);
+    await promisify(execFile)('ffmpeg', standardFileArgs('output.mp4', 'watermark.png', 'standard.mp4'),
+      { cwd: directory, timeout: cpuStepMs(180_000), maxBuffer: 256 * 1024 });
+    await putFile(storage, standardKeyOf(objectKey)!, join(directory, 'standard.mp4'), 'video/mp4');
+  }
   await putFile(storage, objectKey, output, 'video/mp4');
   const thumbnailKey = await storeThumbnail(clip, storage, directory, thumbnailSeekSec(beats, outputDuration));
   step('upload');

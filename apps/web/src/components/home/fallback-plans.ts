@@ -14,6 +14,7 @@ export const FALLBACK_PLANS: PlanDef[] = Object.values(SAAS_PLANS).map((p) => ({
   monthlyAnalysisHours: p.monthlyAnalysisHours,
   automation: p.automation,
   editingStyles: p.editingStyles,
+  hdClips: p.hdClips,
   maxCreators: p.maxCreators,
   maxSocialAccounts: p.maxSocialAccounts,
   apiKeysAllowed: p.apiKeysAllowed,
