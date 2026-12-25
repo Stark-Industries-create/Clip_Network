@@ -35,6 +35,10 @@ type EmailParams = {
   footnote?: string;
   /** Where the person turns these emails off without signing in. Also sent as the mail app's own Unsubscribe. */
   unsubscribeUrl?: string;
+  /** Where an answer goes, for emails that invite one: the From address does not take mail. */
+  replyTo?: string;
+  /** ACTIVITY: a quieter line at the foot of the card, such as where to get help. */
+  note?: string;
   /** Onboarding emails: which step of the setup this is, shown as a short progress bar. */
   progressStep?: number;
   progressTotal?: number;
@@ -46,7 +50,18 @@ type EmailParams = {
   /** The week in numbers, for the Monday summary, with a line above them. The text part says `message` instead. */
   stats?: EmailStat[];
   statsIntro?: string;
+  /** The upgrade email: how much of the plan is used as one big number, and what the next plan costs and adds. */
+  offer?: EmailOffer;
 };
+
+export interface EmailOffer {
+  used: number;
+  limit: number;
+  planName: string;
+  priceUsd: number;
+  /** What the plan gives, a few words each. */
+  gives: string[];
+}
 
 export interface EmailStat { value: string; label: string }
 
@@ -56,12 +71,17 @@ export interface EmailStat { value: string; label: string }
  */
 const IMAGES = {
   clips: { path: '/media/email/clips.jpg', width: 1120, height: 620, alt: 'Three finished clips, each in a different editing style' },
+  // Photo: Pexels 9072273 (free licence), dimmed around a 9:16 cut to show what the product does.
+  streamToClip: { path: '/media/email/stream-to-clip.jpg', width: 1120, height: 600, alt: 'A streamer at his desk, with a phone-shaped clip marked out of the wide shot' },
   clips2: { path: '/media/email/clips-2.jpg', width: 1120, height: 620, alt: 'Three more clips in other editing styles' },
   paste: { path: '/media/email/paste-a-stream.png', width: 810, height: 252, alt: 'The Clip Network box where you paste a stream link to get clips' },
   autoClip: { path: '/media/email/auto-clip.png', width: 381, height: 230, alt: 'The switch that watches a channel for new videos' },
 } as const;
 
 export type EmailImage = keyof typeof IMAGES;
+
+/** Where people write to us. An email that names it links it (toParagraphs). */
+export const SUPPORT_EMAIL = 'support@clipnetwork.io';
 
 function escapeHtml(value: string): string {
   return value
@@ -136,6 +156,7 @@ interface Layout {
   image?: EmailImage | undefined;
   clips?: EmailClip[] | undefined;
   stats?: EmailStat[] | undefined;
+  offer?: EmailOffer | undefined;
 }
 
 /** The card's inner width is 480px; narrower shots keep their own size. Clicking the picture does what the button does. */
@@ -183,6 +204,57 @@ function progressHtml(progress: NonNullable<Layout['progress']>): string {
             <p class="m" style="margin:0 0 24px 0;font-family:${MONO};font-size:12px;line-height:1.4;color:${MUTED};">Step ${step} of ${total}: ${progress.label}</p>`;
 }
 
+/** A bar in as many parts as the plan has clips (ten when it has more than twelve). */
+function usageBar(used: number, limit: number): string {
+  const parts = limit >= 1 && limit <= 12 ? limit : 10;
+  const full = Math.max(0, Math.min(parts, Math.floor((used / Math.max(1, limit)) * parts)));
+  const cells = Array.from({ length: parts }, (_, i) =>
+    `<td class="${i < full ? 'on' : 'off'}" style="height:10px;line-height:10px;font-size:0;background:${i < full ? INK : LINE};border-radius:2px;">&nbsp;</td>${i < parts - 1 ? '<td width="5" style="font-size:0;">&nbsp;</td>' : ''}`).join('');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 28px 0;"><tr>${cells}</tr></table>`;
+}
+
+/**
+ * The upgrade email. Read in one look from the top: the picture, the number, two short lines, one wide button. The
+ * price and what it buys follow on a dark card, then the person's own clips and where to ask. The dark card stays
+ * dark in both modes, so its colours carry no classes.
+ */
+function offerHtml(layout: Layout, offer: EmailOffer): string {
+  const gap = '<tr><td style="height:16px;line-height:16px;font-size:0;">&nbsp;</td></tr>';
+  const card = (inner: string) => `<tr><td class="card" bgcolor="${CARD}" style="background:${CARD};border:1px solid ${LINE};border-radius:6px;overflow:hidden;">${inner}</td></tr>`;
+  const heading = (text: string) => `<h2 class="t" style="margin:0;font-family:${DISPLAY};font-size:20px;font-weight:800;line-height:1.25;letter-spacing:-0.015em;color:${INK};">${text}</h2>`;
+  const picture = IMAGES.streamToClip;
+  const text = layout.paragraphs.map((p, i) => `<p class="b" style="margin:${i ? 12 : 0}px 0 0 0;font-family:${SANS};font-size:16px;line-height:1.6;color:${BODY};">${p}</p>`).join('');
+  const button = layout.cta
+    ? `<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${layout.cta.url}" style="height:58px;v-text-anchor:middle;width:440px;" arcsize="10%" stroke="f" fillcolor="${LIME}"><center style="color:${INK};font-family:Arial,sans-serif;font-size:18px;font-weight:bold;">${layout.cta.label}</center></v:roundrect><![endif]-->
+      <!--[if !mso]><!--><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 0 0;"><tr><td align="center" bgcolor="${LIME}" style="border-radius:6px;background:${LIME};">
+        <a href="${layout.cta.url}" target="_blank" style="display:block;padding:20px 24px;font-family:${DISPLAY};font-size:18px;font-weight:800;line-height:1;color:${INK};text-decoration:none;border-radius:6px;">${layout.cta.label}</a>
+      </td></tr></table><!--<![endif]-->`
+    : '';
+  const gives = offer.gives.map((line) => `<tr>
+    <td width="24" valign="top" style="padding:11px 0;border-top:1px solid #2A2A30;font-family:${SANS};font-size:16px;font-weight:700;line-height:1.4;color:${LIME};">&#10003;</td>
+    <td style="padding:11px 0;border-top:1px solid #2A2A30;font-family:${SANS};font-size:16px;line-height:1.4;color:#F4F4F5;">${line}</td></tr>`).join('');
+  return [
+    card(`<img src="${siteBase()}${picture.path}" width="558" height="299" alt="${picture.alt}" style="display:block;width:100%;height:auto;border:0;border-radius:5px 5px 0 0;">
+      <div class="pad" style="padding:32px 40px 40px 40px;text-align:center;">
+        <h1 class="t" style="margin:0;font-family:${DISPLAY};color:${INK};">
+          <span class="num" style="display:block;font-size:92px;font-weight:900;line-height:0.95;letter-spacing:-0.045em;">${offer.used}<span class="m" style="font-size:44px;letter-spacing:-0.02em;color:${MUTED};"> of ${offer.limit}</span></span>
+          <span style="display:block;margin-top:10px;font-size:20px;font-weight:700;line-height:1.3;letter-spacing:-0.01em;">free clips used this month</span>
+        </h1>
+        ${usageBar(offer.used, offer.limit)}
+        ${text}
+        ${button}
+      </div>`),
+    gap,
+    `<tr><td class="pad" bgcolor="${INK}" style="padding:32px 40px 26px 40px;background:${INK};border:1px solid #2A2A30;border-radius:6px;">
+      <p style="margin:0 0 20px 0;font-family:${DISPLAY};font-size:20px;font-weight:800;line-height:1.25;color:#F4F4F5;">${offer.planName}<span style="font-weight:500;color:#B8B8BF;"> &nbsp;$${offer.priceUsd} a month</span></p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${gives}</table>
+    </td></tr>`,
+    ...(layout.clips?.length ? [gap, card(`<div class="pad" style="padding:32px 40px 36px 40px;">${heading('Your latest clips')}${clipsHtml(layout.clips).replace('margin:32px 0 0 0', 'margin:20px 0 0 0')}</div>`)] : []),
+    ...(layout.note ? [gap, card(`<div class="pad" style="padding:28px 40px 30px 40px;"><p class="b" style="margin:0;font-family:${SANS};font-size:16px;line-height:1.6;color:${BODY};">${layout.note}</p>
+      <p class="t" style="margin:14px 0 0 0;font-family:${SANS};font-size:16px;font-weight:600;line-height:1.5;color:${INK};">The Clip Network team</p></div>`)] : []),
+  ].join('\n');
+}
+
 function layoutHtml(layout: Layout): string {
   const site = siteBase();
   const paragraphs = layout.paragraphs
@@ -213,7 +285,7 @@ function layoutHtml(layout: Layout): string {
 <title>${layout.headline}</title>
 <style>
   :root{color-scheme:light dark;supported-color-schemes:light dark;}
-  @media (max-width:600px){ .pad{padding-left:24px !important;padding-right:24px !important;} .h1{font-size:25px !important;} .btn{width:100% !important;} .btn-a{display:block !important;text-align:center !important;} }
+  @media (max-width:600px){ .pad{padding-left:24px !important;padding-right:24px !important;} .h1{font-size:25px !important;} .num{font-size:80px !important;} .btn{width:100% !important;} .btn-a{display:block !important;text-align:center !important;} }
   @media (prefers-color-scheme:dark){${darkCss('')}}
   ${darkCss('[data-ogsc] ')}
 </style>
@@ -229,7 +301,7 @@ function layoutHtml(layout: Layout): string {
           <span class="t" style="display:inline-block;vertical-align:middle;margin-left:10px;font-family:${DISPLAY};font-size:17px;font-weight:700;letter-spacing:-0.01em;color:${INK};">Clip Network</span>
         </a>
       </td></tr>
-      <tr><td class="card" bgcolor="${CARD}" style="background:${CARD};border:1px solid ${LINE};border-radius:6px;">
+      ${layout.offer ? offerHtml(layout, layout.offer) : `<tr><td class="card" bgcolor="${CARD}" style="background:${CARD};border:1px solid ${LINE};border-radius:6px;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
           <tr><td class="pad" style="padding:40px 40px 40px 40px;">
             ${layout.progress ? progressHtml(layout.progress) : ''}
@@ -241,7 +313,7 @@ function layoutHtml(layout: Layout): string {
           </td></tr>
           ${note}
         </table>
-      </td></tr>
+      </td></tr>`}
       <tr><td class="m" style="padding:24px 0 0 0;font-family:${SANS};font-size:12px;line-height:1.7;color:${MUTED};">
         ${layout.footnote ? `<p style="margin:0 0 8px 0;">${layout.footnote}${layout.unsubscribeUrl ? ` ${small(layout.unsubscribeUrl, 'Unsubscribe')}` : ''}</p>` : ''}
         <p style="margin:0;">Clip Network finds the best moments in your streams and videos and turns them into clips.<br>
@@ -263,9 +335,11 @@ function layoutText(name: string, lines: string[], cta?: { label: string; url?: 
   return `${parts.join('\n\n')}\n`;
 }
 
-/** Splits a message on blank lines into paragraphs and keeps single line breaks. */
+const SUPPORT_LINK = `<a href="mailto:${SUPPORT_EMAIL}" class="t" style="color:${INK};text-decoration:underline;">${SUPPORT_EMAIL}</a>`;
+
+/** Splits a message on blank lines into paragraphs, keeps single line breaks and links our support address. */
 function toParagraphs(message: string): string[] {
-  return message.split(/\n{2,}/).map((p) => p.trim().replace(/\n/g, '<br>')).filter(Boolean);
+  return message.split(/\n{2,}/).map((p) => p.trim().replace(/\n/g, '<br>').replaceAll(SUPPORT_EMAIL, SUPPORT_LINK)).filter(Boolean);
 }
 
 function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): RenderedEmail {
@@ -377,8 +451,10 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
         html: layoutHtml({
           preview: params.preview ?? firstSentence,
           headline,
-          paragraphs: [hi, ...toParagraphs(params.stats?.length ? params.statsIntro ?? '' : message)],
+          offer: params.offer,
+          paragraphs: [...(params.offer ? [] : [hi]), ...toParagraphs(params.stats?.length ? params.statsIntro ?? '' : message)],
           cta: button(label),
+          ...(params.note ? { note: toParagraphs(params.note).join('<br>') } : {}),
           footnote: params.footnote,
           unsubscribeUrl: params.unsubscribeUrl,
           image: params.image,
@@ -388,8 +464,8 @@ function renderEmailParts(kind: EmailTemplateKind, params: EmailParams): Rendere
             ? { step: params.progressStep, total: params.progressTotal, label: params.progressLabel }
             : undefined,
         }),
-        text: layoutText(name, [message, ...(params.clips?.slice(0, 3) ?? []).map((clip) => `${clip.title} (${clock(clip.durationSec)}): ${clip.url}`)], { label, url },
-          [params.footnote, params.unsubscribeUrl ? `Unsubscribe: ${params.unsubscribeUrl}` : ''].filter(Boolean).join(' ')),
+        text: layoutText(name, [message, params.offer ? `${params.offer.planName}, $${params.offer.priceUsd} a month:\n${params.offer.gives.map((line) => `- ${line}`).join('\n')}` : '', ...(params.clips?.slice(0, 3) ?? []).map((clip) => `${clip.title} (${clock(clip.durationSec)}): ${clip.url}`)], { label, url },
+          [params.note, [params.footnote, params.unsubscribeUrl ? `Unsubscribe: ${params.unsubscribeUrl}` : ''].filter(Boolean).join(' ')].filter(Boolean).join('\n\n')),
       };
     }
   }
@@ -430,6 +506,7 @@ export async function sendTransactionalEmail(params: { to: string; kind: EmailTe
           subject: rendered.subject,
           html: rendered.html,
           text: rendered.text,
+          ...(params.replyTo ? { reply_to: params.replyTo } : {}),
           // Gmail and Yahoo show their own Unsubscribe for these, which people use instead of "Report spam".
           ...(params.unsubscribeUrl ? {
             headers: { 'List-Unsubscribe': `<${params.unsubscribeUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },

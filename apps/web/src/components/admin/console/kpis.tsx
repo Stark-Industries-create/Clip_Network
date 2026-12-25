@@ -2,8 +2,9 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { Activity, CheckCircle2, Clapperboard, Hourglass, Radio, Repeat, ScanSearch, Send, Users } from 'lucide-react';
+import { Activity, CheckCircle2, Clapperboard, Hourglass, Mail, Radio, Repeat, ScanSearch, Send, Users } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Button } from '@/components/ui/button';
 import { Sparkline } from '@/components/ui/viz';
 import { planLabel } from '@/components/admin/admin-labels';
 import { Bridge, Dial, DotPlot, Flow, Ring, TrendArea } from './figures';
@@ -217,7 +218,9 @@ export function UpgradeReady({ kpis }: { kpis: Kpis }) {
   const { total, rows } = kpis.accounts.upgradeReady;
   if (!total) return null;
   return (
-    <Section title="Ready for a paid plan" count={formatNumber(total)} description="Free workspaces that used 80% or more of their clips and were active in the last 14 days.">
+    <Section title="Ready for a paid plan" count={formatNumber(total)} description="Free workspaces that used 80% or more of their clips and were active in the last 14 days."
+      action={<Button asChild size="sm" variant="outline"><Link href="/admin/email?audience=near-limit"><Mail aria-hidden className="h-4 w-4" />Email them</Link></Button>}
+    >
       <Frame>
         <DataTable label="Ready for a paid plan" compact>
           <thead><tr><Th>Workspace</Th><Th align="right">Clips used</Th><Th align="right">Last active</Th></tr></thead>

@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { Check, Eye, Mail, Megaphone, Send, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -24,7 +25,7 @@ import { Alert } from '@/components/ui/alert';
 // Shapes from apps/api/src/admin-email-routes.ts.
 interface AutomaticEmail { id: string; name: string; trigger: string; sent7: number; sent30: number; lastSentAt: string | null }
 interface TemplateInfo { id: string; name: string; group: 'Account' | 'Billing' | 'Clips' | 'Onboarding' | 'Waitlist'; trigger: string }
-interface Audience { audience: 'accounts' | 'waitlist'; plan?: string; from?: string; to?: string; noClip: boolean; hitLimit: boolean }
+interface Audience { audience: 'accounts' | 'waitlist'; plan?: string; from?: string; to?: string; noClip: boolean; hitLimit: boolean; nearLimit: boolean }
 interface BroadcastRow {
   id: string; startedAt: string; headline: string; recipients: number; delivered: number | null; failed: number | null;
   status: 'SENDING' | 'FINISHED'; audience: Partial<Audience> | null;
@@ -35,6 +36,8 @@ interface EmailData {
   automatic: AutomaticEmail[];
   templates: TemplateInfo[];
   broadcasts: BroadcastRow[];
+  /** The ready upgrade email for people near their Free limit. */
+  nearLimitEmail: { headline: string; message: string; actionLabel: string; actionPath: string };
   limits: { maxRecipients: number; perDay: number };
   marketing: {
     referrals: { sharers: number; joined: number; confirmed: number; top: Array<{ label: string; joined: number; confirmed: number }> };
@@ -47,7 +50,7 @@ interface EmailData {
 interface Rendered { subject: string; html: string; text: string }
 interface PreviewResult {
   recipients: number; matched: number; tooMany: boolean; preview: Rendered;
-  excluded: { unverified: number; optedOut: number; registered: number };
+  excluded: { unverified: number; optedOut: number; registered: number; recent: number };
 }
 
 const PLANS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE'] as const;
@@ -59,7 +62,12 @@ const people = (n: number) => `${formatNumber(n)} ${n === 1 ? 'person' : 'people
  * broadcast composer and where sign-ups come from. A broadcast reaches real people, so it is three plain steps with
  * a live count, a preview of the exact email and a confirm step.
  */
+// useSearchParams needs a Suspense boundary so the page can still be prerendered.
 export default function AdminEmailPage() {
+  return <Suspense fallback={null}><AdminEmail /></Suspense>;
+}
+
+function AdminEmail() {
   const email = useAdminData<EmailData>('/api/v1/admin/email');
   const [templateId, setTemplateId] = useState('nudge-replay');
   const templatesRef = useRef<HTMLDivElement>(null);
@@ -157,16 +165,20 @@ function describeAudience(a: Partial<Audience> | null) {
   if (a.from || a.to) parts.push(`${a.audience === 'waitlist' ? 'joined' : 'signed up'} ${a.from ?? 'any time'} to ${a.to ?? 'today'}`);
   if (a.noClip) parts.push('no clip yet');
   if (a.hitLimit) parts.push('hit a limit');
+  if (a.nearLimit) return 'Free, near or at the clip limit';
   return parts.join(', ');
 }
 
 function BroadcastSection({ data, onSent }: { data: EmailData; onSent: () => void }) {
   const { token, notify } = useAuth();
-  const [audience, setAudience] = useState<Audience>({ audience: 'accounts', noClip: false, hitLimit: false });
-  const [headline, setHeadline] = useState('');
-  const [message, setMessage] = useState('');
-  const [actionLabel, setActionLabel] = useState('');
-  const [actionPath, setActionPath] = useState('');
+  const ready = data.nearLimitEmail;
+  // Analytics links here with the group chosen ("Email them").
+  const startNear = useSearchParams()?.get('audience') === 'near-limit';
+  const [audience, setAudience] = useState<Audience>({ audience: 'accounts', noClip: false, hitLimit: false, nearLimit: startNear });
+  const [headline, setHeadline] = useState(startNear ? ready.headline : '');
+  const [message, setMessage] = useState(startNear ? ready.message : '');
+  const [actionLabel, setActionLabel] = useState(startNear ? ready.actionLabel : '');
+  const [actionPath, setActionPath] = useState(startNear ? ready.actionPath : '');
   const [result, setResult] = useState<PreviewResult | null>(null);
   const [counting, setCounting] = useState(true);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -175,17 +187,19 @@ function BroadcastSection({ data, onSent }: { data: EmailData; onSent: () => voi
   const [sent, setSent] = useState<{ recipients: number; headline: string } | null>(null);
 
   const accounts = audience.audience === 'accounts';
+  const near = accounts && audience.nearLimit;
   const request = useMemo(() => ({
     audience: {
       audience: audience.audience,
-      ...(accounts && audience.plan ? { plan: audience.plan } : {}),
+      ...(accounts && !near && audience.plan ? { plan: audience.plan } : {}),
       ...(audience.from ? { from: audience.from } : {}),
       ...(audience.to ? { to: audience.to } : {}),
-      noClip: accounts && audience.noClip,
-      hitLimit: accounts && audience.hitLimit,
+      noClip: accounts && !near && audience.noClip,
+      hitLimit: accounts && !near && audience.hitLimit,
+      nearLimit: near,
     },
     message: { headline, message, actionLabel, actionPath },
-  }), [audience, accounts, headline, message, actionLabel, actionPath]);
+  }), [audience, accounts, near, headline, message, actionLabel, actionPath]);
   // Typing settles before the preview reloads, so it does not flicker; the count shows it is updating meanwhile.
   const settled = useDebounced(request, 250);
 
@@ -216,6 +230,7 @@ function BroadcastSection({ data, onSent }: { data: EmailData; onSent: () => voi
     : count === 0 ? 'No one matches these filters.'
     : headline.trim().length < 3 ? 'Write a subject to continue.'
     : message.trim().length < 10 ? 'Write a message of at least 10 characters.'
+    : !near && /\{(used|limit)\}/.test(`${headline} ${message}`) ? '{used} and {limit} only work for people near their limit.'
     : !pathOk ? 'The button link must be a page in the app, starting with /.'
     : null;
 
@@ -246,10 +261,21 @@ function BroadcastSection({ data, onSent }: { data: EmailData; onSent: () => voi
   }
 
   const set = (patch: Partial<Audience>) => setAudience((a) => ({ ...a, ...patch }));
+  function fillReady() {
+    setHeadline(ready.headline); setMessage(ready.message); setActionLabel(ready.actionLabel); setActionPath(ready.actionPath);
+  }
+  const isReady = headline === ready.headline && message === ready.message && actionLabel === ready.actionLabel && actionPath === ready.actionPath;
+  /** Choosing the group brings its email; leaving it takes that email away again. Words the admin wrote stay. */
+  function setNear(on: boolean) {
+    set({ nearLimit: on });
+    if (on && !headline.trim() && !message.trim()) fillReady();
+    if (!on && isReady) { setHeadline(''); setMessage(''); setActionLabel(''); setActionPath(''); }
+  }
   const excluded = result?.excluded;
   const leftOut = excluded ? [
     excluded.unverified ? `${formatNumber(excluded.unverified)} not verified` : '',
     excluded.optedOut ? `${formatNumber(excluded.optedOut)} turned off tips` : '',
+    excluded.recent ? `${formatNumber(excluded.recent)} got this email in the last 30 days` : '',
     excluded.registered ? `${formatNumber(excluded.registered)} already have an account` : '',
   ].filter(Boolean) : [];
 
@@ -286,8 +312,17 @@ function BroadcastSection({ data, onSent }: { data: EmailData; onSent: () => voi
                   options={[{ value: 'accounts', label: 'Accounts' }, { value: 'waitlist', label: 'Approved, no account' }]}
                   onChange={(value) => set({ audience: value })}
                 />
-                <div className={cn('grid gap-3', accounts ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
-                  {accounts && (
+                {accounts && (
+                  <label className="flex min-h-10 cursor-pointer items-start gap-2 py-2 text-sm">
+                    <Checkbox checked={audience.nearLimit} onChange={(e) => setNear(e.target.checked)} className="mt-0.5" />
+                    <span>
+                      <span className="font-medium">Near or at the Free limit</span>
+                      <span className="block text-muted-foreground">Owners who used 80% or more of this month’s clips and were active in the last 14 days.</span>
+                    </span>
+                  </label>
+                )}
+                <div className={cn('grid gap-3', accounts && !near ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+                  {accounts && !near && (
                     <Field label="Plan" htmlFor="bc-plan">
                       <select
                         id="bc-plan"
@@ -307,13 +342,13 @@ function BroadcastSection({ data, onSent }: { data: EmailData; onSent: () => voi
                     <Input id="bc-to" type="date" value={audience.to ?? ''} min={audience.from} onChange={(e) => set({ to: e.target.value || undefined })} />
                   </Field>
                 </div>
-                {accounts && (
+                {accounts && !near && (
                   <div className="flex flex-wrap gap-x-6 gap-y-1">
                     <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
                       <Checkbox checked={audience.noClip} onChange={(e) => set({ noClip: e.target.checked })} /> No clip made yet
                     </label>
                     <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm">
-                      <Checkbox checked={audience.hitLimit} onChange={(e) => set({ hitLimit: e.target.checked })} /> Hit the free limit
+                      <Checkbox checked={audience.hitLimit} onChange={(e) => set({ hitLimit: e.target.checked })} /> Ever hit a Free limit
                     </label>
                   </div>
                 )}
@@ -321,13 +356,20 @@ function BroadcastSection({ data, onSent }: { data: EmailData; onSent: () => voi
 
               <fieldset className="min-w-0 space-y-4 p-5">
                 <legend className="sr-only">What it says</legend>
-                <StepHead n={2} title="What it says" done={messageDone} />
+                <div className="flex min-h-8 items-center justify-between gap-3">
+                  <StepHead n={2} title="What it says" done={messageDone} />
+                  {near && !isReady && <Button size="sm" variant="outline" onClick={fillReady}>Use the upgrade email</Button>}
+                </div>
                 <Field label="Subject" htmlFor="bc-subject" hint={`${headline.length}/120`}>
                   <Input id="bc-subject" maxLength={120} value={headline} onChange={(e) => setHeadline(e.target.value)} placeholder="Auto-clip now works with Kick" />
                 </Field>
                 <Field label="Message" htmlFor="bc-message" hint="Blank line for a new paragraph">
-                  <Textarea id="bc-message" rows={6} maxLength={4000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Say what changed and how it helps, in two or three sentences." />
+                  <Textarea id="bc-message" rows={near ? 10 : 6} maxLength={4000} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Say what changed and how it helps, in two or three sentences." />
                 </Field>
+                <p className="text-sm text-muted-foreground">
+                  {near && 'Each person sees their own numbers and up to three of their own clips. The price list comes from the plan. '}
+                  A line under the message asks people to write to support@clipnetwork.io, and replies go there.
+                </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Button" htmlFor="bc-label">
                     <Input id="bc-label" maxLength={40} value={actionLabel} onChange={(e) => setActionLabel(e.target.value)} placeholder={accounts ? 'Open Clip Network' : 'Create my workspace'} />

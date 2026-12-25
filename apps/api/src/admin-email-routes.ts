@@ -6,11 +6,12 @@ import {
 } from '@clip-network/shared';
 import { requireSuperAdmin } from './auth.js';
 import { journeyReport } from './admin-console-routes.js';
-import { renderBrandedEmail, sendTransactionalEmail, type EmailTemplateKind } from './integrations/email.js';
+import { renderBrandedEmail, sendTransactionalEmail, SUPPORT_EMAIL, type EmailClip, type EmailTemplateKind } from './integrations/email.js';
 import { settingPreview, settingSource } from './platform-settings.js';
 import { SharedRateLimiter } from './services/rate-limit.js';
-import { NUDGES, TIPS_FOOTER, digestEmail, digestMessage, digestStats, wantsTips, winbackEmail } from './services/lifecycle-emails.js';
-import { unsubscribeUrl } from './services/email-links.js';
+import { NEAR_LIMIT_EMAIL, NUDGES, TIPS_FOOTER, digestEmail, digestMessage, digestStats, wantsTips, winbackEmail } from './services/lifecycle-emails.js';
+import { emailClips, unsubscribeUrl } from './services/email-links.js';
+import { loadUpgradeReady } from './services/saas-kpis.js';
 import { APPROVAL_REMINDER_EMAIL } from './services/approval-reminder.js';
 import { WAITLIST_APPROVED_EMAIL, WAITLIST_JOINED_EMAIL } from './waitlist-routes.js';
 
@@ -20,7 +21,8 @@ import { WAITLIST_APPROVED_EMAIL, WAITLIST_JOINED_EMAIL } from './waitlist-route
  * chosen audience, and where sign-ups come from. Company admins only (requireSuperAdmin).
  *
  * A broadcast goes only to verified addresses: accounts with a verified email who left "Tips and weekly summary"
- * on, or waitlist people who confirmed their address. The admin confirms the exact recipient count before it goes;
+ * on, or waitlist people who confirmed their address. People near their Free limit get the upgrade email with their
+ * own numbers and clips, at most once in 30 days. The admin confirms the exact recipient count before it goes;
  * it is rate limited and recorded in the audit log when it starts and when it ends.
  */
 
@@ -32,6 +34,11 @@ const DAY_MS = 86_400_000;
 /** At most this many people per broadcast; a bigger send belongs in a proper mailing tool. */
 export const BROADCAST_MAX_RECIPIENTS = 2000;
 export const BROADCASTS_PER_DAY = 3;
+/** Someone who got the near-limit email is left out of the next one for this long. */
+const NEAR_LIMIT_GAP_MS = 30 * DAY_MS;
+const NEAR_LIMIT_KEY = 'near-limit';
+/** Stands in for a person's own numbers in previews and test sends. */
+const SAMPLE_USAGE = { used: 9, limit: SAAS_PLANS.FREE.monthlyClipLimit };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Templates
@@ -58,9 +65,13 @@ const NUDGE_INFO: Record<NudgeKey, { name: string; trigger: string }> = {
 /** Stand-ins for a person's own clips: stills of our style examples. */
 const sampleClips = (appUrl: string, siteUrl: string) => [
   { title: 'Nobody tells you this about starting', durationSec: 41, imageUrl: `${siteUrl}/media/email/sample-podcast-premium.jpg`, url: `${appUrl}/clips` },
-  { title: 'The clock was at zero', durationSec: 28, imageUrl: `${siteUrl}/media/email/sample-sports-hype.jpg`, url: `${appUrl}/clips` },
+  { title: 'I said yes first', durationSec: 28, imageUrl: `${siteUrl}/media/email/sample-sports-hype.jpg`, url: `${appUrl}/clips` },
   { title: 'One hit left and we win', durationSec: 34, imageUrl: `${siteUrl}/media/email/sample-gaming.jpg`, url: `${appUrl}/clips` },
 ];
+
+interface Usage { used: number; limit: number }
+
+const fillUsage = (text: string, usage: Usage) => text.replaceAll('{used}', String(usage.used)).replaceAll('{limit}', String(usage.limit));
 
 /** Every email Clip Network sends, with the same words the real send uses and sample values for the rest. */
 export const EMAIL_TEMPLATES: TemplateSample[] = [
@@ -83,6 +94,15 @@ export const EMAIL_TEMPLATES: TemplateSample[] = [
     id: 'plan-activated', name: 'Plan activated', group: 'Billing', kind: 'SUBSCRIPTION_ACTIVATED',
     trigger: 'When a payment starts a paid plan.',
     params: ({ appUrl, name }) => ({ recipientName: name, workspaceName: 'Sample Studio', planName: SAAS_PLANS.PRO.name, actionUrl: `${appUrl}/billing` }),
+  },
+  {
+    id: 'near-limit', name: 'Near the Free limit', group: 'Billing', kind: 'ACTIVITY',
+    trigger: 'Only when an admin sends it, from Broadcast on this page. Shows their own numbers and clips.',
+    params: ({ appUrl, siteUrl, name }) => ({
+      recipientName: name, headline: fillUsage(NEAR_LIMIT_EMAIL.headline, SAMPLE_USAGE), message: fillUsage(NEAR_LIMIT_EMAIL.message, SAMPLE_USAGE),
+      actionLabel: NEAR_LIMIT_EMAIL.label, actionUrl: `${appUrl}${NEAR_LIMIT_EMAIL.path}`, footnote: TIPS_FOOTER, note: NEAR_LIMIT_EMAIL.note, replyTo: SUPPORT_EMAIL,
+      offer: { ...SAMPLE_USAGE, ...NEAR_LIMIT_EMAIL.offer }, clips: sampleClips(appUrl, siteUrl),
+    }),
   },
   {
     id: 'payment-failed', name: 'Payment failed', group: 'Billing', kind: 'PAYMENT_FAILED',
@@ -161,12 +181,16 @@ function urls() {
 // ---------------------------------------------------------------------------------------------------------------
 // Broadcast audience
 
-export interface Recipient { email: string; name: string | null; userId: string | null }
+export interface Recipient {
+  email: string; name: string | null; userId: string | null;
+  /** The workspace near its limit, when that is why they are on the list. */
+  near?: Usage & { workspaceId: string };
+}
 export interface AudienceResult {
   recipients: Recipient[];
   /** Everyone the filters matched, before the exclusions. */
   matched: number;
-  excluded: { unverified: number; optedOut: number; registered: number };
+  excluded: { unverified: number; optedOut: number; registered: number; recent: number };
 }
 
 function dayRange(from?: string, to?: string) {
@@ -180,7 +204,7 @@ function dayRange(from?: string, to?: string) {
 /** Who a broadcast with these filters would go to, and who the rules leave out. */
 export async function broadcastAudience(prisma: PrismaClient, filters: BroadcastAudience): Promise<AudienceResult> {
   const created = dayRange(filters.from, filters.to);
-  const excluded = { unverified: 0, optedOut: 0, registered: 0 };
+  const excluded = { unverified: 0, optedOut: 0, registered: 0, recent: 0 };
   const recipients: Recipient[] = [];
 
   if (filters.audience === 'waitlist') {
@@ -206,33 +230,57 @@ export async function broadcastAudience(prisma: PrismaClient, filters: Broadcast
   if (filters.plan) and.push({ memberships: { some: { workspace: { planTier: filters.plan } } } });
   if (filters.noClip) and.push({ memberships: { none: { workspace: { clips: { some: { executionStatus: 'COMPLETED' } } } } } });
   if (filters.hitLimit) and.push({ memberships: { some: { workspace: { conversionEvents: { some: { eventName: 'LIMIT_REACHED' } } } } } });
+  // Only owners can change the plan. Someone who already pays for another workspace is not asked again.
+  const near = new Map(filters.nearLimit ? (await loadUpgradeReady(prisma)).map((w) => [w.id, { workspaceId: w.id, used: w.clipsUsed, limit: w.clipLimit }]) : []);
+  if (filters.nearLimit) {
+    and.push(
+      { memberships: { some: { role: 'OWNER', workspaceId: { in: [...near.keys()] } } } },
+      { memberships: { none: { role: 'OWNER', workspace: { planTier: { not: 'FREE' } } } } },
+    );
+  }
   const users = await prisma.user.findMany({
     where: { status: 'ACTIVE', deletionScheduledAt: null, ...(created ? { createdAt: created } : {}), ...(and.length ? { AND: and } : {}) },
-    select: { id: true, email: true, name: true, emailVerifiedAt: true, notificationPrefsJson: true },
+    select: {
+      id: true, email: true, name: true, emailVerifiedAt: true, notificationPrefsJson: true,
+      memberships: { where: { role: 'OWNER', workspaceId: { in: [...near.keys()] } }, select: { workspaceId: true } },
+    },
     orderBy: { createdAt: 'asc' }, take: 20_000,
   });
+  const recent = new Set(filters.nearLimit
+    ? (await prisma.lifecycleEmail.findMany({ where: { key: NEAR_LIMIT_KEY, sentAt: { gte: new Date(Date.now() - NEAR_LIMIT_GAP_MS) } }, select: { userId: true } })).map((r) => r.userId)
+    : []);
   for (const user of users) {
     if (!user.emailVerifiedAt) { excluded.unverified += 1; continue; }
     if (!wantsTips(user.notificationPrefsJson)) { excluded.optedOut += 1; continue; }
-    recipients.push({ email: user.email, name: user.name, userId: user.id });
+    if (recent.has(user.id)) { excluded.recent += 1; continue; }
+    // With two such workspaces, the fuller one is the one to write about.
+    const [workspace] = user.memberships.flatMap((m) => near.get(m.workspaceId) ?? []).sort((a, b) => b.used / b.limit - a.used / a.limit);
+    recipients.push({ email: user.email, name: user.name, userId: user.id, ...(workspace ? { near: workspace } : {}) });
   }
   return { recipients, matched: users.length, excluded };
 }
 
+/** Under every broadcast, so people know where to ask. */
+const HELP_NOTE = `Questions, or need a hand? Reply to this email or write to ${SUPPORT_EMAIL}.`;
 const WAITLIST_FOOTNOTE = 'You get this because you were let into the Clip Network beta.';
 
-function broadcastParams(audience: BroadcastAudience, message: { [K in keyof BroadcastMessage]?: string | undefined }, name: string | null, userId: string | null) {
+function broadcastParams(audience: BroadcastAudience, message: { [K in keyof BroadcastMessage]?: string | undefined }, name: string | null, userId: string | null, own: { usage?: Usage; clips?: EmailClip[] } = {}) {
+  const fill = (text: string) => (own.usage ? fillUsage(text, own.usage) : text);
   const stop = userId ? unsubscribeUrl(userId) : null;
   const { appUrl } = urls();
   const path = message.actionPath?.trim() || (audience.audience === 'waitlist' ? '/register' : '/dashboard');
   return {
     kind: 'ACTIVITY' as const,
     ...(name ? { recipientName: name } : {}),
-    headline: message.headline?.trim() || 'Your subject line',
-    message: message.message?.trim() || 'Your message appears here.',
+    headline: fill(message.headline?.trim() || 'Your subject line'),
+    message: fill(message.message?.trim() || 'Your message appears here.'),
     actionLabel: message.actionLabel?.trim() || (audience.audience === 'waitlist' ? 'Create my workspace' : 'Open Clip Network'),
     actionUrl: `${appUrl}${path}`,
     footnote: audience.audience === 'waitlist' ? WAITLIST_FOOTNOTE : TIPS_FOOTER,
+    note: audience.nearLimit ? NEAR_LIMIT_EMAIL.note : HELP_NOTE,
+    replyTo: SUPPORT_EMAIL,
+    ...(own.usage ? { offer: { used: own.usage.used, limit: own.usage.limit, ...NEAR_LIMIT_EMAIL.offer } } : {}),
+    ...(own.clips?.length ? { clips: own.clips } : {}),
     ...(stop && audience.audience !== 'waitlist' ? { unsubscribeUrl: stop } : {}),
   };
 }
@@ -381,6 +429,8 @@ export function registerAdminEmailRoutes(
         automatic: automatic.map((row) => ({ ...row, name: templateById.get(row.id)?.name ?? row.id, trigger: templateById.get(row.id)?.trigger ?? '' })),
         templates: EMAIL_TEMPLATES.map(({ id, name, group, trigger }) => ({ id, name, group, trigger })),
         broadcasts,
+        // The composer fills this in when the audience is people near their limit; the admin can change it.
+        nearLimitEmail: { headline: NEAR_LIMIT_EMAIL.headline, message: NEAR_LIMIT_EMAIL.message, actionLabel: NEAR_LIMIT_EMAIL.label, actionPath: NEAR_LIMIT_EMAIL.path },
         limits: { maxRecipients: BROADCAST_MAX_RECIPIENTS, perDay: BROADCASTS_PER_DAY },
         marketing: {
           referrals: {
@@ -447,7 +497,8 @@ export function registerAdminEmailRoutes(
       broadcastAudience(prisma, audience),
       prisma.user.findUnique({ where: { id: ctx.userId }, select: { name: true } }),
     ]);
-    const rendered = renderBrandedEmail('ACTIVITY', broadcastParams(audience, message, me?.name || null, ctx.userId));
+    const rendered = renderBrandedEmail('ACTIVITY', broadcastParams(audience, message, me?.name || null, ctx.userId,
+      audience.nearLimit ? { usage: SAMPLE_USAGE, clips: sampleClips(urls().appUrl, urls().siteUrl) } : {}));
     return {
       success: true,
       data: {
@@ -503,8 +554,14 @@ export function registerAdminEmailRoutes(
       try {
         for (const [i, person] of result.recipients.entries()) {
           if (i > 0 && gapMs > 0) await new Promise((resolve) => setTimeout(resolve, gapMs));
-          const sent = await send({ to: person.email, ...broadcastParams(audience, message, person.name, person.userId) }).catch(() => ({ delivered: false }));
+          // Their own clips are a bonus: without them the email still goes.
+          const own = person.near ? { usage: person.near, clips: await emailClips(prisma, person.near.workspaceId, { latest: true }).catch(() => []) } : {};
+          const sent = await send({ to: person.email, ...broadcastParams(audience, message, person.name, person.userId, own) }).catch(() => ({ delivered: false }));
           if (sent.delivered) delivered += 1; else failed += 1;
+          if (sent.delivered && person.near && person.userId) {
+            const at = { userId: person.userId, key: NEAR_LIMIT_KEY };
+            await prisma.lifecycleEmail.upsert({ where: { userId_key: at }, create: at, update: { sentAt: new Date() } }).catch(() => undefined);
+          }
         }
       } finally {
         sending = false;

@@ -39,7 +39,7 @@ const PICTURE_SELECT = { id: true, title: true, durationSec: true, thumbnailKey:
 
 /** Up to three clips as an email shows them: still frame, title and length, each opening its own page. */
 export async function emailClips(
-  prisma: PrismaClient, workspaceId: string, which: { clipIds: string[] } | { sourceVideoId: string } | { waiting: true },
+  prisma: PrismaClient, workspaceId: string, which: { clipIds: string[] } | { sourceVideoId: string } | { waiting: true } | { latest: true },
 ): Promise<EmailClip[]> {
   const app = (process.env['PUBLIC_APP_URL'] ?? '').trim().replace(/\/$/, '');
   const rows = await prisma.clipJob.findMany({
@@ -47,9 +47,10 @@ export async function emailClips(
       workspaceId, executionStatus: 'COMPLETED', thumbnailKey: { not: null },
       ...('clipIds' in which ? { id: { in: which.clipIds } }
         : 'sourceVideoId' in which ? { sourceVideoId: which.sourceVideoId }
-          : { approvalStatus: { in: ['AWAITING_APPROVAL', 'NEEDS_REVIEW'] } }),
+          : 'latest' in which ? { approvalStatus: { not: 'REJECTED' } }
+            : { approvalStatus: { in: ['AWAITING_APPROVAL', 'NEEDS_REVIEW'] } }),
     },
-    orderBy: 'waiting' in which ? { completedAt: 'desc' } : { createdAt: 'asc' }, take: MAX_PICTURES, select: PICTURE_SELECT,
+    orderBy: 'waiting' in which || 'latest' in which ? { completedAt: 'desc' } : { createdAt: 'asc' }, take: MAX_PICTURES, select: PICTURE_SELECT,
   });
   return rows.flatMap((clip) => {
     const imageUrl = signedLink('clip', clip.id, '/api/v1/email/clip');

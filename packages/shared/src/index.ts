@@ -725,7 +725,10 @@ export const BroadcastAudienceSchema = z.object({
   from: BroadcastDaySchema.optional(),
   to: BroadcastDaySchema.optional(),
   noClip: z.boolean().default(false),
+  /** Hit a free limit at any time. */
   hitLimit: z.boolean().default(false),
+  /** Owners of Free workspaces at 80% or more of this month's clips and active in the last 14 days. */
+  nearLimit: z.boolean().default(false),
 }).strict().refine((a) => !a.from || !a.to || a.from <= a.to, { message: 'The start date must be on or before the end date.', path: ['to'] });
 export type BroadcastAudience = z.infer<typeof BroadcastAudienceSchema>;
 
@@ -737,6 +740,9 @@ export const BroadcastMessageSchema = z.object({
   actionPath: z.string().trim().max(200).regex(/^(\/(?!\/)[A-Za-z0-9/_\-.?=&#%]*)?$/, 'The button link must be a page in the app, starting with /.').optional(),
 }).strict();
 export type BroadcastMessage = z.infer<typeof BroadcastMessageSchema>;
+
+/** Filled in per person when the audience is people near their limit: "You have used {used} of {limit}". */
+export const BROADCAST_USAGE_TOKENS = /\{(used|limit)\}/;
 
 /** The composer's live count and preview: the words may still be incomplete. */
 export const BroadcastPreviewSchema = z.object({
@@ -752,7 +758,10 @@ export const BroadcastSendSchema = z.object({
   message: BroadcastMessageSchema,
   /** The recipient count the admin confirmed; the send is refused if the audience changed since. */
   confirmCount: z.number().int().min(1),
-}).strict();
+}).strict().refine(
+  ({ audience, message }) => audience.nearLimit || !(BROADCAST_USAGE_TOKENS.test(message.headline) || BROADCAST_USAGE_TOKENS.test(message.message)),
+  { message: '{used} and {limit} only work for people near their limit. Remove them or choose that group.', path: ['message'] },
+);
 
 export const REVIEW_ACTIONS = ['APPROVE', 'REJECT', 'REQUEST_CHANGES', 'EDIT', 'REGENERATE'] as const;
 export type ReviewAction = (typeof REVIEW_ACTIONS)[number];

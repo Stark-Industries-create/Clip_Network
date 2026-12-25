@@ -6,9 +6,10 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
+import Fastify from 'fastify';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
-import { EMAIL_TEMPLATES, maskEmail } from '../admin-email-routes.js';
+import { EMAIL_TEMPLATES, maskEmail, registerAdminEmailRoutes } from '../admin-email-routes.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-admin-email.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -233,6 +234,53 @@ describe('Admin email API', () => {
     const broadcasts = overview.json().data.broadcasts as Array<{ headline: string; status: string; delivered: number }>;
     expect(broadcasts).toHaveLength(3);
     expect(broadcasts[0]).toMatchObject({ headline: 'Auto-clip is here', status: 'FINISHED', delivered: 1 });
+  });
+
+  it('writes to owners near their Free limit with their own numbers, and not twice in 30 days', async () => {
+    const used = async (email: string, clipsUsedThisPeriod: number, data: Record<string, unknown> = {}) => {
+      const user = await prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true, memberships: { select: { workspaceId: true } } } });
+      const workspaceId = user.memberships[0]!.workspaceId;
+      await prisma.workspace.update({ where: { id: workspaceId }, data: { clipsUsedThisPeriod, monthlyClipLimit: 10, periodResetAt: new Date(), ...data } });
+      await prisma.conversionEvent.create({ data: { workspaceId, eventName: 'CLIP_PREVIEW_PLAYED' } });
+      return { userId: user.id, workspaceId };
+    };
+    const near = { nearLimit: true };
+    const free = await used('free@email.test', 7);
+    await used('quiet@email.test', 10); // turned tips off
+    await used('unverified@email.test', 10);
+    await used('pro@email.test', 10); // already pays
+    expect((await preview(near)).recipients).toBe(0);
+    await prisma.workspace.update({ where: { id: free.workspaceId }, data: { clipsUsedThisPeriod: 8 } });
+    const shown = await preview(near, { headline: 'You have used {used} of {limit}', message: 'Try Starter on your next stream.' });
+    expect(shown).toMatchObject({ recipients: 1, excluded: { unverified: 1, optedOut: 1, recent: 0 } });
+    expect(shown.preview.subject).toBe('You have used 9 of 10');
+    expect(shown.preview.html).toContain('href="mailto:support@clipnetwork.io"');
+
+    // Last month's count says nothing about this month.
+    await prisma.workspace.update({ where: { id: free.workspaceId }, data: { periodResetAt: new Date(Date.now() - 40 * 86_400_000) } });
+    expect((await preview(near)).recipients).toBe(0);
+    await prisma.workspace.update({ where: { id: free.workspaceId }, data: { periodResetAt: new Date() } });
+
+    const sent: Array<Record<string, unknown>> = [];
+    const mailer = Fastify();
+    registerAdminEmailRoutes(mailer, prisma, { gapMs: 0, send: (async (p: Record<string, unknown>) => { sent.push(p); return { delivered: true, mode: 'SANDBOX_LOG' }; }) as never,
+      logAudit: async (action, entityType, entityId, details, workspaceId, userId) => {
+        await prisma.auditLog.create({ data: { action, entityType, entityId, details: JSON.stringify(details), ...(workspaceId ? { workspaceId } : {}), ...(userId ? { userId } : {}) } });
+      } });
+    await prisma.rateLimitBucket.deleteMany({});
+    const ready = (await mailer.inject({ method: 'GET', url: '/api/v1/admin/email', headers: admin })).json().data.nearLimitEmail;
+    const send = (audience: Record<string, unknown>) => mailer.inject({ method: 'POST', url: '/api/v1/admin/email/broadcast', headers: admin, payload: { audience, message: ready, confirmCount: 1 } });
+    // The numbers exist only for this group.
+    expect((await send({ plan: 'PRO' })).statusCode).toBe(400);
+    const res = await send(near);
+    expect(res.statusCode, res.body).toBe(202);
+    await waitForFinish(res.json().data.id);
+    await mailer.close();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: 'free@email.test', headline: 'You have used 8 of your 10 free clips', replyTo: 'support@clipnetwork.io', offer: { used: 8, limit: 10, planName: 'Starter', priceUsd: 29 } });
+    expect(String(sent[0]!['message'])).not.toMatch(/[{}]/);
+    expect(String(sent[0]!['actionUrl'])).toMatch(/\/settings\/billing\?checkout=starter$/);
+    expect(await preview(near)).toMatchObject({ recipients: 0, excluded: { recent: 1 } });
   });
 
   it('masks addresses', () => {

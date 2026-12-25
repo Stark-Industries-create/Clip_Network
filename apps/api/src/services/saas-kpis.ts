@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { SAAS_PLANS, type PlanTier } from '@clip-network/shared';
+import { isBillingPeriodExpired } from '../billing-period.js';
 import { MAY_ANALYZE } from '../engines/editing/source-automation.js';
 import { queueMetrics } from './queue-metrics.js';
 import { cohortWeek, percentile } from './retention-metrics.js';
@@ -211,18 +212,41 @@ export function activeDays(activity: readonly ActivityRow[], now: Date) {
 export interface AccountRow {
   id: string; name: string; planTier: string; subscriptionStatus: string; billingSubscriptionId: string | null;
   createdAt: Date; clipsUsedThisPeriod: number; monthlyClipLimit: number;
+  /** When this month's count started. The count is reset on next use, so an older one is last month's. */
+  periodResetAt?: Date;
 }
 
 /** Free workspaces that used most of their clips and are still active: the ones most likely to need a paid plan. */
-export function upgradeReady(workspaces: readonly AccountRow[], lastActive: ReadonlyMap<string, Date>, now: Date) {
+export function upgradeReady(workspaces: readonly Omit<AccountRow, 'subscriptionStatus' | 'billingSubscriptionId' | 'createdAt'>[], lastActive: ReadonlyMap<string, Date>, now: Date) {
   return workspaces
     .filter((w) => w.planTier === 'FREE' && w.monthlyClipLimit > 0 && w.clipsUsedThisPeriod / w.monthlyClipLimit >= 0.8)
+    .filter((w) => !w.periodResetAt || !isBillingPeriodExpired(w.periodResetAt, now))
     .flatMap((w) => {
       const at = lastActive.get(w.id);
       return at && now.getTime() - at.getTime() <= 14 * DAY
         ? [{ id: w.id, name: w.name, clipsUsed: w.clipsUsedThisPeriod, clipLimit: w.monthlyClipLimit, lastActiveAt: at.toISOString() }] : [];
     })
     .sort((a, b) => b.lastActiveAt.localeCompare(a.lastActiveAt));
+}
+
+/** The same list on its own, for the admin email to these people (admin-email-routes.ts). */
+export async function loadUpgradeReady(prisma: PrismaClient, now = new Date()) {
+  const since = { gte: new Date(now.getTime() - 14 * DAY) };
+  const [workspaces, events, reviews] = await Promise.all([
+    prisma.workspace.findMany({
+      where: { planTier: 'FREE', clipsUsedThisPeriod: { gt: 0 } },
+      select: { id: true, name: true, planTier: true, clipsUsedThisPeriod: true, monthlyClipLimit: true, periodResetAt: true },
+    }),
+    prisma.conversionEvent.groupBy({
+      by: ['workspaceId'], where: { eventName: { in: [...ACTIVE_EVENTS] }, workspaceId: { not: null }, createdAt: since }, _max: { createdAt: true },
+    }),
+    prisma.reviewEvent.groupBy({ by: ['workspaceId'], where: { actorId: { not: null }, createdAt: since }, _max: { createdAt: true } }),
+  ]);
+  const lastActive = new Map<string, Date>();
+  for (const { workspaceId, _max: { createdAt } } of [...events, ...reviews]) {
+    if (workspaceId && createdAt && createdAt > (lastActive.get(workspaceId) ?? new Date(0))) lastActive.set(workspaceId, createdAt);
+  }
+  return upgradeReady(workspaces, lastActive, now);
 }
 
 /** Paying workspaces nobody has used for 14 days: they tend to cancel next. Ones younger than that are left out. */
@@ -316,7 +340,7 @@ export async function loadKpis(prisma: PrismaClient, days: number, now = new Dat
     watching, connected, posting, editing, styled, uploaded,
   ] = await Promise.all([
     prisma.workspace.findMany({ select: {
-      id: true, name: true, createdAt: true, planTier: true, subscriptionStatus: true, billingSubscriptionId: true, clipsUsedThisPeriod: true, monthlyClipLimit: true,
+      id: true, name: true, createdAt: true, planTier: true, subscriptionStatus: true, billingSubscriptionId: true, clipsUsedThisPeriod: true, monthlyClipLimit: true, periodResetAt: true,
     } }),
     prisma.conversionEvent.findMany({
       where: { eventName: { in: [...ACTIVE_EVENTS] }, workspaceId: { not: null }, createdAt: { gte: activitySince } },

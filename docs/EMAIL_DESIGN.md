@@ -26,6 +26,18 @@ None of this proves our emails convert better. Compare the admin funnel before a
 - No tracking pixel and no rewritten links, so opens and clicks are not measured.
 - React Email and MJML were considered: one layout of about 150 lines does not justify a dependency.
 
+## The upgrade email
+
+Sent by an admin from Email, Broadcast, to owners of Free workspaces at 80% or more of this month's clips and active in
+the last 14 days (the same list as "Ready for a paid plan" on Analytics). Nobody gets it twice in 30 days, and nobody
+who already pays for a workspace gets it. It has its own layout (`offerHtml`): a picture, the person's own number set
+large, two short lines, one wide button, then the price and what it buys, their clips, and where to ask. The price list
+comes from the plan, so it cannot drift from the pricing page. No countdown and no made-up discount.
+
+The picture is Pexels photo 9072273 (free licence), dimmed around a 9:16 cut.
+
+Every broadcast asks people to write to support@clipnetwork.io, and replies go there.
+
 ## Links that work without signing in
 
 `/api/v1/email/clip/:id` serves a clip's still frame and `/api/v1/email/unsubscribe/:id` turns off "Tips and weekly

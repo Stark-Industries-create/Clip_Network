@@ -1,6 +1,6 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { NotificationPreferencesSchema, planFor, SAAS_PLANS, type PlanTier } from '@clip-network/shared';
-import { isLiveEmailConfigured, sendTransactionalEmail, type EmailClip, type EmailImage, type EmailStat } from '../integrations/email.js';
+import { isLiveEmailConfigured, sendTransactionalEmail, SUPPORT_EMAIL, type EmailClip, type EmailImage, type EmailStat } from '../integrations/email.js';
 import { emailClips, unsubscribeUrl } from './email-links.js';
 
 /**
@@ -61,6 +61,29 @@ export const NUDGES: Record<NudgeKey, { headline: string; message: string; label
     message: 'Choose how long you want to review a clip. If it passes every check and that time is up, Autopilot approves it. Flagged clips always wait for you.',
     label: 'Set up Autopilot', path: '/settings/workspace', step: 3, stepLabel: 'post on autopilot',
   },
+};
+
+/**
+ * The upgrade email an admin sends to people near their Free limit (admin Email page). {used} and {limit} are filled
+ * in per person. One offer, one button, the way back out, then a question they can answer.
+ */
+export const NEAR_LIMIT_EMAIL = {
+  headline: 'You have used {used} of your {limit} free clips',
+  message: [
+    'Free stops at {limit} clips a month, so the best moments of your next stream may not get clipped.',
+    'Try Starter. If it is not for you, ask within 14 days and you get all your money back.',
+  ].join('\n\n'),
+  note: `Is something holding you back, or do you want help setting up your channel? Reply to this email or write to ${SUPPORT_EMAIL}.`,
+  offer: {
+    planName: SAAS_PLANS.STARTER.name, priceUsd: SAAS_PLANS.STARTER.priceMonthlyUsd,
+    gives: [
+      `${SAAS_PLANS.STARTER.monthlyClipLimit} clips a month`,
+      `${SAAS_PLANS.STARTER.monthlyAnalysisHours} hours of video a month`,
+      'Every editing style, and your own',
+      'New streams on your channel clipped for you',
+    ],
+  },
+  label: 'Get Starter', path: '/settings/billing?checkout=starter',
 };
 
 export const TIPS_FOOTER = 'You get this because Tips and weekly summary is on in your settings.';
