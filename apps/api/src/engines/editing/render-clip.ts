@@ -8,7 +8,7 @@ import { detectVisuals, episodeInserts, visualWindow } from './context-media.js'
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
-import { copyFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -73,10 +73,10 @@ export function shiftClipTimings(json: string, leadSec: number, durationSec: num
     return [item];
   }));
 }
-import { downloadHlsSection, downloadMp4Section, cutHlsSection, isHlsMediaUrl, isYouTubeMediaUrl, sectionMuxArgs } from './fast-section.js';
+import { downloadHlsSection, downloadMp4Section, cutHlsSection, isHlsMediaUrl, isYouTubeMediaUrl, LONG_STREAM_SEARCH, sectionMuxArgs } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
 import { retitleFromSpeech } from './clip-titles.js';
-import { failureSummary, isOutOfResources, isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, isTimedOut, RECORDING_GONE_MESSAGE, renderRetryWaitMs } from './render-failures.js';
+import { downloadFailureMessage, failureSummary, isOutOfResources, isTemporaryDownloadFailure, isTemporaryRenderFailure, isTimedOut, SectionSoundError, renderRetryWaitMs } from './render-failures.js';
 import {
   isProxyConnectionFailure, isYouTubeBlocked, noteProxyConnectionFailure, noteYouTubeBlocked, YOUTUBE_RETRY_AFTER_BLOCK_MS, youTubeAccessArgs,
   youTubeProxied,
@@ -681,8 +681,15 @@ export function sectionInputArgs(youtube: boolean) {
   return `-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5${youtube ? ' -rw_timeout 30000000' : ''}`;
 }
 
+/** `section.mp4` to `source.mp4`: one normalization pass, as for analysis chunks, so both clocks start at zero. */
+async function normaliseSection(directory: string) {
+  await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', 'section.mp4', '-map', '0:v:0', '-map', '0:a:0',
+    '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', 'source.mp4'],
+  { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
+}
+
 /** A section of a published recording (not a live broadcast). Returns where source.mp4 starts. */
-async function downloadPublishedSection(url: string, fromSec: number, toSec: number, directory: string, youtube: boolean): Promise<number> {
+export async function downloadPublishedSection(url: string, fromSec: number, toSec: number, directory: string, youtube: boolean): Promise<number> {
   try {
     // Through a proxy, YouTube's media URLs only work from the proxy's address: yt-dlp downloads the section instead.
     const startSec = youtube && youTubeProxied() ? null
@@ -696,10 +703,10 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
     console.warn('Fast section download failed; using yt-dlp', error instanceof Error ? error.message.slice(0, 200) : 'unknown');
     await rm(join(directory, 'source.mp4'), { force: true });
   }
-  const ytDlp = (access: string[]) => promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
+  const ytDlp = (access: string[], searchArgs: readonly string[] = []) => promisify(execFile)(process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3', [
     '-m', 'yt_dlp', '--ignore-config', '--no-playlist', '--socket-timeout', '15', '--retries', '2', '--no-warnings',
     '--no-progress', ...access,
-    '--downloader-args', `ffmpeg_i:${sectionInputArgs(youtube)}`,
+    '--downloader-args', `ffmpeg_i:${[...searchArgs, sectionInputArgs(youtube)].join(' ')}`,
     // No --force-keyframes-at-cuts: it re-encodes the whole section (29 s of 34 s on Twitch, 95 s on YouTube).
     // A stream copy starts on the same timeline within one frame, and the render re-encodes anyway.
     '--download-sections', `*${fromSec.toFixed(2)}-${toSec.toFixed(2)}`,
@@ -727,10 +734,17 @@ async function downloadPublishedSection(url: string, fromSec: number, toSec: num
     for (const name of await readdir(directory)) if (name.startsWith('section.')) await rm(join(directory, name), { force: true });
     await ytDlp(['--js-runtimes', 'node', ...youTubeAccessArgs()]);
   }
-  // One normalization pass, as for analysis chunks, so audio and video clocks both start at zero.
-  await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-i', 'section.mp4', '-map', '0:v:0', '-map', '0:a:0',
-    '-c:v', 'copy', '-af', 'aresample=async=1:first_pts=0', '-c:a', 'aac', 'source.mp4'],
-  { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
+  try {
+    await normaliseSection(directory);
+  } catch (error) {
+    if (!/matches no streams/.test(String((error as { stderr?: unknown }).stderr ?? ''))) throw error;
+    // Sound that starts some seconds in is left out by ffmpeg's short search for streams: search all of it once.
+    await clearSection(directory);
+    await ytDlp(youtube ? ['--js-runtimes', 'node', ...youTubeAccessArgs()] : [], LONG_STREAM_SEARCH);
+    const ends = await streamEnds(join(directory, 'section.mp4'));
+    if (ends.pictureSec !== null && ends.soundSec === null) throw new SectionSoundError('none', 'The section has no sound track');
+    await normaliseSection(directory);
+  }
   if ((await stat(join(directory, 'source.mp4'))).size > MAX_SOURCE_BYTES) throw new Error('Recording section is too large');
   return fromSec;
 }
@@ -843,18 +857,42 @@ export function pickCachedSection(keys: readonly string[], fromSec: number, toSe
 /** How much picture a section may miss at its end: the finished clip's length may be this far off too. */
 const SECTION_SHORT_SEC = 0.25;
 
-/** Seconds of picture missing before `needSec` (seconds in the file); 0 when it is all there or cannot be read. */
-export async function missingPictureSec(path: string, needSec: number) {
+/** Where the picture and the sound of a file end, in its own seconds; null for one it does not have. */
+async function streamEnds(path: string) {
+  const { stdout } = await promisify(execFile)('ffprobe', ['-v', 'error', '-show_entries',
+    'stream=codec_type,start_time,duration', '-of', 'json', path], { timeout: cpuStepMs(15_000), maxBuffer: 16_384 });
+  const { streams = [] } = JSON.parse(stdout) as { streams?: { codec_type?: string; start_time?: string; duration?: string }[] };
+  const endOf = (type: string) => {
+    const stream = streams.find((entry) => entry.codec_type === type);
+    return stream ? (Number(stream.start_time) || 0) + Number(stream.duration) : null;
+  };
+  return { pictureSec: endOf('video'), soundSec: endOf('audio') };
+}
+
+/**
+ * Seconds of picture and of sound missing before `needSec` (seconds in the file); 0 when it is all there or cannot be
+ * read. Without a sound track, all of it is missing.
+ */
+export async function missingFromSection(path: string, needSec: number) {
+  const short = (endSec: number | null) => endSec !== null && Number.isFinite(endSec) && needSec - endSec > SECTION_SHORT_SEC ? needSec - endSec : 0;
   try {
-    const { stdout } = await promisify(execFile)('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries',
-      'stream=start_time,duration', '-of', 'json', path], { timeout: cpuStepMs(15_000), maxBuffer: 16_384 });
-    const [video] = (JSON.parse(stdout) as { streams?: { start_time?: string; duration?: string }[] }).streams ?? [];
-    const endSec = (Number(video?.start_time) || 0) + Number(video?.duration);
-    return Number.isFinite(endSec) && needSec - endSec > SECTION_SHORT_SEC ? needSec - endSec : 0;
+    const { pictureSec, soundSec } = await streamEnds(path);
+    return { pictureSec: short(pictureSec), soundSec: soundSec === null && pictureSec !== null ? needSec : short(soundSec) };
   } catch (error) {
     warnOnce('Section length check', error);
-    return 0;
+    return { pictureSec: 0, soundSec: 0 };
   }
+}
+
+/** Sound may end this much before the clip (a recording's last moments) and is then held as silence. */
+const SILENT_END_SEC = 2;
+
+/** Extends the sound of `source.mp4` with silence up to `untilSec`, so it covers the picture. */
+export async function holdSound(directory: string, untilSec: number) {
+  await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', 'source.mp4', '-map', '0:v:0', '-map', '0:a:0',
+    '-c:v', 'copy', '-af', `apad=whole_dur=${untilSec.toFixed(3)}`, '-c:a', 'aac', 'section.held.mp4'],
+  { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
+  await rename(join(directory, 'section.held.mp4'), join(directory, 'source.mp4'));
 }
 
 /**
@@ -863,8 +901,9 @@ export async function missingPictureSec(path: string, needSec: number) {
  * in the recording, whether the cache was used, and how much picture is missing before `needSec`. A cache failure
  * never fails the render.
  *
- * A download can end early without an error (a lost connection, a replay still being written). Such a file is
- * downloaded once more and never cached, because every later try of the clip would get the same short file.
+ * A download can end early without an error (a lost connection, a replay still being written), in the picture or only in
+ * the sound. Such a file is downloaded once more and never cached, because every later try of the clip would get the
+ * same short file. Throws SectionSoundError when the sound is still short: half a clip in silence is no clip.
  */
 async function fetchSection(storage: S3StorageConfig, url: string, fromSec: number, toSec: number, directory: string,
   { live = false, needSec = toSec }: { live?: boolean; needSec?: number } = {}) {
@@ -873,9 +912,9 @@ async function fetchSection(storage: S3StorageConfig, url: string, fromSec: numb
     const cached = pickCachedSection(await listObjectKeys(storage, sectionCacheFolder(url)), fromSec, toSec);
     if (cached) {
       await downloadSource(storage, cached.key, source, MAX_SOURCE_BYTES);
-      const missingSec = await missingPictureSec(source, needSec - cached.fromSec);
-      if (!missingSec) return { startSec: cached.fromSec, cached: true, missingSec };
-      console.warn(`Cached section ends ${missingSec.toFixed(1)} s early; downloading it again`);
+      const missing = await missingFromSection(source, needSec - cached.fromSec);
+      if (!missing.pictureSec && !missing.soundSec) return { startSec: cached.fromSec, cached: true, missingSec: 0 };
+      console.warn(`Cached section ends early (${shortText(missing)}); downloading it again`);
     }
   } catch (error) {
     warnOnce('Section cache read', error);
@@ -883,21 +922,29 @@ async function fetchSection(storage: S3StorageConfig, url: string, fromSec: numb
   await clearSection(directory);
   // An HLS section (live, Twitch, Kick) starts on a segment boundary, at most one segment before fromSec.
   let startSec = await downloadSection(url, fromSec, toSec, directory, live);
-  let missingSec = await missingPictureSec(source, needSec - startSec);
-  if (missingSec) {
-    console.warn(`Downloaded section ends ${missingSec.toFixed(1)} s early; downloading it once more`);
+  let missing = await missingFromSection(source, needSec - startSec);
+  if (missing.pictureSec || missing.soundSec) {
+    console.warn(`Downloaded section ends early (${shortText(missing)}); downloading it once more`);
     await clearSection(directory);
     startSec = await downloadSection(url, fromSec, toSec, directory, live);
-    missingSec = await missingPictureSec(source, needSec - startSec);
-    if (missingSec) return { startSec, cached: false, missingSec };
+    missing = await missingFromSection(source, needSec - startSec);
+    if (missing.pictureSec) return { startSec, cached: false, missingSec: missing.pictureSec };
+    if (missing.soundSec > SILENT_END_SEC) {
+      throw new SectionSoundError(missing.soundSec >= needSec - startSec ? 'none' : 'short',
+        `The sound of the downloaded section ends ${missing.soundSec.toFixed(1)} s before the clip does`);
+    }
+    if (missing.soundSec) await holdSound(directory, needSec - startSec);
   }
   try {
     await putFile(storage, sectionCacheKey(url, startSec, toSec), source, 'video/mp4');
   } catch (error) {
     warnOnce('Section cache write', error);
   }
-  return { startSec, cached: false, missingSec };
+  return { startSec, cached: false, missingSec: 0 };
 }
+
+const shortText = (missing: { pictureSec: number; soundSec: number }) =>
+  `picture ${missing.pictureSec.toFixed(1)} s, sound ${missing.soundSec.toFixed(1)} s`;
 
 /** Removes what an earlier section download left: yt-dlp and ffmpeg both refuse to write over it. */
 async function clearSection(directory: string) {
@@ -2150,7 +2197,7 @@ export async function renderStoredClip(prisma: PrismaClient, clip: ClipJob, stor
     const downloading = stage.message === SECTION_DOWNLOAD_FAILURE || stage.message === ORIGINAL_REMOVED_MESSAGE;
     const automatic = Boolean(clip.automationSourceKey);
     const retryWide = automatic && clip.framingMode !== 'WIDE' && !downloading && !isOutOfResources(error) && !isTimedOut(error);
-    const message = downloading && isRecordingGone(error) ? RECORDING_GONE_MESSAGE : stage.message;
+    const message = (downloading && downloadFailureMessage(error)) || stage.message;
     const reason = `${message} (${failureSummary(error)})`;
     const { renderAttempts } = await prisma.clipJob.findUniqueOrThrow({ where: { id: clip.id }, select: { renderAttempts: true } });
     if (!retryWide && automatic && renderAttempts < MAX_RENDER_ATTEMPTS

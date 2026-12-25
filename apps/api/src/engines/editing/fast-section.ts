@@ -363,7 +363,7 @@ export function hlsCutArgs(input: { path: string; startSec: number }, toSec: num
 }
 
 /** Reads up to two minutes of a file to find its streams, where ffmpeg otherwise stops after about five seconds. */
-const LONG_STREAM_SEARCH = ['-probesize', '400M', '-analyzeduration', '120M'];
+export const LONG_STREAM_SEARCH = ['-probesize', '400M', '-analyzeduration', '120M'];
 
 /**
  * Cut joined segments into `source.mp4` in `directory`. A section whose sound starts late (the streamer's encoder sent

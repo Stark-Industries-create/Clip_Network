@@ -8,7 +8,7 @@ import { ensureOriginalVersion, readVersionSpec, renderStatusOf, specOfClip, ver
 import { editQualitySnapshot } from './edit-quality.js';
 export { ensureOriginalVersion, specOfClip, versionSignalsJson } from './version-spec.js';
 import { emitEngineEvent } from '../events.js';
-import { isRecordingGone, isTemporaryDownloadFailure, isTemporaryRenderFailure, RECORDING_GONE_MESSAGE, renderRetryWaitMs } from './render-failures.js';
+import { downloadFailureMessage, isTemporaryDownloadFailure, isTemporaryRenderFailure, renderRetryWaitMs } from './render-failures.js';
 import type { S3StorageConfig } from '../../integrations/storage.js';
 import {
   DEFAULT_RENDER_FAILURE, MAX_RENDER_ATTEMPTS, produceClipMedia, RENDER_HEARTBEAT_MS, RENDER_LEASE_MS, SECTION_DOWNLOAD_FAILURE, type RenderStage,
@@ -334,7 +334,7 @@ export async function renderClipVersion(prisma: PrismaClient, versionId: string,
         where: held, data: { updatedAt: new Date(Date.now() + renderRetryWaitMs(version.renderAttempts) - RENDER_LEASE_MS) },
       });
     } else {
-      await prisma.clipVersion.updateMany({ where: held, data: { renderStatus: 'FAILED', errorMessage: downloading && isRecordingGone(error) ? RECORDING_GONE_MESSAGE : stage.message } });
+      await prisma.clipVersion.updateMany({ where: held, data: { renderStatus: 'FAILED', errorMessage: (downloading && downloadFailureMessage(error)) || stage.message } });
     }
   } finally {
     clearInterval(heartbeat);

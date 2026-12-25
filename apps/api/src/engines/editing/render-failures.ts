@@ -52,9 +52,29 @@ export function isRecordingGone(error: unknown) {
   return !ASKED_TO_WAIT.test(said) && GONE.test(said);
 }
 
+/** Why a clip of a public recording has no usable sound. Shown to the creator as it is. */
+export class SectionSoundError extends Error {
+  /** `none`: no sound track in this part. `short`: it ends before the clip does, which a lost connection also causes. */
+  constructor(readonly kind: 'none' | 'short', detail: string) {
+    super(detail);
+  }
+
+  get shown() {
+    return this.kind === 'none' ? 'This part of the recording has no sound, so this clip was not made.'
+      : 'The sound of this part of the recording ends before the clip does, so this clip was not made.';
+  }
+}
+
+/** What to show for a failed section download, when the error says more than "could not download". */
+export function downloadFailureMessage(error: unknown) {
+  if (error instanceof SectionSoundError) return error.shown;
+  return isRecordingGone(error) ? RECORDING_GONE_MESSAGE : null;
+}
+
 /** True when the same section may well download in a few minutes. */
 export function isTemporaryDownloadFailure(error: unknown) {
   if (error instanceof Error && error.message === 'Recording section is too large') return false;
+  if (error instanceof SectionSoundError && error.kind === 'none') return false;
   return !isRecordingGone(error);
 }
 
