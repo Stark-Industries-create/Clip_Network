@@ -28,7 +28,7 @@ export interface Kpis {
   };
   activation: { eligible: number; activated: number; pct: number | null; pctBefore: number | null };
   engagement: {
-    active24h: number; active7d: number; active7dBefore: number; active30d: number; stickinessPct: number | null; totalWorkspaces: number;
+    active24h: number; active7d: number; active7dBefore: number | null; active30d: number; stickinessPct: number | null; totalWorkspaces: number;
     series: Array<{ date: string; active: number }>;
     cohorts: Array<{ week: string; workspaces: number; activePct: Array<number | null> }>;
     activeDays: Array<{ key: string; workspaces: number }>;
@@ -97,21 +97,29 @@ const recurringStat = (r: Kpis['revenue']): SpecItem => ({
   note: `${formatNumber(r.customers)} ${r.customers === 1 ? 'customer' : 'customers'}${r.grantedPlans ? ` · ${formatNumber(r.grantedPlans)} more on a given plan` : ''}`,
 });
 const activeWeekStat = (e: Kpis['engagement']): SpecItem => ({
-  label: 'Active this week', value: formatNumber(e.active7d), change: percentChange(e.active7d, e.active7dBefore), note: `· ${formatNumber(e.totalWorkspaces)} workspaces in all`,
+  label: 'Active this week', value: formatNumber(e.active7d), change: e.active7dBefore === null ? null : percentChange(e.active7d, e.active7dBefore), note: `· ${formatNumber(e.totalWorkspaces)} workspaces in all`,
 });
 const activatedStat = (a: Kpis['activation']): SpecItem => ({
   label: 'Played a clip on day one', value: pctText(a.pct),
   note: a.eligible ? was(a.pctBefore, `${formatNumber(a.activated)} of ${formatNumber(a.eligible)} new workspaces`) : 'No new workspaces a day old',
 });
 
+/** Signed-in people who had the app open in the last five minutes. Visitors who are not signed in are not counted. */
+export interface OnlineCount { people: number; staff: number }
+export const onlineStat = (o: OnlineCount): SpecItem => ({
+  label: 'Online now', value: formatNumber(o.people), href: '/admin/users?status=ONLINE',
+  note: o.staff ? `${formatNumber(o.staff)} of them staff` : 'Signed in, last 5 minutes',
+});
+
 /** Overview: how the business is doing, then how well the service works for customers. */
-export function OverviewKpis({ kpis, signups }: { kpis: Kpis; signups: SpecItem }) {
+export function OverviewKpis({ kpis, signups, online }: { kpis: Kpis; signups: SpecItem; online?: OnlineCount }) {
   const { revenue, engagement, activation, service } = kpis;
   return (
     <>
       <Section title="Business" action={<MoreLink view="growth">Growth</MoreLink>}>
         <StatStrip
           stats={toStats([
+            ...(online ? [onlineStat(online)] : []),
             { ...recurringStat(revenue), href: '/admin/analytics?view=revenue' },
             signups,
             { ...activatedStat(activation), href: '/admin/analytics?view=growth' },

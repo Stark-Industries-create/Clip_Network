@@ -7,6 +7,7 @@ import { isCreemConfigured } from './integrations/creem.js';
 import { isLiveEmailConfigured } from './integrations/email.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { queueMetrics } from './services/queue-metrics.js';
+import { onlineNow, onlineSince } from './services/presence.js';
 import { PAUSED_MESSAGE, postingPauseState, setPostingPause } from './services/posting-pause.js';
 import { releaseHeldPosts } from './engines/distribution/publish-clip.js';
 import { routeStatsSinceSec, routeSummary } from './services/route-stats.js';
@@ -15,6 +16,9 @@ import { geoSourceStatus } from './services/geo-country.js';
 import { computeJourney, siteJourney, SITE_STEPS, type SiteStep } from './services/journey-funnel.js';
 import { groupCancelReasons } from './services/cancel-reasons.js';
 import { loadKpis } from './services/saas-kpis.js';
+import { isGiven, isPaying, monthlyUsd, recurringUsd } from './services/paying.js';
+import { contains, withSearch } from './services/text-search.js';
+import { clipMakingPaused } from './services/clip-making-pause.js';
 import { countPerDay, globeTimeline, type GlobeEvent } from './admin-globe.js';
 
 /**
@@ -54,11 +58,6 @@ export function emptySeries<T extends object>(from: Date, to: Date, make: () => 
   return days;
 }
 
-/** Monthly recurring revenue at list price: each workspace on an active paid plan counts that plan's monthly price. */
-export function listPriceMrr(workspaces: Array<{ planTier: string; subscriptionStatus: string }>) {
-  return workspaces.reduce((sum, w) => (w.subscriptionStatus === 'ACTIVE' ? sum + (SAAS_PLANS[w.planTier as PlanTier]?.priceMonthlyUsd ?? 0) : sum), 0);
-}
-
 /** Paid minus refunded, per currency, in minor units. */
 export function netByCurrency(invoices: Array<{ status: string; amountCents: number; currency: string }>) {
   const totals = new Map<string, number>();
@@ -90,25 +89,12 @@ function parseDetails(details: string) {
   }
 }
 
-/**
- * Text search that ignores case: Postgres needs `mode: 'insensitive'`; SQLite (tests) has no such option and
- * already compares ASCII without case. Tries the first and falls back to the second.
- */
-async function withSearch<T>(run: (insensitive: boolean) => Promise<T>): Promise<T> {
-  try {
-    return await run(true);
-  } catch (error) {
-    if (error instanceof Error && /mode|insensitive|Unknown argument/i.test(error.message)) return run(false);
-    throw error;
-  }
-}
-
-function contains(q: string, insensitive: boolean) {
-  return insensitive ? { contains: q, mode: 'insensitive' as const } : { contains: q };
-}
-
-function planPrice(tier: string, status: string) {
-  return status === 'ACTIVE' ? SAAS_PLANS[tier as PlanTier]?.priceMonthlyUsd ?? 0 : 0;
+/** The billing filter. "Paid up" needs a running subscription; a paid plan staff gave away is a choice of its own. */
+function billingWhere(status: string | undefined): Prisma.WorkspaceWhereInput {
+  const paidPlan = { subscriptionStatus: 'ACTIVE', planTier: { in: PAID_TIERS } };
+  if (status === 'ACTIVE') return { ...paidPlan, billingSubscriptionId: { not: null } };
+  if (status === 'GIVEN') return { ...paidPlan, billingSubscriptionId: null };
+  return status === 'PAST_DUE' || status === 'CANCELLED' ? { subscriptionStatus: status } : {};
 }
 
 export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaClient, deps: {
@@ -130,9 +116,9 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     const [
       workspaces, signupsBefore, signupRows, active24h, active7d, active30d,
       invoicesNow, invoicesBefore, clipsNow, clipsBefore, failedClips, failedPosts, failedVersions,
-      newWorkspaces, openTickets, urgentTickets, totalUsers, queue,
+      newWorkspaces, openTickets, urgentTickets, totalUsers, queue, online,
     ] = await Promise.all([
-      prisma.workspace.findMany({ select: { planTier: true, subscriptionStatus: true } }),
+      prisma.workspace.findMany({ select: { planTier: true, subscriptionStatus: true, billingSubscriptionId: true } }),
       prisma.user.count({ where: { createdAt: { gte: previousFrom, lt: from } } }),
       prisma.user.findMany({ where: { createdAt: { gte: from } }, select: { createdAt: true }, take: 50_000 }),
       prisma.session.findMany({ where: { createdAt: { gte: ago(1) } }, distinct: ['userId'], select: { userId: true } }),
@@ -150,6 +136,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       prisma.supportTicket.count({ where: { status: { not: 'RESOLVED' }, priority: 'HIGH' } }),
       prisma.user.count(),
       queueMetrics(prisma, now),
+      onlineNow(prisma, now),
     ]);
 
     const series = emptySeries(from, now, () => ({ signups: 0, revenueCents: 0, clips: 0, failed: 0 }));
@@ -168,8 +155,8 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       data: {
         range: { days, from: from.toISOString(), to: now.toISOString() },
         revenue: {
-          mrrUsd: listPriceMrr(workspaces),
-          payingWorkspaces: workspaces.filter((w) => w.subscriptionStatus === 'ACTIVE' && PAID_TIERS.includes(w.planTier as PlanTier)).length,
+          mrrUsd: recurringUsd(workspaces),
+          payingWorkspaces: workspaces.filter(isPaying).length,
           pastDueWorkspaces: workspaces.filter((w) => w.subscriptionStatus === 'PAST_DUE').length,
           collected: netByCurrency(invoicesNow),
           collectedBefore: netByCurrency(invoicesBefore),
@@ -177,6 +164,8 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           paymentsConfigured: isCreemConfigured(),
         },
         signups: { current: signupRows.length, previous: signupsBefore, totalUsers },
+        /** Signed-in people seen in the last five minutes. */
+        online,
         activeUsers: { last24h: active24h.length, last7d: active7d.length, last30d: active30d.length },
         workspaces: { total: workspaces.length, newInRange: newWorkspaces },
         clips: { rendered: clipsNow.length, renderedBefore: clipsBefore },
@@ -283,6 +272,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     const page = clampInt(query.page, 1, 1, 10_000);
     const pageSize = clampInt(query.pageSize, 25, 5, 100);
     const base: Prisma.UserWhereInput = {
+      ...(query.status === 'ONLINE' ? { presence: { seenAt: { gte: onlineSince() } } } : {}),
       ...(query.status === 'ACTIVE' || query.status === 'SUSPENDED' ? { status: query.status } : {}),
       ...(query.role === 'SUPER_ADMIN' || query.role === 'USER' ? { systemRole: query.role } : {}),
       ...(query.verified === 'yes' ? { emailVerifiedAt: { not: null } } : query.verified === 'no' ? { emailVerifiedAt: null } : {}),
@@ -294,7 +284,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           where,
           select: {
             id: true, name: true, email: true, systemRole: true, status: true, emailVerifiedAt: true, onboardingCompleted: true,
-            totpEnabledAt: true, signupCountry: true, createdAt: true, deletionScheduledAt: true,
+            totpEnabledAt: true, signupCountry: true, createdAt: true, deletionScheduledAt: true, presence: { select: { seenAt: true } },
             _count: { select: { memberships: true } },
             sessions: { orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, country: true } },
           },
@@ -309,16 +299,17 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     const now = new Date();
     const SIGNUP_DAYS = 30;
     const signupsSince = new Date(Math.floor(now.getTime() / 86_400_000) * 86_400_000 - (SIGNUP_DAYS - 1) * 86_400_000);
-    const [everyone, confirmed, twoFactor, suspended, onboarded, recentSignups] = await Promise.all([
+    const [everyone, confirmed, twoFactor, suspended, onboarded, recentSignups, online] = await Promise.all([
       prisma.user.count(),
       prisma.user.count({ where: { emailVerifiedAt: { not: null } } }),
       prisma.user.count({ where: { totpEnabledAt: { not: null } } }),
       prisma.user.count({ where: { status: 'SUSPENDED' } }),
       prisma.user.count({ where: { onboardingCompleted: true } }),
       prisma.user.findMany({ where: { createdAt: { gte: signupsSince } }, select: { createdAt: true } }),
+      onlineNow(prisma, now),
     ]);
     const summary = {
-      everyone, confirmed, twoFactor, suspended, onboarded,
+      online, everyone, confirmed, twoFactor, suspended, onboarded,
       signupsByDay: countPerDay(recentSignups.map((u) => u.createdAt), now, SIGNUP_DAYS),
     };
     return {
@@ -329,6 +320,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           id: u.id, name: u.name, email: u.email, systemRole: u.systemRole, status: u.status,
           emailVerified: Boolean(u.emailVerifiedAt), onboardingCompleted: u.onboardingCompleted, twoFactor: Boolean(u.totpEnabledAt),
           country: u.signupCountry ?? u.sessions[0]?.country ?? null, createdAt: u.createdAt, lastSignInAt: u.sessions[0]?.createdAt ?? null,
+          online: Boolean(u.presence && u.presence.seenAt >= onlineSince(now)),
           workspaces: u._count.memberships, deletionScheduledAt: u.deletionScheduledAt,
         })),
       },
@@ -343,8 +335,8 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       where: { id: userId },
       select: {
         id: true, name: true, email: true, systemRole: true, status: true, emailVerifiedAt: true, onboardingCompleted: true,
-        totpEnabledAt: true, signupCountry: true, createdAt: true, deletionScheduledAt: true,
-        memberships: { select: { role: true, createdAt: true, workspace: { select: { id: true, name: true, planTier: true, subscriptionStatus: true } } } },
+        totpEnabledAt: true, signupCountry: true, createdAt: true, deletionScheduledAt: true, presence: { select: { seenAt: true } },
+        memberships: { select: { role: true, createdAt: true, workspace: { select: { id: true, name: true, planTier: true, subscriptionStatus: true, billingSubscriptionId: true } } } },
         sessions: { where: { expiresAt: { gt: new Date() } }, orderBy: { createdAt: 'desc' }, take: 20, select: { id: true, country: true, userAgent: true, createdAt: true, expiresAt: true } },
         supportTickets: { orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, subject: true, status: true, priority: true, createdAt: true } },
       },
@@ -356,8 +348,9 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       data: {
         id: user.id, name: user.name, email: user.email, systemRole: user.systemRole, status: user.status,
         emailVerified: Boolean(user.emailVerifiedAt), onboardingCompleted: user.onboardingCompleted, twoFactor: Boolean(user.totpEnabledAt),
+        lastSeenAt: user.presence?.seenAt ?? null, online: Boolean(user.presence && user.presence.seenAt >= onlineSince()),
         country: user.signupCountry, createdAt: user.createdAt, deletionScheduledAt: user.deletionScheduledAt,
-        workspaces: user.memberships.map((m) => ({ ...m.workspace, role: m.role, joinedAt: m.createdAt })),
+        workspaces: user.memberships.map(({ workspace: { billingSubscriptionId, ...w }, ...m }) => ({ ...w, given: isGiven({ ...w, billingSubscriptionId }), role: m.role, joinedAt: m.createdAt })),
         sessions: user.sessions.map((s) => ({ id: s.id, country: s.country, device: deviceLabel(s.userAgent), createdAt: s.createdAt, expiresAt: s.expiresAt })),
         tickets: user.supportTickets,
         activity,
@@ -388,7 +381,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     const pageSize = clampInt(query.pageSize, 25, 5, 100);
     const base: Prisma.WorkspaceWhereInput = {
       ...(query.plan && query.plan in SAAS_PLANS ? { planTier: query.plan } : {}),
-      ...(['ACTIVE', 'PAST_DUE', 'CANCELLED'].includes(query.status ?? '') ? { subscriptionStatus: query.status! } : {}),
+      AND: [billingWhere(query.status)],
     };
     const [rows, total] = await withSearch((ci) => {
       const where: Prisma.WorkspaceWhereInput = q ? {
@@ -400,7 +393,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         prisma.workspace.findMany({
           where,
           select: {
-            id: true, name: true, slug: true, planTier: true, subscriptionStatus: true, billingProviderMode: true,
+            id: true, name: true, slug: true, planTier: true, subscriptionStatus: true, billingSubscriptionId: true, billingProviderMode: true,
             clipsUsedThisPeriod: true, monthlyClipLimit: true, createdAt: true, deletionScheduledAt: true,
             members: { where: { role: 'OWNER' }, take: 1, select: { user: { select: { id: true, name: true, email: true } } } },
             _count: { select: { members: true, creators: true, clips: true } },
@@ -420,7 +413,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
           id: w.id, name: w.name, slug: w.slug, planTier: w.planTier, subscriptionStatus: w.subscriptionStatus,
           billingProviderMode: w.billingProviderMode, clipsUsed: w.clipsUsedThisPeriod, clipLimit: w.monthlyClipLimit,
           owner: w.members[0]?.user ?? null, members: w._count.members, creators: w._count.creators, clips: w._count.clips,
-          mrrUsd: planPrice(w.planTier, w.subscriptionStatus), createdAt: w.createdAt, deletionScheduledAt: w.deletionScheduledAt,
+          mrrUsd: monthlyUsd(w), given: isGiven(w), createdAt: w.createdAt, deletionScheduledAt: w.deletionScheduledAt,
         })),
       },
     };
@@ -434,7 +427,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       where: { id: workspaceId },
       select: {
         id: true, name: true, slug: true, planTier: true, subscriptionStatus: true, billingProviderMode: true, billingEventAt: true,
-        clipsUsedThisPeriod: true, monthlyClipLimit: true, analysisSecondsUsed: true, periodResetAt: true, primaryPlatform: true,
+        clipsUsedThisPeriod: true, monthlyClipLimit: true, bonusClips: true, analysisSecondsUsed: true, periodResetAt: true, primaryPlatform: true,
         autoPublishEnabled: true, createdAt: true, deletionScheduledAt: true, billingCustomerId: true, billingSubscriptionId: true,
         members: { select: { role: true, createdAt: true, user: { select: { id: true, name: true, email: true, status: true } } }, orderBy: { createdAt: 'asc' } },
         invoices: { orderBy: { createdAt: 'desc' }, take: 12, select: { id: true, planTier: true, amountCents: true, currency: true, status: true, providerMode: true, createdAt: true } },
@@ -454,7 +447,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       data: {
         ...rest,
         hasBillingCustomer: Boolean(billingCustomerId), hasBillingSubscription: Boolean(billingSubscriptionId),
-        mrrUsd: planPrice(w.planTier, w.subscriptionStatus),
+        mrrUsd: monthlyUsd(w), given: isGiven(w),
         members: members.map((m) => ({ ...m.user, role: m.role, joinedAt: m.createdAt })),
         invoices, tickets: supportTickets, counts: _count,
         clipStates: Object.fromEntries(clipStates.map((row) => [row.executionStatus, row._count._all])),
@@ -474,23 +467,24 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     const pageSize = 25;
     const subscriptionWhere: Prisma.WorkspaceWhereInput = {
       OR: [{ planTier: { in: PAID_TIERS } }, { subscriptionStatus: { not: 'ACTIVE' } }],
-      ...(['ACTIVE', 'PAST_DUE', 'CANCELLED'].includes(query.status ?? '') ? { subscriptionStatus: query.status! } : {}),
+      AND: [billingWhere(query.status)],
       ...(query.plan && query.plan in SAAS_PLANS ? { planTier: query.plan } : {}),
     };
     const paymentWhere: Prisma.SubscriptionInvoiceWhereInput = ['PAID', 'FAILED', 'REFUNDED', 'CANCELLED'].includes(query.paymentStatus ?? '')
       ? { status: query.paymentStatus! } : {};
-    const [all, subscriptions, payments, paymentTotal, cancelled30d] = await Promise.all([
-      prisma.workspace.findMany({ select: { planTier: true, subscriptionStatus: true } }),
+    const [all, subscriptions, subscriptionTotal, payments, paymentTotal, cancelled30d] = await Promise.all([
+      prisma.workspace.findMany({ select: { planTier: true, subscriptionStatus: true, billingSubscriptionId: true } }),
       prisma.workspace.findMany({
         where: subscriptionWhere,
         select: {
-          id: true, name: true, planTier: true, subscriptionStatus: true, billingProviderMode: true, billingEventAt: true, createdAt: true,
+          id: true, name: true, planTier: true, subscriptionStatus: true, billingSubscriptionId: true, billingProviderMode: true, billingEventAt: true, createdAt: true,
           members: { where: { role: 'OWNER' }, take: 1, select: { user: { select: { email: true } } } },
           invoices: { where: { status: 'PAID' }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true, amountCents: true, currency: true } },
         },
         orderBy: [{ subscriptionStatus: 'desc' }, { createdAt: 'desc' }],
         take: 200,
       }),
+      prisma.workspace.count({ where: subscriptionWhere }),
       prisma.subscriptionInvoice.findMany({
         where: paymentWhere,
         select: { id: true, planTier: true, amountCents: true, currency: true, status: true, providerMode: true, country: true, createdAt: true, workspace: { select: { id: true, name: true } } },
@@ -502,15 +496,19 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       prisma.subscriptionInvoice.count({ where: { status: 'CANCELLED', createdAt: { gte: new Date(Date.now() - 30 * DAY_MS) } } }),
     ]);
     const byPlan = PAID_TIERS.map((tier) => {
-      const active = all.filter((w) => w.planTier === tier && w.subscriptionStatus === 'ACTIVE').length;
-      return { tier, name: SAAS_PLANS[tier].name, priceMonthlyUsd: SAAS_PLANS[tier].priceMonthlyUsd, active, mrrUsd: active * SAAS_PLANS[tier].priceMonthlyUsd };
+      const onTier = all.filter((w) => w.planTier === tier);
+      return {
+        tier, name: SAAS_PLANS[tier].name, priceMonthlyUsd: SAAS_PLANS[tier].priceMonthlyUsd,
+        active: onTier.filter(isPaying).length, given: onTier.filter(isGiven).length, mrrUsd: recurringUsd(onTier),
+      };
     });
     return {
       success: true,
       data: {
         summary: {
-          mrrUsd: listPriceMrr(all),
-          active: all.filter((w) => w.subscriptionStatus === 'ACTIVE' && PAID_TIERS.includes(w.planTier as PlanTier)).length,
+          mrrUsd: recurringUsd(all),
+          active: all.filter(isPaying).length,
+          given: all.filter(isGiven).length,
           pastDue: all.filter((w) => w.subscriptionStatus === 'PAST_DUE').length,
           cancelledLast30d: cancelled30d,
           byPlan,
@@ -519,8 +517,9 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         subscriptions: subscriptions.map((w) => ({
           id: w.id, name: w.name, planTier: w.planTier, subscriptionStatus: w.subscriptionStatus, billingProviderMode: w.billingProviderMode,
           ownerEmail: w.members[0]?.user.email ?? null, lastPayment: w.invoices[0] ?? null, billingEventAt: w.billingEventAt, createdAt: w.createdAt,
-          mrrUsd: planPrice(w.planTier, w.subscriptionStatus),
+          mrrUsd: monthlyUsd(w), given: isGiven(w),
         })),
+        subscriptionTotal,
         payments: { items: payments, total: paymentTotal, page, pageSize },
       },
     };
@@ -549,7 +548,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       prisma.clipJob.findMany({ where: { executionStatus: 'COMPLETED', completedAt: { gte: from } }, select: { completedAt: true, durationSec: true }, take: 200_000 }),
       prisma.clipJob.findMany({ where: { executionStatus: { in: ['FAILED', 'TIMED_OUT'] }, updatedAt: { gte: from } }, select: { updatedAt: true }, take: 100_000 }),
       prisma.publishPost.findMany({ where: { status: { in: ['PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'] }, publishedAt: { gte: from } }, select: { publishedAt: true }, take: 200_000 }),
-      prisma.workspace.findMany({ select: { planTier: true, subscriptionStatus: true, clipsUsedThisPeriod: true, monthlyClipLimit: true } }),
+      prisma.workspace.findMany({ select: { planTier: true, subscriptionStatus: true, billingSubscriptionId: true, clipsUsedThisPeriod: true, monthlyClipLimit: true } }),
       prisma.conversionEvent.groupBy({ by: ['eventName'], where: { createdAt: { gte: from } }, _count: { _all: true } }),
       prisma.user.groupBy({ by: ['signupCountry'], where: { createdAt: { gte: from }, signupCountry: { not: null } }, _count: { _all: true } }),
     ]);
@@ -574,12 +573,11 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
 
     const plans = (Object.keys(SAAS_PLANS) as PlanTier[]).map((tier) => {
       const tierWs = workspaces.filter((w) => w.planTier === tier);
-      const active = tierWs.filter((w) => w.subscriptionStatus === 'ACTIVE');
       const used = tierWs.reduce((sum, w) => sum + w.clipsUsedThisPeriod, 0);
       const limit = tierWs.reduce((sum, w) => sum + w.monthlyClipLimit, 0);
       return {
-        tier, name: SAAS_PLANS[tier].name, workspaces: tierWs.length, active: active.length,
-        mrrUsd: active.length * SAAS_PLANS[tier].priceMonthlyUsd, clipsUsed: used, clipLimit: limit,
+        tier, name: SAAS_PLANS[tier].name, workspaces: tierWs.length, active: tierWs.filter(isPaying).length,
+        given: tierWs.filter(isGiven).length, mrrUsd: recurringUsd(tierWs), clipsUsed: used, clipLimit: limit,
         usagePct: limit > 0 ? Math.round((used / limit) * 1000) / 10 : 0,
       };
     });
@@ -588,30 +586,37 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     const clipMinutes = Math.round(clips.reduce((sum, c) => sum + (c.durationSec || 0), 0) / 6) / 10;
 
     // New-workspace activation: of the workspaces created in the range, how many reached each step of the first-clip
-    // path, and how long the first approved clip took (median hours from sign-up).
+    // path, and how long their first finished clip took (median hours from sign-up). Uploads count like a channel, and a
+    // download counts like a post: most people use their clips without approving them.
     const fresh = { createdAt: { gte: from } };
-    const [created, withChannel, withMoments, withClip, withApproved, withPost, firstApprovals] = await Promise.all([
+    const [created, withSource, withMoments, withClip, usedClips, firstClips] = await Promise.all([
       prisma.workspace.count({ where: fresh }),
-      prisma.workspace.count({ where: { ...fresh, creators: { some: { platform: { not: 'UPLOAD' } } } } }),
+      prisma.workspace.count({ where: { ...fresh, channelVideos: { some: {} } } }),
       prisma.workspace.count({ where: { ...fresh, highlights: { some: {} } } }),
       prisma.workspace.count({ where: { ...fresh, clips: { some: { executionStatus: 'COMPLETED' } } } }),
-      prisma.workspace.count({ where: { ...fresh, clips: { some: { approvedAt: { not: null } } } } }),
-      prisma.workspace.count({ where: { ...fresh, publishPosts: { some: { status: { in: ['PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'] } } } } }),
+      Promise.all([
+        prisma.conversionEvent.findMany({ where: { eventName: 'CLIP_DOWNLOADED', workspaceId: { not: null }, createdAt: { gte: from } }, distinct: ['workspaceId'], select: { workspaceId: true } }),
+        prisma.workspace.findMany({ where: { ...fresh, publishPosts: { some: { status: { in: ['PUBLISHED_LIVE', 'PUBLISHED_SANDBOX'] } } } }, select: { id: true } }),
+        prisma.workspace.findMany({ where: fresh, select: { id: true } }),
+      ]).then(([downloaded, published, freshIds]) => {
+        const used = new Set([...downloaded.map((row) => row.workspaceId), ...published.map((row) => row.id)]);
+        return freshIds.filter((row) => used.has(row.id)).length;
+      }),
       prisma.workspace.findMany({
-        where: { ...fresh, clips: { some: { approvedAt: { not: null } } } }, take: 10_000,
-        select: { createdAt: true, clips: { where: { approvedAt: { not: null } }, orderBy: { approvedAt: 'asc' }, take: 1, select: { approvedAt: true } } },
+        where: { ...fresh, clips: { some: { executionStatus: 'COMPLETED', completedAt: { not: null } } } }, take: 10_000,
+        select: { createdAt: true, clips: { where: { executionStatus: 'COMPLETED', completedAt: { not: null } }, orderBy: { completedAt: 'asc' }, take: 1, select: { completedAt: true } } },
       }),
     ]);
-    const hoursToFirst = firstApprovals
-      .map((w) => (w.clips[0]?.approvedAt ? (w.clips[0].approvedAt.getTime() - w.createdAt.getTime()) / 3_600_000 : null))
+    const hoursToFirst = firstClips
+      .map((w) => (w.clips[0]?.completedAt ? (w.clips[0].completedAt.getTime() - w.createdAt.getTime()) / 3_600_000 : null))
       .filter((h): h is number => h !== null && h >= 0).sort((x, y) => x - y);
     const activation = {
       steps: [
-        { step: 'Signed up', workspaces: created }, { step: 'Added a channel', workspaces: withChannel },
+        { step: 'Signed up', workspaces: created }, { step: 'Added a video or channel', workspaces: withSource },
         { step: 'Moments found', workspaces: withMoments }, { step: 'Clip made', workspaces: withClip },
-        { step: 'Clip approved', workspaces: withApproved }, { step: 'Posted', workspaces: withPost },
+        { step: 'Downloaded or posted a clip', workspaces: usedClips },
       ],
-      medianHoursToFirstApprovedClip: hoursToFirst.length ? Math.round(hoursToFirst[Math.floor(hoursToFirst.length / 2)]! * 10) / 10 : null,
+      medianHoursToFirstClip: hoursToFirst.length ? Math.round(hoursToFirst[Math.floor(hoursToFirst.length / 2)]! * 10) / 10 : null,
     };
 
     const journey = await journeyReport(prisma, from);
@@ -743,17 +748,22 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
     if (!ctx) return;
     const now = new Date();
     const dayAgo = new Date(now.getTime() - DAY_MS);
+    const weekAgo = new Date(now.getTime() - 7 * DAY_MS);
     const started = performance.now();
     let databaseOk = true;
     try { await prisma.workerHeartbeat.findFirst({ select: { id: true } }); } catch { databaseOk = false; }
     const databaseMs = Math.round((performance.now() - started) * 10) / 10;
-    const [heartbeats, queue, failedClips, failedPosts, failedVersions, doneClips] = await Promise.all([
+    const [heartbeats, queue, failedClips, failedPosts, failedVersions, doneClips, signIns, locatedSignIns, makingPaused, online] = await Promise.all([
       prisma.workerHeartbeat.findMany({ orderBy: { seenAt: 'desc' }, take: 50, select: { id: true, seenAt: true, activeTasks: true } }),
       queueMetrics(prisma, now),
       prisma.clipJob.count({ where: { executionStatus: { in: ['FAILED', 'TIMED_OUT'] }, updatedAt: { gte: dayAgo } } }),
       prisma.publishPost.count({ where: { status: 'FAILED', updatedAt: { gte: dayAgo } } }),
       prisma.clipVersion.count({ where: { renderStatus: 'FAILED', updatedAt: { gte: dayAgo } } }),
       prisma.clipJob.count({ where: { executionStatus: 'COMPLETED', completedAt: { gte: dayAgo } } }),
+      prisma.session.count({ where: { createdAt: { gte: weekAgo } } }),
+      prisma.session.count({ where: { createdAt: { gte: weekAgo }, country: { not: null } } }),
+      clipMakingPaused(prisma),
+      onlineNow(prisma, now),
     ]);
     const workers = heartbeats.map((w) => ({ id: w.id, seenAt: w.seenAt, activeTasks: w.activeTasks, online: now.getTime() - w.seenAt.getTime() < 5 * 60_000 }));
     const finished = doneClips + failedClips;
@@ -762,6 +772,7 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
       data: {
         at: now.toISOString(),
         uptimeSec: Math.round(process.uptime()),
+        online,
         database: { ok: databaseOk, latencyMs: databaseMs },
         workers: { online: workers.filter((w) => w.online).length, list: workers },
         queue: { waiting: queue.waiting, running: queue.running, oldestWaitSec: queue.oldestWaitSec, advice: queue.advice, lastHour: queue.lastHour, stages: queue.stages },
@@ -773,7 +784,9 @@ export function registerAdminConsoleRoutes(app: FastifyInstance, prisma: PrismaC
         },
         services: { payments: isCreemConfigured(), email: isLiveEmailConfigured(), storage: Boolean(getS3StorageConfig()) },
         disk: await diskSpace().then((disk) => disk && { freeBytes: disk.free, totalBytes: disk.total, minFreeBytes: minFreeDiskBytes() }),
-        location: geoSourceStatus(),
+        // Whether countries really arrive: a source can be switched on and still name none.
+        location: { ...geoSourceStatus(), signIns7d: signIns, located7d: locatedSignIns },
+        clipMakingPaused: makingPaused,
       },
     };
   });
@@ -805,7 +818,7 @@ export async function journeyReport(prisma: PrismaClient, from: Date) {
     select: { workspaceId: true, eventName: true, createdAt: true },
   }));
   const paying = await inChunks(workspaceIds, (chunk) => prisma.workspace.findMany({
-    where: { id: { in: chunk }, planTier: { not: 'FREE' }, subscriptionStatus: { not: 'CANCELLED' } }, select: { id: true },
+    where: { id: { in: chunk }, planTier: { not: 'FREE' }, billingSubscriptionId: { not: null } }, select: { id: true },
   }));
   const of = (name: string) => events.filter((e) => e.eventName === name && e.workspaceId).map((e) => ({ workspaceId: e.workspaceId!, at: e.createdAt }));
   const site = siteJourney(

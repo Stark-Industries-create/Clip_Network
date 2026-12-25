@@ -9,7 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
 import { NOT_AUTOMATIC_MESSAGE } from '../engines/editing/source-automation.js';
-import { failureDetail } from '../services/admin-jobs.js';
+import { failureDetail, JOB_KINDS, JOB_STATES, listJobs } from '../services/admin-jobs.js';
 
 const DB_PATH = join(process.cwd(), 'data', 'test-admin-jobs.db');
 const DB_URL = `file:${DB_PATH.replace(/\\/g, '/')}`;
@@ -124,9 +124,9 @@ describe('Admin job dashboard', () => {
     expect(await find(id)).toMatchObject({ state: 'RUNNING', progress: 'Rendering (try 1 of 3)', canCancel: false });
     expect((await act('RENDER', id, 'cancel')).json().error).toBe('It is running now and cannot be stopped.');
 
-    // A live clip waiting for its replay (lease in the future) shows as waiting, and is not cancellable.
+    // A live clip waiting for its replay (lease in the future) is on hold, not queued, and is not cancellable.
     await prisma.clipJob.update({ where: { id }, data: { renderLeaseAt: new Date(Date.now() + 7 * 60_000) } });
-    expect(await find(id)).toMatchObject({ state: 'WAITING', progress: 'Made live; waiting for the platform to finish the replay', canCancel: false });
+    expect(await find(id)).toMatchObject({ state: 'HELD', progress: 'Made live; waiting for the platform to finish the replay', canCancel: false });
 
     // A clip whose recording was deleted would fail the same way again, so no retry is offered.
     await prisma.clipJob.update({ where: { id }, data: { executionStatus: 'FAILED', renderLeaseAt: null, errorMessage: 'Could not download this section of the recording.',
@@ -145,7 +145,7 @@ describe('Admin job dashboard', () => {
       workspaceId, creatorId, externalVideoId, title: externalVideoId, videoUrl: `https://www.twitch.tv/videos/${externalVideoId}`, ...data,
     } });
     const failed = await make('failed', { detectionStatus: 'SKIPPED', automationError: 'Could not download.' });
-    const waiting = await make('waiting', {});
+    const waiting = await make('waiting', { requestedAt: new Date() });
     const running = await make('running', { analysisStartedAt: new Date(), nextAutomationAttemptAt: new Date(Date.now() + 60_000) });
     const held = await make('held', { detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS' });
 
@@ -162,8 +162,8 @@ describe('Admin job dashboard', () => {
     const finalizing = await make('finalizing', { detectionStatus: 'FINALIZING' });
     const checkedLive = await make('checked-live', { analysisStartedAt: new Date(Date.now() - 39 * 60_000),
       nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationError: 'The broadcast is still live or processing.' });
-    expect(await find(live.id)).toMatchObject({ state: 'WAITING', progress: 'Live now; clipped once the broadcast ends', canCancel: false, canRetry: false });
-    expect(await find(finalizing.id)).toMatchObject({ state: 'WAITING', canCancel: false });
+    expect(await find(live.id)).toMatchObject({ state: 'HELD', progress: 'Live now; clipped once the broadcast ends', canCancel: false, canRetry: false });
+    expect(await find(finalizing.id)).toMatchObject({ state: 'HELD', canCancel: false });
     expect((await find(checkedLive.id)).state).toBe('RETRYING');
 
     expect((await act('ANALYSIS', failed.id, 'retry')).statusCode).toBe(200);
@@ -192,7 +192,7 @@ describe('Admin job dashboard', () => {
       workspaceId, clipJobId: id, socialAccountId: account.json().data.id, idempotencyKey: 'jobs-post-1', platform: 'YOUTUBE_SHORTS',
       captionText: 'Launch', status: 'SCHEDULED', scheduledFor: new Date('2030-01-01T10:00:00.000Z'),
     } });
-    expect(await find(post.id)).toMatchObject({ kind: 'POST', state: 'WAITING', progress: 'Posts at 2030-01-01 10:00 UTC', canCancel: true, canRetry: false });
+    expect(await find(post.id)).toMatchObject({ kind: 'POST', state: 'HELD', progress: 'Posts at 2030-01-01 10:00 UTC', canCancel: true, canRetry: false });
     expect((await act('POST', post.id, 'cancel')).statusCode).toBe(200);
     expect((await prisma.publishPost.findUnique({ where: { id: post.id } }))?.status).toBe('CANCELLED');
     expect((await act('POST', post.id, 'retry')).json().error).toBe('It changed in the meantime. Refresh and try again.');
@@ -207,5 +207,109 @@ describe('Admin job dashboard', () => {
     const sum = Object.values(cancelled.byKind).reduce((n, states) => n + (states.CANCELLED ?? 0), 0);
     expect(sum).toBe(cancelled.counts.CANCELLED);
     expect(Object.keys(posts.byKind)).toEqual(['POST']);
+  });
+
+  it('puts every row in exactly one state, and the counts say the same as the rows', async () => {
+    const now = Date.now();
+    const soon = new Date(now + 10 * 60_000);
+    const past = new Date(now - 60_000);
+    const old = new Date(now - 3 * 86_400_000);
+    const leaving = await prisma.workspace.create({ data: { name: 'Leaving', slug: 'leaving-jobs', deletionScheduledAt: soon } });
+    const watchedChannel = await prisma.creatorAccount.create({ data: { workspaceId, handle: 'seen', displayName: 'Seen', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/seen', autoMonitorEnabled: true } });
+    const leavingChannel = await prisma.creatorAccount.create({ data: { workspaceId: leaving.id, handle: 'left', displayName: 'Left', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/left', autoMonitorEnabled: true } });
+    const parent = await clip('Matrix parent');
+    let n = 0;
+    const video = (data: Record<string, unknown>) => prisma.channelVideo.create({ data: {
+      workspaceId, creatorId, externalVideoId: `matrix-${n += 1}`, title: `Matrix ${n}`, videoUrl: 'https://www.twitch.tv/videos/1', ...data,
+    } as never });
+    // Every status with every mix of the columns the rules read.
+    const reasons = [null, 'Could not download.', 'Skipped. Use this video to clip it.', 'No moment stood out.', 'Stopped by support.', 'Uploading…', NOT_AUTOMATIC_MESSAGE];
+    for (const detectionStatus of ['LIVE', 'FINALIZING', 'DETECTED', 'PROCESSING', 'MOMENTS_READY', 'CLIPPED', 'SKIPPED']) {
+      for (const automationError of reasons) {
+        for (const nextAutomationAttemptAt of [null, past, soon]) {
+          for (const analysisStartedAt of [null, past]) await video({ detectionStatus, automationError, nextAutomationAttemptAt, analysisStartedAt });
+        }
+      }
+    }
+    for (const planHold of ['ANALYSIS_HOURS', 'MORE_CLIPS']) await video({ detectionStatus: 'SKIPPED', planHold, automationError: 'Limit reached.' });
+    for (const automationError of ['Uploading…', 'Could not download.']) await video({ detectionStatus: 'SKIPPED', automationError, detectedAt: old });
+    await video({ requestedAt: past });
+    await video({ clipJobId: parent, automationError: 'x' });
+    await video({ creatorId: watchedChannel.id });
+    await video({ workspaceId: leaving.id, creatorId: leavingChannel.id });
+    const busy = await video({ detectionStatus: 'PROCESSING' });
+
+    const base = await prisma.clipJob.findUniqueOrThrow({ where: { id: parent } });
+    const { id: _id, shareToken: _token, ...copy } = base;
+    const job = (data: Record<string, unknown>) => prisma.clipJob.create({ data: { ...copy, title: 'Matrix clip', ...data } as never });
+    for (const executionStatus of ['PENDING', 'QUEUED', 'RUNNING', 'FAILED', 'TIMED_OUT', 'CANCELLED', 'COMPLETED']) {
+      for (const automationSourceKey of [null, 'sources/matrix']) {
+        for (const renderLeaseAt of [null, old, new Date(now), soon]) {
+          await job({ executionStatus, automationSourceKey, renderLeaseAt, renderAttempts: 1,
+            executionLogsJson: JSON.stringify(renderLeaseAt === old ? ['Attempt 1 failed: x'] : ['Rendering clip']) });
+        }
+      }
+    }
+    await job({ workspaceId: leaving.id, creatorId: leavingChannel.id, executionStatus: 'QUEUED', automationSourceKey: 'sources/leaving' });
+    await job({ executionStatus: 'QUEUED', automationSourceKey: 'sources/busy', sourceVideoId: busy.id });
+
+    let version = 10;
+    for (const renderStatus of ['QUEUED', 'RUNNING', 'FAILED', 'CANCELLED', 'COMPLETED']) {
+      await prisma.clipVersion.create({ data: { workspaceId, clipId: parent, version: version += 1, editSpecJson: '{}', renderStatus, durationSec: 30 } });
+    }
+    const socialAccountId = (await prisma.socialAccount.findFirstOrThrow({ where: { workspaceId } })).id;
+    for (const status of ['SCHEDULED', 'PUBLISHING', 'SUBMITTED', 'FAILED', 'CANCELLED', 'BLOCKED', 'PUBLISHED_LIVE']) {
+      for (const scheduledFor of [null, past, soon]) {
+        await prisma.publishPost.create({ data: { workspaceId, clipJobId: parent, socialAccountId, idempotencyKey: `matrix-${n += 1}`,
+          platform: 'YOUTUBE_SHORTS', captionText: 'x', status, scheduledFor } });
+      }
+    }
+
+    const every = async (filter: Parameters<typeof listJobs>[1]) => {
+      const rows = [];
+      for (let page = 1; ; page += 1) {
+        const data = await listJobs(prisma, { ...filter, page }, now);
+        rows.push(...data.jobs);
+        if (page * data.pageSize >= data.total) return { rows, counts: data.counts, total: data.total };
+      }
+    };
+    for (const kind of JOB_KINDS) {
+      const all = await every({ kind });
+      expect(new Set(all.rows.map((row) => row.id)).size, kind).toBe(all.rows.length);
+      expect(all.rows.length, kind).toBe(all.total);
+      for (const state of JOB_STATES) {
+        const only = await every({ kind, state });
+        // The database's answer holds only rows this program would call the same.
+        expect(only.rows.filter((row) => row.state !== state).map((row) => `${row.title}: ${row.state} ${row.progress}`), `${kind} ${state}`).toEqual([]);
+        expect(only.rows.length, `${kind} ${state}`).toBe(all.counts[state]);
+        expect(all.rows.filter((row) => row.state === state).length, `${kind} ${state} of all`).toBe(all.counts[state]);
+      }
+    }
+    // Nothing a person made is lost between the states: every recording is counted once.
+    expect((await every({ kind: 'ANALYSIS' })).total).toBe(await prisma.channelVideo.count());
+    const waiting = (await every({ kind: 'ANALYSIS', state: 'WAITING' })).rows.map((row) => row.since!);
+    expect(waiting.length).toBeGreaterThan(0);
+    expect(waiting).toEqual([...waiting].sort());
+  });
+
+  it('narrows by workspace, words and days, over every row', async () => {
+    const all = await list('?kind=ANALYSIS');
+    expect((await list(`?kind=ANALYSIS&workspaceId=${workspaceId}`)).counts.HELD).toBeLessThan(all.counts.HELD!);
+    expect((await list('?q=leaving')).jobs.length).toBeGreaterThan(0);
+    expect((await list('?q=no-such-words')).jobs).toEqual([]);
+    expect((await list('?kind=ANALYSIS&state=FAILED&days=1')).counts.FAILED).toBe(all.counts.FAILED! - 1);
+  });
+
+  it('moves waiting work to the front, and nothing that is not waiting', async () => {
+    const recording = await prisma.channelVideo.create({ data: { workspaceId, creatorId, externalVideoId: 'front', title: 'Front', videoUrl: 'https://www.twitch.tv/videos/front', requestedAt: new Date() } });
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { lastServedAt: new Date() } });
+    expect((await act('ANALYSIS', recording.id, 'next')).json().data.detail).toBe('Next in line');
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspaceId } })).lastServedAt).toBeNull();
+    expect((await prisma.channelVideo.findUniqueOrThrow({ where: { id: recording.id } })).nextAutomationAttemptAt!.getTime()).toBeLessThan(Date.now());
+    expect(await prisma.auditLog.findFirst({ where: { action: 'ADMIN_JOB_MOVED_UP', entityId: recording.id } })).not.toBeNull();
+    const failed = (await list('?kind=RENDER&state=FAILED')).jobs[0]!;
+    expect((await act('RENDER', failed.id, 'next')).statusCode).toBe(409);
+    const post = (await list('?kind=POST')).jobs[0]!;
+    expect((await act('POST', post.id, 'next')).json().error).toBe('A post goes out at its own time.');
   });
 });

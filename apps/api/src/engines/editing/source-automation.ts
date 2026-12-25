@@ -755,6 +755,12 @@ export const MAY_ANALYZE = {
   OR: [{ creator: { autoMonitorEnabled: true } }, { requestedAt: { not: null } }],
 } satisfies Prisma.ChannelVideoWhereInput;
 
+/**
+ * Workspaces the worker serves: all but those being deleted. One whose subscription ended is back on Free and is served
+ * like any other Free workspace (effectivePlanFor holds it to Free limits).
+ */
+export const RUNNABLE_WORKSPACE = { deletionScheduledAt: null } satisfies Prisma.WorkspaceWhereInput;
+
 /** Recordings a person pasted, uploaded or asked to search, not ones found by watching a channel. */
 export const ASKED_FOR = { requestedAt: { not: null } } satisfies Prisma.ChannelVideoWhereInput;
 

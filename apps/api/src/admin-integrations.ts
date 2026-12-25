@@ -53,6 +53,8 @@ export function registerAdminIntegrationRoutes(app: FastifyInstance, prisma: Pri
           ready: group.id === 'google-login' ? Boolean(getGoogleLoginConfig())
             : isDirectProvider(group.id) ? Boolean(getDirectConfig(group.id))
             : group.id === 'creem' ? isCreemConfigured() && Boolean(process.env['CREEM_WEBHOOK_SECRET']?.trim())
+            // The sender address has a default, so the key alone is enough to send.
+            : group.id === 'email' ? isLiveEmailConfigured()
             : group.id === 'transcription' ? Boolean(hostedTranscriptionOrNull())
             : group.fields.every((field) => settingSource(field.key) !== 'MISSING'),
           fields: group.fields.map((field) => ({

@@ -1,7 +1,7 @@
 import { hostname } from 'node:os';
 import type { PrismaClient } from '@prisma/client';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS } from '../engines/editing/render-clip.js';
-import { ASKED_FOR, MAY_ANALYZE } from '../engines/editing/source-automation.js';
+import { ASKED_FOR, MAY_ANALYZE, RUNNABLE_WORKSPACE } from '../engines/editing/source-automation.js';
 import { percentile, stageSummary } from './stage-stats.js';
 
 export { percentile, recordDuration, recordStages, resetStageSamples, stageSummary } from './stage-stats.js';
@@ -15,30 +15,35 @@ export { percentile, recordDuration, recordStages, resetStageSamples, stageSumma
 
 const ageSec = (date: Date | null | undefined, now: Date) => (date ? Math.max(0, Math.round((now.getTime() - date.getTime()) / 1000)) : null);
 
+const longest = (a: number | null, b: number | null) => (a === null ? b : b === null ? a : Math.max(a, b));
+
 /** A database snapshot of the work queues (every replica shares it). */
 export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const stale = new Date(now.getTime() - RENDER_LEASE_MS);
-  const analysisWaiting = { clipJobId: null, detectionStatus: 'DETECTED', AND: [MAY_ANALYZE],
+  const analysisWaiting = { clipJobId: null, detectionStatus: 'DETECTED', workspace: RUNNABLE_WORKSPACE, AND: [MAY_ANALYZE],
     OR: [{ nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }] };
-  const renderWaiting = { automationSourceKey: { not: null }, creator: { autoMonitorEnabled: true },
+  const renderWaiting = { automationSourceKey: { not: null }, workspace: RUNNABLE_WORKSPACE,
     OR: [{ executionStatus: 'QUEUED' }, { executionStatus: 'RUNNING', renderLeaseAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] };
-  const versionWaiting = { OR: [{ renderStatus: 'QUEUED' }, { renderStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] };
-  const postsDue = { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null };
+  const versionWaiting = { workspace: RUNNABLE_WORKSPACE, OR: [{ renderStatus: 'QUEUED' }, { renderStatus: 'RUNNING', updatedAt: { lt: stale }, renderAttempts: { lt: MAX_RENDER_ATTEMPTS } }] };
+  const postsDue = { status: 'SCHEDULED', scheduledFor: { lte: now }, externalPostId: null, workspace: RUNNABLE_WORKSPACE };
   const hourAgo = new Date(now.getTime() - 3_600_000);
   const [
-    analysisCount, askedCount, oldestAnalysis, analysisWorkspaces, renderCount, oldestRender, renderWorkspaces,
+    analysisCount, askedCount, oldestAsked, oldestFound, analysisWorkspaces, renderCount, oldestRender, renderWorkspaces,
     versionCount, oldestVersion, postCount, oldestPost,
     analysesRunning, rendersRunning, versionsRunning, heartbeats, rendersDone, analysesDone,
   ] = await Promise.all([
     prisma.channelVideo.count({ where: analysisWaiting }),
     prisma.channelVideo.count({ where: { ...analysisWaiting, AND: [ASKED_FOR] } }),
-    prisma.channelVideo.findFirst({ where: analysisWaiting, orderBy: { detectedAt: 'asc' }, select: { detectedAt: true } }),
+    // The wait of a recording someone asked for starts when they asked, not when it was found on the channel.
+    prisma.channelVideo.findFirst({ where: { ...analysisWaiting, AND: [ASKED_FOR] }, orderBy: { requestedAt: 'asc' }, select: { requestedAt: true } }),
+    prisma.channelVideo.findFirst({ where: { ...analysisWaiting, AND: [MAY_ANALYZE, { requestedAt: null }] }, orderBy: { detectedAt: 'asc' }, select: { detectedAt: true } }),
     prisma.channelVideo.findMany({ where: analysisWaiting, distinct: ['workspaceId'], select: { workspaceId: true }, take: 10_000 }),
     prisma.clipJob.count({ where: renderWaiting }),
-    prisma.clipJob.findFirst({ where: renderWaiting, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
+    // Queued since its last change: a clip tried again days later has not waited all that time.
+    prisma.clipJob.findFirst({ where: renderWaiting, orderBy: { updatedAt: 'asc' }, select: { updatedAt: true } }),
     prisma.clipJob.findMany({ where: renderWaiting, distinct: ['workspaceId'], select: { workspaceId: true }, take: 10_000 }),
     prisma.clipVersion.count({ where: versionWaiting }),
-    prisma.clipVersion.findFirst({ where: versionWaiting, orderBy: { createdAt: 'asc' }, select: { createdAt: true } }),
+    prisma.clipVersion.findFirst({ where: versionWaiting, orderBy: { updatedAt: 'asc' }, select: { updatedAt: true } }),
     prisma.publishPost.count({ where: postsDue }),
     prisma.publishPost.findFirst({ where: postsDue, orderBy: { scheduledFor: 'asc' }, select: { scheduledFor: true } }),
     prisma.channelVideo.count({ where: { analysisStartedAt: { not: null }, nextAutomationAttemptAt: { gt: now } } }),
@@ -52,9 +57,9 @@ export async function queueMetrics(prisma: PrismaClient, now = new Date()) {
   const sortedAnalysis = analysesDone.map((row) => row.analysisMs!).sort((a, b) => a - b);
   const factors = analysesDone.map((row) => row.realtimeFactor).filter((value): value is number => typeof value === 'number');
   const waiting = {
-    analysis: { count: analysisCount, /** Of those, the ones a person asked for. */ asked: askedCount, oldestWaitSec: ageSec(oldestAnalysis?.detectedAt, now), workspaces: analysisWorkspaces.length },
-    render: { count: renderCount, oldestWaitSec: ageSec(oldestRender?.createdAt, now), workspaces: renderWorkspaces.length },
-    versions: { count: versionCount, oldestWaitSec: ageSec(oldestVersion?.createdAt, now) },
+    analysis: { count: analysisCount, /** Of those, the ones a person asked for. */ asked: askedCount, oldestWaitSec: longest(ageSec(oldestAsked?.requestedAt, now), ageSec(oldestFound?.detectedAt, now)), workspaces: analysisWorkspaces.length },
+    render: { count: renderCount, oldestWaitSec: ageSec(oldestRender?.updatedAt, now), workspaces: renderWorkspaces.length },
+    versions: { count: versionCount, oldestWaitSec: ageSec(oldestVersion?.updatedAt, now) },
     scheduledPosts: { count: postCount, oldestWaitSec: ageSec(oldestPost?.scheduledFor, now) },
   };
   const oldestWaitSec = Math.max(0, ...Object.values(waiting).map((kind) => kind.oldestWaitSec ?? 0));

@@ -1,15 +1,17 @@
 'use client';
 
 import React, { Suspense, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { CheckCircle2, RotateCcw, SearchX, XCircle } from 'lucide-react';
+import { ArrowUpToLine, CheckCircle2, RotateCcw, SearchX, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import {
-  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, Segmented, queryString, useAdminData,
+  AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, Pagination, RefreshControl, SearchBox, Section, Segmented, queryString, useAdminData, useDebounced,
 } from '@/components/admin/console/kit';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
+import { formatNumber } from '@/components/admin/console/format';
 import { Select } from '@/components/ui/select';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table';
 import { SplitBar, type SplitPart, type Tone } from '@/components/ui/viz';
@@ -20,6 +22,7 @@ type State = 'WAITING' | 'RUNNING' | 'RETRYING' | 'FAILED' | 'HELD' | 'DONE' | '
 interface Job {
   kind: Kind;
   id: string;
+  workspaceId: string;
   workspaceName: string;
   title: string;
   state: State;
@@ -31,6 +34,9 @@ interface Job {
   updatedAt: string;
   canRetry: boolean;
   canCancel: boolean;
+  canDoNext: boolean;
+  /** Waiting work only: when its wait began. */
+  since: string | null;
   note: string | null;
   speed: JobSpeed | null;
 }
@@ -44,8 +50,13 @@ interface JobSpeed {
 interface JobsPayload {
   jobs: Job[];
   counts: Record<State, number>;
-  /** The same counts per type. Missing from older API builds. */
+  /** The same counts per type. */
   byKind?: Partial<Record<Kind, Record<State, number>>>;
+  page: number;
+  pageSize: number;
+  total: number;
+  /** Rows past this cannot be paged to. */
+  reachable: number;
 }
 
 const STATE_FILL: Record<State, Tone> = {
@@ -76,7 +87,7 @@ function JobMix({ data }: { data: JobsPayload }) {
               <li key={k} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] items-center gap-3 text-sm">
                 <span className="truncate text-muted-foreground">{KIND_LABEL[k]}</span>
                 <SplitBar legend={false} label={`${KIND_LABEL[k]} by status`} parts={stateParts(counts)} />
-                <span className="w-10 text-right font-mono text-xs tabular-nums text-muted-foreground">{sum}</span>
+                <span className="w-10 text-right font-mono text-xs tabular-nums text-muted-foreground">{formatNumber(sum)}</span>
               </li>
             );
           })}
@@ -103,7 +114,7 @@ const KIND_LABEL: Record<Kind, string> = {
 };
 const STATES: { id: State | ''; label: string }[] = [
   { id: '', label: 'All' }, { id: 'FAILED', label: 'Failed' }, { id: 'RETRYING', label: 'Trying again' },
-  { id: 'RUNNING', label: 'In progress' }, { id: 'WAITING', label: 'Waiting' }, { id: 'HELD', label: 'On hold (plan limit)' },
+  { id: 'RUNNING', label: 'In progress' }, { id: 'WAITING', label: 'Waiting' }, { id: 'HELD', label: 'On hold' },
   { id: 'DONE', label: 'Done' }, { id: 'CANCELLED', label: 'Cancelled' },
 ];
 /*
@@ -116,12 +127,28 @@ const MAIN_VIEWS: Array<{ id: Exclude<View, 'OTHER'>; label: string }> = [
 ];
 const OTHER_STATES: State[] = ['RETRYING', 'HELD', 'DONE', 'CANCELLED'];
 const viewOf = (state: State | ''): View => (OTHER_STATES.includes(state as State) ? 'OTHER' : (state as View));
+/** What a status means, where the word alone could mislead. */
+const STATE_HELP: Record<State | '', string> = {
+  '': 'Everything on record. Counts cover all of it, not only this page.',
+  FAILED: 'Gave up. Nothing more happens unless someone tries it again.',
+  RUNNING: 'Being worked on right now.',
+  WAITING: 'Ready to start as soon as a worker is free. Longest wait first.',
+  RETRYING: 'Did not work yet and tries again by itself.',
+  HELD: 'Waits for something other than a worker: a plan, a set time, a broadcast to end, or someone to ask for it.',
+  DONE: 'Finished, including recordings with nothing worth clipping.',
+  CANCELLED: 'Stopped before it finished.',
+};
 const isState = (value: string | null): value is State => STATES.some((option) => option.id === value && value !== '');
 
 const STATE_TONE: Record<State, StatusTone> = {
   FAILED: 'danger', RETRYING: 'warning', HELD: 'warning',
   RUNNING: 'info', WAITING: 'neutral', DONE: 'success', CANCELLED: 'neutral',
 };
+
+type Action = 'retry' | 'cancel' | 'next';
+
+/** "Waited 3 h", in the same steps as `ago`. */
+const waited = (iso: string) => `Waited ${ago(iso).replace(' ago', '').replace('just now', 'under a minute')}`;
 
 function ago(iso: string) {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
@@ -149,16 +176,25 @@ function OperationsConsole() {
   const initial = params?.get('state') ?? null;
   const [state, setState] = useState<State | ''>(isState(initial) ? initial : initial === '' ? '' : 'FAILED');
   const [kind, setKind] = useState<Kind | ''>('');
+  const [days, setDays] = useState(params?.get('days') ?? '');
+  // A workspace's page links here with only its own work.
+  const [workspaceId, setWorkspaceId] = useState(params?.get('workspace') ?? '');
+  const [q, setQ] = useState('');
+  const search = useDebounced(q.trim(), 300);
+  // A new search or filter starts again from the first page.
+  const filterKey = [state, kind, days, workspaceId, search].join('|');
+  const [paging, setPaging] = useState({ key: filterKey, page: 1 });
+  const page = paging.key === filterKey ? paging.page : 1;
   // Busy rows by key, so acting on one row leaves every other row usable.
-  const [busy, setBusy] = useState<ReadonlyMap<string, 'retry' | 'cancel'>>(new Map());
+  const [busy, setBusy] = useState<ReadonlyMap<string, Action>>(new Map());
   const [confirming, setConfirming] = useState<string | null>(null);
   const [bulk, setBulk] = useState<{ done: number; total: number } | null>(null);
 
   // Every 15 seconds while the tab is visible: jobs move on their own.
-  const jobs = useAdminData<JobsPayload>(`/api/v1/admin/jobs${queryString({ state, kind })}`, { refreshMs: 15_000 });
+  const jobs = useAdminData<JobsPayload>(`/api/v1/admin/jobs${queryString({ state, kind, days, workspaceId, q: search, page })}`, { refreshMs: 15_000 });
   const data = jobs.data;
 
-  function mark(key: string, action: 'retry' | 'cancel' | null) {
+  function mark(key: string, action: Action | null) {
     setBusy((prev) => {
       const next = new Map(prev);
       if (action) next.set(key, action); else next.delete(key);
@@ -166,11 +202,11 @@ function OperationsConsole() {
     });
   }
 
-  async function send(job: Job, action: 'retry' | 'cancel') {
+  async function send(job: Job, action: Action) {
     return apiRequest<{ detail: string }>(`/api/v1/admin/jobs/${job.kind}/${job.id}/${action}`, { method: 'POST', token });
   }
 
-  async function act(job: Job, action: 'retry' | 'cancel') {
+  async function act(job: Job, action: Action) {
     const key = jobKey(job);
     if (!token || busy.has(key)) return;
     mark(key, action);
@@ -213,7 +249,7 @@ function OperationsConsole() {
   // Posts stay one at a time: a post the platform did not confirm may already be live, so each needs a look at the
   // account first, and retrying them in bulk could post the same clip twice.
   const retryable = data && state === 'FAILED' ? data.jobs.filter((job) => job.canRetry && job.kind !== 'POST') : [];
-  const viewLabel = (id: Exclude<View, 'OTHER'>, label: string) => (id && data ? `${label} ${data.counts[id]}` : label);
+  const viewLabel = (id: Exclude<View, 'OTHER'>, label: string) => (id && data ? `${label} ${formatNumber(data.counts[id])}` : label);
 
   return (
     <AdminPage
@@ -223,12 +259,12 @@ function OperationsConsole() {
     >
       <Section
         title={STATES.find((option) => option.id === state)?.label === 'All' ? 'All items' : STATES.find((option) => option.id === state)?.label ?? 'Items'}
-        count={data ? data.jobs.length : undefined}
-        description="Counts cover the latest 100 of each type."
+        count={data ? formatNumber(data.total) : undefined}
+        description={STATE_HELP[state]}
         action={retryable.length > 1 || bulk ? (
           <Button size="sm" disabled={Boolean(bulk)} onClick={() => void retryAll(retryable)} aria-live="polite">
             <RotateCcw aria-hidden className="mr-1.5 h-3 w-3" />
-            {bulk ? `Trying again: ${bulk.done} of ${bulk.total} done` : `Try ${retryable.length} again`}
+            {bulk ? `Trying again: ${bulk.done} of ${bulk.total} done` : data && data.total > data.jobs.length ? `Try the ${retryable.length} on this page again` : `Try ${retryable.length} again`}
           </Button>
         ) : undefined}
       >
@@ -252,6 +288,17 @@ function OperationsConsole() {
               </Select>
             )}
           </div>
+          <div className="flex flex-wrap items-center gap-3">
+          <SearchBox value={q} onChange={setQ} placeholder="Title or workspace…" label="Search clip processing" />
+          <label className="flex items-center gap-2 text-xs text-muted-foreground">
+            From
+            <Select className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground" value={days} onChange={(event) => setDays(event.target.value)}>
+              <option value="">Any time</option>
+              <option value="1">Last 24 hours</option>
+              <option value="7">Last 7 days</option>
+              <option value="30">Last 30 days</option>
+            </Select>
+          </label>
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             Type
             <Select className="h-8 rounded-md border border-border bg-background px-2 text-xs text-foreground" value={kind}
@@ -260,7 +307,14 @@ function OperationsConsole() {
               {(Object.keys(KIND_LABEL) as Kind[]).map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
             </Select>
           </label>
+          </div>
         </div>
+        {workspaceId && (
+          <p className="text-xs text-muted-foreground">
+            Only one workspace{data?.jobs[0] ? `: ${data.jobs[0].workspaceName}` : ''}.{' '}
+            <button type="button" className="underline underline-offset-2 hover:text-foreground" onClick={() => setWorkspaceId('')}>Show every workspace</button>
+          </p>
+        )}
 
         <DataBoundary state={jobs} loading={<LoadingPanel label="Loading clip processing" rows={8} />}>
         {(data) => (
@@ -268,12 +322,12 @@ function OperationsConsole() {
           {!state && <JobMix data={data} />}
           <Frame>
             {data.jobs.length === 0 ? (
-              state === 'FAILED' && !kind ? (
+              state === 'FAILED' && !kind && !search && !workspaceId ? (
                 <EmptyState
                   compact
                   icon={CheckCircle2}
                   className="m-4"
-                  title="Nothing has failed"
+                  title={days ? 'Nothing has failed in that time' : 'Nothing has failed'}
                   description="Anything that fails to process shows up here so you can try it again."
                   secondary={{ label: 'Show everything', onClick: () => setState('') }}
                 />
@@ -283,8 +337,8 @@ function OperationsConsole() {
                   icon={SearchX}
                   className="m-4"
                   title="Nothing matches"
-                  description="Nothing has this status and type right now."
-                  action={state || kind ? { label: 'Show everything', onClick: () => { setState(''); setKind(''); } } : undefined}
+                  description="Nothing fits these filters right now."
+                  action={state || kind || days || q || workspaceId ? { label: 'Show everything', onClick: () => { setState(''); setKind(''); setDays(''); setQ(''); setWorkspaceId(''); } } : undefined}
                 />
               )
             ) : (
@@ -310,7 +364,9 @@ function OperationsConsole() {
                             <div className="font-medium">{job.title}</div>
                             <div className="text-xs text-muted-foreground">{KIND_LABEL[job.kind]}<span className="sm:hidden"> · {job.workspaceName}</span></div>
                           </TableCell>
-                          <TableCell className="hidden text-muted-foreground sm:table-cell">{job.workspaceName}</TableCell>
+                          <TableCell className="hidden text-muted-foreground sm:table-cell">
+                            <Link href={`/admin/workspaces?open=${job.workspaceId}`} className="outline-none hover:text-foreground hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring">{job.workspaceName}</Link>
+                          </TableCell>
                           <TableCell className="hidden sm:table-cell"><StatusBadge tone={STATE_TONE[job.state]} size="sm">{STATES.find((s) => s.id === job.state)?.label}</StatusBadge></TableCell>
                           <TableCell className="max-w-sm">
                             <div>{job.progress}{job.attempts !== null && job.maxAttempts !== null && job.state !== 'RUNNING' && job.attempts > 0
@@ -325,7 +381,7 @@ function OperationsConsole() {
                             {job.note && <div className="mt-1 text-xs text-muted-foreground">{job.note}</div>}
                             {job.speed && speedText(job.speed) && <div className="mt-1 text-xs text-muted-foreground tabular-nums">{speedText(job.speed)}</div>}
                           </TableCell>
-                          <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell" title={new Date(job.updatedAt).toLocaleString()}>{ago(job.updatedAt)}</TableCell>
+                          <TableCell className="hidden whitespace-nowrap text-muted-foreground lg:table-cell" title={new Date(job.since ?? job.updatedAt).toLocaleString()}>{job.since ? waited(job.since) : ago(job.updatedAt)}</TableCell>
                           <TableCell>
                             <div className="flex flex-wrap justify-end gap-2">
                               {job.canRetry && confirming === `${key}:retry` ? (
@@ -337,6 +393,11 @@ function OperationsConsole() {
                                 <Button size="sm" variant="outline" disabled={Boolean(rowBusy)}
                                   onClick={() => (job.kind === 'POST' && job.note ? setConfirming(`${key}:retry`) : void act(job, 'retry'))}>
                                   <RotateCcw className="mr-1.5 h-3 w-3" /> {rowBusy === 'retry' ? 'Trying again…' : 'Try again'}
+                                </Button>
+                              )}
+                              {job.canDoNext && confirming !== key && (
+                                <Button size="sm" variant="outline" disabled={Boolean(rowBusy)} title="Starts when a worker is free. Paid workspaces still go first." onClick={() => void act(job, 'next')}>
+                                  <ArrowUpToLine className="mr-1.5 h-3 w-3" /> {rowBusy === 'next' ? 'Moving…' : 'Do next'}
                                 </Button>
                               )}
                               {job.canCancel && (confirming === key ? (
@@ -358,6 +419,8 @@ function OperationsConsole() {
                     })}
                   </TableBody>
                 </Table>
+                <Pagination page={data.page} pageSize={data.pageSize} total={data.reachable} onPage={(next) => setPaging({ key: filterKey, page: next })} />
+                {data.total > data.reachable && <p className="px-4 pb-3 text-xs text-muted-foreground">Only the first {formatNumber(data.reachable)} can be paged through. Search or filter to reach the rest.</p>}
               </div>
             )}
           </Frame>

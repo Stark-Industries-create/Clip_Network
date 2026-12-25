@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { Plug, Receipt, SearchX, Wallet } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { billingSourceLabel, invoiceLabel, planLabel, subscriptionLabel } from '@/components/admin/admin-labels';
+import { billingSourceLabel, invoiceLabel, planLabel, workspaceBillingLabel } from '@/components/admin/admin-labels';
 import {
   AdminPage, CHART, DataBoundary, DataTable, EmptyState, Frame, LoadingPanel, LoadingSheet, Pagination, RefreshControl, Section,
   Segmented, SelectFilter, ShareBar, StatStrip, Td, Th, Toolbar, queryString, toStats, useAdminData,
@@ -16,9 +16,11 @@ interface BillingData {
   summary: {
     mrrUsd: number;
     active: number;
+    /** On a paid plan nobody is charged for. */
+    given: number;
     pastDue: number;
     cancelledLast30d: number;
-    byPlan: Array<{ tier: string; name: string; priceMonthlyUsd: number; active: number; mrrUsd: number }>;
+    byPlan: Array<{ tier: string; name: string; priceMonthlyUsd: number; active: number; given: number; mrrUsd: number }>;
     paymentsConfigured: boolean;
   };
   subscriptions: Array<{
@@ -32,7 +34,9 @@ interface BillingData {
     billingEventAt: string | null;
     createdAt: string;
     mrrUsd: number;
+    given: boolean;
   }>;
+  subscriptionTotal: number;
   payments: {
     items: Array<{
       id: string;
@@ -57,6 +61,7 @@ const SUBSCRIPTION_CAP = 200;
 const SUB_STATUS_OPTIONS = [
   { value: '', label: 'All' },
   { value: 'ACTIVE', label: 'Paid up' },
+  { value: 'GIVEN', label: 'Given' },
   { value: 'PAST_DUE', label: 'Payment overdue' },
   { value: 'CANCELLED', label: 'Cancelled' },
 ];
@@ -97,7 +102,7 @@ export default function AdminBillingPage() {
   return (
     <AdminPage
       title="Billing"
-      description="Monthly revenue at plan prices, who is paying, and every payment that came in."
+      description="What subscriptions bring in, who pays, who was given a plan, and every payment."
       actions={(
         <RefreshControl
           updatedAt={overview.updatedAt}
@@ -115,9 +120,9 @@ export default function AdminBillingPage() {
           <Section
             title="Subscriptions"
             count={subs.data
-              ? subs.data.subscriptions.length >= SUBSCRIPTION_CAP
-                ? `first ${SUBSCRIPTION_CAP} shown`
-                : `${formatNumber(subs.data.subscriptions.length)} workspaces`
+              ? subs.data.subscriptionTotal > SUBSCRIPTION_CAP
+                ? `first ${SUBSCRIPTION_CAP} of ${formatNumber(subs.data.subscriptionTotal)}`
+                : `${formatNumber(subs.data.subscriptionTotal)} ${subs.data.subscriptionTotal === 1 ? 'workspace' : 'workspaces'}`
               : undefined}
           >
             <Toolbar>
@@ -189,15 +194,15 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
 
       <StatStrip
         stats={toStats([
-          { label: 'Value of paid plans', value: formatUsd(summary.mrrUsd), note: 'a month at list price, given plans included' },
-          { label: 'Paying workspaces', value: formatNumber(summary.active), note: 'on a paid plan, given plans included' },
+          { label: 'Monthly recurring revenue', value: formatUsd(summary.mrrUsd), note: 'running subscriptions at list price' },
+          { label: 'Paying workspaces', value: formatNumber(summary.active), note: summary.given ? `${formatNumber(summary.given)} more on a given plan, not charged` : 'with a running subscription' },
           {
             label: 'Payment overdue',
             value: formatNumber(summary.pastDue),
             note: summary.pastDue > 0 ? 'workspaces behind on payment' : 'nobody behind on payment',
             tone: summary.pastDue > 0 ? 'danger' : 'default',
           },
-          { label: 'Cancelled, last 30 days', value: formatNumber(summary.cancelledLast30d), note: 'cancelled payments recorded' },
+          { label: 'Cancelled, last 30 days', value: formatNumber(summary.cancelledLast30d), note: 'subscriptions that ended' },
         ])}
       />
     </Section>
@@ -207,14 +212,15 @@ function Summary({ summary }: { summary: BillingData['summary'] }) {
 function PlansSection({ byPlan }: { byPlan: BillingData['summary']['byPlan'] }) {
   const mrr = byPlan.reduce((sum, row) => sum + row.mrrUsd, 0);
   return (
-    <Section title="Plans" count={formatNumber(byPlan.length)} description="List prices, paid-up workspaces only.">
+    <Section title="Plans" count={formatNumber(byPlan.length)} description="List prices. Given plans bring in nothing.">
       <Frame>
         <DataTable label="Revenue per plan">
           <thead>
             <tr>
               <Th>Plan</Th>
               <Th align="right">Price a month</Th>
-              <Th align="right">Paid up</Th>
+              <Th align="right">Paying</Th>
+              <Th align="right">Given</Th>
               <Th align="right">Monthly value</Th>
               <Th className="w-[24%]">Share of revenue</Th>
             </tr>
@@ -225,6 +231,7 @@ function PlansSection({ byPlan }: { byPlan: BillingData['summary']['byPlan'] }) 
                 <Td className="font-medium">{row.name}</Td>
                 <Td align="right" className="font-mono text-xs">{formatUsd(row.priceMonthlyUsd)}</Td>
                 <Td align="right" className="font-mono text-xs">{formatNumber(row.active)}</Td>
+                <Td align="right" className="font-mono text-xs">{formatNumber(row.given)}</Td>
                 <Td align="right" className="font-mono text-xs">{formatUsd(row.mrrUsd)}</Td>
                 <Td><ShareBar value={row.mrrUsd} total={mrr} color={CHART.good} showPct /></Td>
               </tr>
@@ -275,11 +282,11 @@ function SubscriptionsTable({
       </thead>
       <tbody className="divide-y divide-border">
         {rows.map((s) => {
-          const billing = subscriptionLabel(s.subscriptionStatus);
+          const billing = workspaceBillingLabel(s);
           return (
             <tr key={s.id}>
               <Td>
-                <Link href="/admin/workspaces" className="font-medium outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring">
+                <Link href={`/admin/workspaces?open=${s.id}`} className="font-medium outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring">
                   {s.name}
                 </Link>
                 <div className="text-xs text-muted-foreground">{s.ownerEmail ?? 'No owner'}</div>
@@ -350,7 +357,7 @@ function PaymentsTable({
             return (
               <tr key={p.id}>
                 <Td className="whitespace-nowrap font-mono text-xs text-muted-foreground">{formatDate(p.createdAt)}</Td>
-                <Td className="font-medium">{p.workspace?.name ?? 'Deleted workspace'}</Td>
+                <Td className="font-medium">{p.workspace ? <Link href={`/admin/workspaces?open=${p.workspace.id}`} className="outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring">{p.workspace.name}</Link> : 'Deleted workspace'}</Td>
                 <Td className="whitespace-nowrap">{planLabel(p.planTier)}</Td>
                 <Td align="right" className="whitespace-nowrap font-mono text-xs">{formatMoney(p.amountCents, p.currency)}</Td>
                 <Td><StatusBadge tone={st.tone} size="sm">{st.label}</StatusBadge></Td>

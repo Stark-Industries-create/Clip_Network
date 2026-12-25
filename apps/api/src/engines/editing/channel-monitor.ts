@@ -22,9 +22,11 @@ export function shortFormMessage(durationSec: number | null | undefined) {
   return `This ${length}video is already short-form, so it was not clipped automatically. Use "Find moments" to clip it, or turn on "Clip Shorts" for this channel.`;
 }
 
+export const SKIPPED_SHORT_TEXT = 'is already short-form, so it was not clipped automatically';
+
 /** Whether a stopped recording was a Short skipped on purpose (shortFormMessage), not one that went wrong. */
 export function isSkippedShort(automationError: string | null | undefined) {
-  return typeof automationError === 'string' && automationError.includes('is already short-form, so it was not clipped automatically');
+  return typeof automationError === 'string' && automationError.includes(SKIPPED_SHORT_TEXT);
 }
 
 /** The kind stored for a listed video: what the listing says, or else its live state and length. */

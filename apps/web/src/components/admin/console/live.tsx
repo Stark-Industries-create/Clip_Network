@@ -53,10 +53,20 @@ export function LocationNote({ data }: { data: GlobeData }) {
       </p>
     );
   }
+  if (coverage.events && !coverage.located) {
+    return (
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        None of the {formatNumber(coverage.events)} events in this period has a country: no country header arrives with visits
+        {sources.rangeFileLoaded ? ' and the IP range file did not match them' : ', and there is no IP range file on the server'}. The counts and the
+        list are complete; only the map is empty. See{' '}
+        <Link href="/admin/health" className="underline underline-offset-2 hover:text-foreground">System health</Link>.
+      </p>
+    );
+  }
   if (coverage.events && coverage.located < coverage.events) {
     return (
       <p className="font-mono text-xs text-muted-foreground">
-        {formatNumber(coverage.located)} of {formatNumber(coverage.events)} events have a country. Sign-ins from before locations were recorded have none.
+        {formatNumber(coverage.located)} of {formatNumber(coverage.events)} events have a country. The rest are in the counts and the list, not on the map.
       </p>
     );
   }

@@ -3,6 +3,7 @@ import { postingPaused } from '../../services/posting-pause.js';
 import type { PrismaClient } from '@prisma/client';
 import { planFor } from '@clip-network/shared';
 import { automationAllowed, ensureCurrentBillingPeriod } from '../../billing-period.js';
+import { clipMakingPaused } from '../../services/clip-making-pause.js';
 import { ensureRoutePosts } from './publish-clip.js';
 import { liveClippingConfig } from '../editing/live-windows.js';
 
@@ -155,7 +156,8 @@ export async function getPipelineStatus(prisma: PrismaClient, workspaceId: strin
     }];
   });
 
-  const workerOnline = Boolean(heartbeat && now - heartbeat.seenAt.getTime() < WORKER_STALE_MS);
+  // Clip making paused by staff reads the same to a customer: nothing is being made, and it resumes on its own.
+  const workerOnline = Boolean(heartbeat && now - heartbeat.seenAt.getTime() < WORKER_STALE_MS) && !await clipMakingPaused(prisma);
   // Paused: every channel's automatic clipping is off (the workspace-wide pause, or each one by hand).
   const [channels, watched] = await Promise.all([
     prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' }, removedAt: null } }),

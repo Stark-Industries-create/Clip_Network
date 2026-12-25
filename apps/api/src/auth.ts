@@ -10,6 +10,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { promisify } from 'node:util';
 import type { FastifyRequest, FastifyReply } from 'fastify';
+import { markSeen } from './services/presence.js';
 import type { PrismaClient } from '@prisma/client';
 import type { SystemRole, WorkspaceRole } from '@clip-network/shared';
 import { roleCan, type Permission } from './permissions.js';
@@ -338,6 +339,7 @@ export async function resolveAuthContext(
       : session.user.memberships[0];
 
     if (!membership) return null;
+    markSeen(prisma, session.user.id);
 
     return {
       userId: session.user.id,

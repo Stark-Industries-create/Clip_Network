@@ -165,7 +165,7 @@ function Composer({ reach, onSaved }: { reach: Record<Audience, number>; onSaved
                   </optgroup>
                 ))}
               </Select>
-              <p className="font-mono text-xs text-muted-foreground">{formatNumber(reach[audience] ?? 0)} {(reach[audience] ?? 0) === 1 ? 'workspace' : 'workspaces'} today</p>
+              <p className="font-mono text-xs text-muted-foreground">{formatNumber(reach[audience] ?? 0)} {(reach[audience] ?? 0) === 1 ? 'workspace' : 'workspaces'} today, without those being deleted</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="msg-goal" className="block">It worked when they</Label>

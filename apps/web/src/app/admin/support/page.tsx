@@ -6,6 +6,7 @@ import { StatusBadge } from '@/components/ui/status-badge';
 import {
   AdminPage, DataBoundary, EmptyState, Frame, LoadingPanel, RefreshControl, Section, StatStrip, toStats, useAdminData,
 } from '@/components/admin/console/kit';
+import { ClipRemovalPanel } from '@/components/admin/console/ClipRemovalPanel';
 import { formatNumber, timeAgo } from '@/components/admin/console/format';
 import { SplitBar } from '@/components/ui/viz';
 import { planLabel, priorityLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
@@ -124,7 +125,7 @@ export default function AdminSupportPage() {
         const oldest = waiting.reduce<string | null>((min, t) => (!min || t.createdAt < min ? t.createdAt : min), null);
         return (
           <>
-            <Section title="At a glance" description={`The latest ${formatNumber(tickets.length)} requests.`}>
+            <Section title="At a glance" description={tickets.length >= 100 ? `The latest ${formatNumber(tickets.length)} requests.` : undefined}>
               <div className="space-y-4">
                 <StatStrip
                   stats={toStats([
@@ -163,6 +164,7 @@ export default function AdminSupportPage() {
         );
       }}
       </DataBoundary>
+      {state.status !== 'forbidden' && <ClipRemovalPanel />}
     </AdminPage>
   );
 }

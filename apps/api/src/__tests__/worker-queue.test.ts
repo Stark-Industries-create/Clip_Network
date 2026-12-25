@@ -209,12 +209,15 @@ describe('Worker queue across replicas', () => {
   });
 
   it('reports queue depth, oldest wait and advice', async () => {
-    await workspaceWithClips('metrics', 'PRO', 2);
+    const { clips } = await workspaceWithClips('metrics', 'PRO', 2);
+    // A wait starts when the clip was queued (its last change), not when it was first made.
+    await prisma.clipJob.update({ where: { id: clips[0]!.id }, data: { createdAt: new Date(Date.now() - 90 * 3_600_000), updatedAt: new Date(Date.now() - 60_000) } });
     await prisma.workerHeartbeat.upsert({ where: { id: 'test-worker' }, update: { seenAt: new Date(), activeTasks: 2 },
       create: { id: 'test-worker', seenAt: new Date(), activeTasks: 2 } });
     const metrics = await queueMetrics(prisma);
     expect(metrics.waiting.render.count).toBeGreaterThanOrEqual(2);
-    expect(metrics.waiting.render.oldestWaitSec).toBeGreaterThanOrEqual(1);
+    expect(metrics.waiting.render.oldestWaitSec).toBeGreaterThanOrEqual(60);
+    expect(metrics.waiting.render.oldestWaitSec).toBeLessThan(3_600);
     expect(metrics.workers.replicas).toBeGreaterThanOrEqual(1);
     expect(queueAdvice(0, 0, 0)).toMatch(/stopped/);
     expect(queueAdvice(20 * 60, 5, 2)).toMatch(/Check the server CPU first/);

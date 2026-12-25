@@ -40,6 +40,7 @@ interface PlanRow {
   clipsUsed: number;
   clipLimit: number;
   usagePct: number;
+  given?: number;
 }
 interface AnalyticsData {
   range: { days: number; from: string; to: string };
@@ -60,7 +61,7 @@ interface AnalyticsData {
   signupCountries: Array<{ code: string; count: number }>;
   activation?: {
     steps: Array<{ step: string; workspaces: number }>;
-    medianHoursToFirstApprovedClip: number | null;
+    medianHoursToFirstClip: number | null;
   };
   cancelReasons?: Array<{ reason: string; count: number }>;
   cancelNotes?: Array<{ date: string; planTier: string | null; reason: string; note: string }>;
@@ -105,7 +106,11 @@ const isView = (value: string | null): value is View => VIEWS.some((v) => v.valu
 const CHART_HEIGHT = 220;
 
 /** "PRICING_VIEWED", "pricing_viewed" or "pricingViewed" as "Pricing viewed". */
+const EVENT_LABEL: Record<string, string> = { '/': 'Opened the home page', register: 'Opened sign-up', login: 'Opened sign-in', pricing: 'Opened pricing' };
+
 function plainEvent(value: string) {
+  const known = EVENT_LABEL[value] ?? EVENT_LABEL[value.replace(/^\//, '')];
+  if (known) return known;
   if (/^[A-Za-z0-9_]+$/.test(value) && value.includes('_')) return humanize(value.toUpperCase());
   if (/^[A-Z0-9]+$/.test(value)) return humanize(value);
   const spaced = value.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
@@ -204,7 +209,7 @@ function Analytics() {
   return (
     <AdminPage
       title="Analytics"
-      description="Counted from what the database has recorded. Nothing is estimated."
+      description="Counted from what the app recorded. Some steps were only recorded from the day they were added."
       actions={(
         <>
           <Segmented label="Period" value={days} options={RANGES} onChange={setDays} />
@@ -323,8 +328,7 @@ function RevenueView({ data, kpis, period }: ViewProps) {
             <ChartEmpty
               icon={CreditCard}
               title="No payments in this period"
-              description="Payments show here once Creem is connected and customers pay. Nothing is estimated."
-              action={{ label: 'Open connected services', href: '/admin/integrations' }}
+              description="Each payment shows here once a customer pays."
             />
           ) : <TrendArea data={series} field="revenueCents" name="Collected" money running color={CHART.good} />}
         </Panel>
@@ -350,7 +354,7 @@ function RevenueView({ data, kpis, period }: ViewProps) {
           />
         </Panel>
       </div>
-      <Section title="Plan use" count={anyPlans ? formatNumber(data.plans.length) : undefined} description="All workspaces today · monthly value at list price">
+      <Section title="Plan use" count={anyPlans ? formatNumber(data.plans.length) : undefined} description="All workspaces today. Paying means a running subscription; monthly value is what those bring in at list price.">
       <Frame>
         {!anyPlans ? (
           <ChartEmpty icon={BarChart3} title="No workspaces yet" description="Each plan's workspaces and clip use show here once people sign up." />
@@ -360,7 +364,8 @@ function RevenueView({ data, kpis, period }: ViewProps) {
               <tr>
                 <Th>Plan</Th>
                 <Th align="right">Workspaces</Th>
-                <Th align="right">Paid up</Th>
+                <Th align="right">Paying</Th>
+                <Th align="right">Given</Th>
                 <Th align="right">Monthly value</Th>
                 <Th>Clips used this period</Th>
               </tr>
@@ -371,6 +376,7 @@ function RevenueView({ data, kpis, period }: ViewProps) {
                   <Td className="font-medium">{plan.name || planLabel(plan.tier)}</Td>
                   <Td align="right" className="font-mono text-[13px]">{formatNumber(plan.workspaces)}</Td>
                   <Td align="right" className="font-mono text-[13px]">{formatNumber(plan.active)}</Td>
+                  <Td align="right" className="font-mono text-[13px]">{formatNumber(plan.given ?? 0)}</Td>
                   <Td align="right" className="font-mono text-[13px]">{formatUsd(plan.mrrUsd)}</Td>
                   <Td><UsageBar used={plan.clipsUsed} limit={plan.clipLimit} pct={plan.usagePct} /></Td>
                 </tr>
@@ -439,17 +445,17 @@ function ServiceView({ data, kpis, period }: ViewProps) {
   );
 }
 
-/** How far the workspaces created in the period got toward their first post, as a share of those that signed up. */
+/** How far the workspaces created in the period got toward using their first clip, as a share of those that signed up. */
 function ActivationPanel({ activation, period }: { activation: AnalyticsData['activation']; period: string }) {
   if (!activation) return null;
   const base = activation.steps[0]?.workspaces ?? 0;
-  const median = activation.medianHoursToFirstApprovedClip;
-  const meta = `Workspaces created · ${period.toLowerCase()}${median !== null ? ` · median ${median} h to first approved clip` : ''}`;
+  const median = activation.medianHoursToFirstClip;
+  const meta = `Workspaces created · ${period.toLowerCase()}${median !== null ? ` · median ${median} h to the first finished clip` : ''}`;
   return (
     <Section title="Activation" description={meta}>
     <Frame>
       {base === 0 ? (
-        <ChartEmpty icon={UserPlus} title="No new workspaces in this period" description="Each step toward a first post shows here once people sign up." />
+        <ChartEmpty icon={UserPlus} title="No new workspaces in this period" description="Each step toward using a first clip shows here once people sign up." />
       ) : (
         <FunnelFigure label="Activation" steps={activation.steps.map((row) => ({ step: row.step, count: row.workspaces }))} />
       )}

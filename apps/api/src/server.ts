@@ -96,6 +96,8 @@ import { registerSuperAdminControlCenterRoutes } from './admin-routes.js';
 import { refreshPlatformSettings } from './platform-settings.js';
 import { registerAdminIntegrationRoutes } from './admin-integrations.js';
 import { registerAdminConsoleRoutes } from './admin-console-routes.js';
+import { registerAdminControlRoutes } from './admin-control-routes.js';
+import { newConfirmationLink, newPasswordResetLink } from './services/account-links.js';
 import { registerAdminEmailRoutes } from './admin-email-routes.js';
 import { registerEmailLinkRoutes } from './services/email-links.js';
 import { registerMarketingRoutes } from './marketing-routes.js';
@@ -785,22 +787,8 @@ export function buildServer(prisma: PrismaClient, options: {
     });
     let devResetToken: string | undefined;
     if (user) {
-      const rawToken = generateOpaqueToken(24);
-      await prisma.user.update({
-        where: { id: user.id },
-        data: {
-          passwordResetToken: sha256Hex(rawToken),
-          passwordResetExpiresAt: new Date(Date.now() + 60 * 60 * 1000),
-        },
-      });
-      if (exposeDevTokens) devResetToken = rawToken;
-      const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
-      void sendTransactionalEmail({
-        to: user.email,
-        kind: 'PASSWORD_RESET',
-        recipientName: user.name,
-        actionUrl: `${publicAppUrl}/reset-password?token=${encodeURIComponent(rawToken)}`,
-      });
+      const { token } = await newPasswordResetLink(prisma, user);
+      if (exposeDevTokens) devResetToken = token;
     }
     return {
       success: true,
@@ -1606,60 +1594,6 @@ export function buildServer(prisma: PrismaClient, options: {
   // 10. Super-Admin Dashboard (SUPER_ADMIN only -> 403 for normal users)
   // ============================================================================
 
-  app.get('/api/v1/admin/overview', async (request, reply) => {
-    const ctx = await requireSuperAdmin(prisma, request, reply);
-    if (!ctx) return;
-
-    const [users, workspaces, clipsCount, invoices, tickets] = await Promise.all([
-      prisma.user.findMany({
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          systemRole: true,
-          status: true,
-          emailVerifiedAt: true,
-          onboardingCompleted: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: 'desc' },
-        take: 50,
-      }),
-      prisma.workspace.findMany({
-        include: { _count: { select: { clips: true, creators: true, members: true } } },
-        orderBy: { createdAt: 'desc' },
-        take: 50,
-      }),
-      prisma.clipJob.count(),
-      prisma.subscriptionInvoice.findMany({
-        where: { status: 'PAID' },
-        select: { amountCents: true },
-      }),
-      prisma.supportTicket.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 20,
-      }),
-    ]);
-
-    const totalRevenueCents = invoices.reduce((acc, inv) => acc + inv.amountCents, 0);
-
-    return {
-      success: true,
-      data: {
-        totals: {
-          users: users.length,
-          workspaces: workspaces.length,
-          clipsExecuted: clipsCount,
-          totalRevenueUsd: Math.round(totalRevenueCents) / 100,
-          openTickets: tickets.filter((t) => t.status === 'OPEN').length,
-        },
-        users,
-        workspaces,
-        tickets,
-      },
-    };
-  });
-
   app.patch('/api/v1/admin/users/:userId/status', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
@@ -1691,19 +1625,7 @@ export function buildServer(prisma: PrismaClient, options: {
       return { success: true, data: { emailVerified: true, message: 'Email is already verified.' } };
     }
     if (await rateLimited(reply, [[emailSendLimiter, `resend-verification:${ctx.userId}`]])) return;
-    const rawToken = generateOpaqueToken(24);
-    await prisma.user.update({
-      where: { id: ctx.userId },
-      data: { emailVerificationToken: sha256Hex(rawToken) },
-    });
-    // The new link has to reach the person: issuing it without an email left "resend" doing nothing in production.
-    const publicAppUrl = process.env['PUBLIC_APP_URL']?.trim() || 'http://localhost:3100';
-    void sendTransactionalEmail({
-      to: ctx.email,
-      kind: 'VERIFY_EMAIL',
-      recipientName: ctx.name,
-      actionUrl: `${publicAppUrl}/verify-email?token=${encodeURIComponent(rawToken)}`,
-    });
+    const { token: rawToken } = await newConfirmationLink(prisma, { id: ctx.userId, email: ctx.email, name: ctx.name });
     return {
       success: true,
       data: {
@@ -2134,25 +2056,13 @@ export function buildServer(prisma: PrismaClient, options: {
     return { success: true, data: parsed.data };
   });
 
-  app.get('/api/v1/admin/funnel', async (request, reply) => {
-    const ctx = await requireSuperAdmin(prisma, request, reply);
-    if (!ctx) return;
-    const events = await prisma.conversionEvent.groupBy({
-      by: ['eventName'],
-      _count: { eventName: true },
-    });
-    return {
-      success: true,
-      data: events.map((e) => ({ eventName: e.eventName, count: e._count.eventName })),
-    };
-  });
-
   registerSuperAdminControlCenterRoutes(app, prisma, {
     logAudit,
     executePublishPost,
   });
   registerAdminIntegrationRoutes(app, prisma, logAudit);
   registerAdminConsoleRoutes(app, prisma, { logAudit, executePublishPost });
+  registerAdminControlRoutes(app, prisma, { logAudit });
   registerAdminEmailRoutes(app, prisma, { logAudit });
   registerEmailLinkRoutes(app, prisma);
   registerMarketingRoutes(app, prisma, { logAudit });

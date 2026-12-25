@@ -8,7 +8,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
-import { deviceLabel, emptySeries, listPriceMrr, netByCurrency } from '../admin-console-routes.js';
+import { deviceLabel, emptySeries, netByCurrency } from '../admin-console-routes.js';
+import { isGiven, isPaying, recurringUsd } from '../services/paying.js';
 import {
   countryFromRequest, isNonPublicIp, lookupIpCountry, normalizeCountry, parseIpv6, parseRangeFile, resetGeoCache,
 } from '../services/geo-country.js';
@@ -136,8 +137,8 @@ describe('Admin console API', () => {
   it('overview counts real rows: list-price MRR, revenue per currency, sign-ups, workspaces and failures', async () => {
     const data = await get('/api/v1/admin/console/overview?days=30');
     expect(data.range.days).toBe(30);
-    expect(data.revenue.mrrUsd).toBe(99); // PRO active; the past-due STARTER does not count
-    expect(data.revenue.payingWorkspaces).toBe(1);
+    expect(data.revenue.mrrUsd).toBe(0); // PRO without a subscription was given, and the past-due STARTER does not count
+    expect(data.revenue.payingWorkspaces).toBe(0);
     expect(data.revenue.pastDueWorkspaces).toBe(1);
     expect(data.revenue.collected).toEqual([{ currency: 'USD', cents: 15_800 }, { currency: 'EUR', cents: 2500 }]);
     expect(data.revenue.failedPayments).toBe(1);
@@ -214,9 +215,18 @@ describe('Admin console API', () => {
     expect((await get('/api/v1/admin/console/workspaces?plan=PRO')).items.map((w: { id: string }) => w.id)).toEqual([workspaceId]);
     expect((await get('/api/v1/admin/console/workspaces?status=PAST_DUE')).items.map((w: { id: string }) => w.id)).toEqual([secondWorkspaceId]);
 
+    // A paid plan without a subscription was given: it brings in nothing and has its own filter.
+    expect(await get(`/api/v1/admin/console/workspaces/${workspaceId}`)).toMatchObject({ mrrUsd: 0, given: true });
+    expect((await get('/api/v1/admin/console/workspaces?status=GIVEN')).items.map((w: { id: string }) => w.id)).toEqual([workspaceId]);
+    expect((await get('/api/v1/admin/console/workspaces?status=ACTIVE')).items).toEqual([]);
+    const before = await get('/api/v1/admin/console/billing');
+    expect(before.summary).toMatchObject({ mrrUsd: 0, active: 0, given: 1 });
+    expect(before.subscriptions.find((s: { id: string }) => s.id === workspaceId)).toMatchObject({ given: true, mrrUsd: 0 });
+    expect((await get(`/api/v1/admin/console/users/${ownerId}`)).workspaces[0]).toMatchObject({ given: true });
+
     await prisma.workspace.update({ where: { id: workspaceId }, data: { billingCustomerId: 'ctm_secret', billingSubscriptionId: 'sub_secret' } });
     const detail = await get(`/api/v1/admin/console/workspaces/${workspaceId}`);
-    expect(detail).toMatchObject({ id: workspaceId, mrrUsd: 99, hasBillingCustomer: true, hasBillingSubscription: true });
+    expect(detail).toMatchObject({ id: workspaceId, mrrUsd: 99, hasBillingCustomer: true, hasBillingSubscription: true, given: false });
     expect(detail.members[0]).toMatchObject({ email: 'owner@console.test', role: 'OWNER' });
     expect(detail.invoices).toHaveLength(2);
     expect(JSON.stringify(detail)).not.toContain('ctm_secret');
@@ -225,7 +235,8 @@ describe('Admin console API', () => {
 
   it('billing: subscriptions with problems, plan summary and payment pages with a status filter', async () => {
     const data = await get('/api/v1/admin/console/billing');
-    expect(data.summary).toMatchObject({ mrrUsd: 99, active: 1, pastDue: 1, paymentsConfigured: false });
+    expect(data.subscriptionTotal).toBe(2);
+    expect(data.summary).toMatchObject({ mrrUsd: 99, active: 1, given: 0, pastDue: 1, paymentsConfigured: false });
     expect(data.summary.byPlan.find((p: { tier: string }) => p.tier === 'PRO')).toMatchObject({ active: 1, mrrUsd: 99 });
     expect(data.subscriptions.map((s: { id: string }) => s.id).sort()).toEqual([workspaceId, secondWorkspaceId].sort());
     expect(data.payments.total).toBe(4);
@@ -334,8 +345,11 @@ describe('Admin console API', () => {
     expect(lookupIpCountry('5.0.0.3', null)).toBeNull();
   });
 
-  it('pure helpers: list-price MRR, net revenue, series days, device labels', () => {
-    expect(listPriceMrr([{ planTier: 'PRO', subscriptionStatus: 'ACTIVE' }, { planTier: 'PRO', subscriptionStatus: 'CANCELLED' }, { planTier: 'FREE', subscriptionStatus: 'ACTIVE' }])).toBe(99);
+  it('pure helpers: recurring revenue, net revenue, series days, device labels', () => {
+    const paying = { planTier: 'PRO', subscriptionStatus: 'ACTIVE', billingSubscriptionId: 'sub_1' };
+    const given = { ...paying, billingSubscriptionId: null };
+    expect(recurringUsd([paying, given, { ...paying, subscriptionStatus: 'CANCELLED' }, { ...given, planTier: 'FREE' }])).toBe(99);
+    expect([isPaying(paying), isGiven(paying), isPaying(given), isGiven(given), isGiven({ ...given, planTier: 'FREE' })]).toEqual([true, false, false, true, false]);
     expect(netByCurrency([
       { status: 'PAID', amountCents: 1000, currency: 'USD' }, { status: 'REFUNDED', amountCents: 400, currency: 'USD' }, { status: 'FAILED', amountCents: 999, currency: 'USD' },
     ])).toEqual([{ currency: 'USD', cents: 600 }]);

@@ -14,7 +14,7 @@ import {
   dayLabel, formatDuration, formatNumber, percentChange,
 } from '@/components/admin/console/format';
 import { TrendArea } from '@/components/admin/console/figures';
-import { OverviewKpis, WithTrend, type Kpis } from '@/components/admin/console/kpis';
+import { OverviewKpis, WithTrend, type Kpis, type OnlineCount } from '@/components/admin/console/kpis';
 import { StatusBadge, type StatusTone } from '@/components/ui/status-badge';
 import { planLabel } from '@/components/admin/admin-labels';
 import { cn } from '@/lib/utils';
@@ -28,6 +28,8 @@ interface Overview {
     failedPayments: number; paymentsConfigured: boolean;
   };
   signups: { current: number; previous: number; totalUsers: number };
+  /** Missing from an API older than this page. */
+  online?: OnlineCount;
   activeUsers: { last24h: number; last7d: number; last30d: number };
   workspaces: { total: number; newInRange: number };
   clips: { rendered: number; renderedBefore: number };
@@ -37,11 +39,12 @@ interface Overview {
   series: Array<{ date: string; signups: number; revenueCents: number; clips: number; failed: number }>;
 }
 
-/** Only the counts of GET /api/v1/admin/jobs?state=FAILED: the same current-state figure Clip processing shows. */
+/** Only the counts of GET /api/v1/admin/jobs?state=FAILED&days=7: what failed in the last week and still is. */
 interface FailedNow { counts: { FAILED: number } }
 
 interface Watch {
-  watchlist: Array<{ workspaceId: string; workspaceName: string; ownerEmail: string; planTier: string; quotaPct: number; signal: string }>;
+  total: number;
+  watchlist: Array<{ workspaceId: string; workspaceName: string; ownerEmail: string | null; planTier: string; quotaPct: number; signal: string }>;
 }
 
 const RANGES = [
@@ -69,9 +72,9 @@ function attentionItems(data: Overview, failedNow: number | null, recordings: Kp
   if (revenue.failedPayments) items.push({ text: `${plural(revenue.failedPayments, 'payment', 'payments')} failed in this period`, href: '/admin/subscriptions', tone: 'danger' });
   if (support.urgent) items.push({ text: `${plural(support.urgent, 'urgent support request is', 'urgent support requests are')} open`, href: '/admin/support', tone: 'danger' });
   if (queue.workers === 0 && queue.waiting > 0) items.push({ text: `No workers are running and ${plural(queue.waiting, 'job is', 'jobs are')} waiting`, href: '/admin/health', tone: 'danger' });
-  if ((queue.oldestWaitSec ?? 0) >= 900) items.push({ text: `The oldest job has waited ${formatDuration(queue.oldestWaitSec)}`, href: '/admin/operations', tone: 'warning' });
+  if ((queue.oldestWaitSec ?? 0) >= 900) items.push({ text: `The oldest job has waited ${formatDuration(queue.oldestWaitSec)}`, href: '/admin/operations?state=WAITING', tone: 'warning' });
   if (recordings?.trend === 'GROWING') items.push({ text: `Recordings arrive faster than they are checked: ${formatNumber(recordings.found24h)} found and ${formatNumber(recordings.checked24h)} checked in 24 hours`, href: '/admin/analytics?view=service', tone: 'warning' });
-  if (failedNow) items.push({ text: `${plural(failedNow, 'job has', 'jobs have')} failed and not been tried again`, href: '/admin/operations?state=FAILED', tone: 'warning' });
+  if (failedNow) items.push({ text: `${plural(failedNow, 'job has', 'jobs have')} failed in the last 7 days and not gone through since`, href: '/admin/operations?state=FAILED&days=7', tone: 'warning' });
   if (support.open && !support.urgent) items.push({ text: `${plural(support.open, 'support request is', 'support requests are')} open`, href: '/admin/support', tone: 'warning' });
   return items;
 }
@@ -98,8 +101,8 @@ export default function AdminOverviewPage() {
   const overview = useAdminData<Overview>(`/api/v1/admin/console/overview${queryString({ days })}`, { refreshMs: 60_000 });
   const kpis = useAdminData<Kpis>(`/api/v1/admin/console/kpis${queryString({ days })}`, { refreshMs: 120_000 });
   const globe = useAdminData<GlobeData>('/api/v1/admin/console/globe?hours=24', { refreshMs: 30_000 });
-  const watch = useAdminData<Watch>('/api/v1/admin/control-center');
-  const failedNow = useAdminData<FailedNow>('/api/v1/admin/jobs?state=FAILED', { refreshMs: 60_000 });
+  const watch = useAdminData<Watch>('/api/v1/admin/watchlist');
+  const failedNow = useAdminData<FailedNow>('/api/v1/admin/jobs?state=FAILED&days=7', { refreshMs: 60_000 });
   const pulses = useMemo(() => (globe.data ? toPulses(globe.data.recent) : []), [globe.data]);
 
   return (
@@ -154,6 +157,7 @@ export default function AdminOverviewPage() {
                 {(k) => (
                   <OverviewKpis
                     kpis={k}
+                    online={data.online}
                     signups={{ label: 'Sign-ups', value: <WithTrend value={formatNumber(data.signups.current)} points={data.series.map((p) => p.signups)} label="Sign-ups per day" />, change: percentChange(data.signups.current, data.signups.previous), note: `· ${formatNumber(data.signups.totalUsers)} people in all`, href: '/admin/users' }}
                   />
                 )}
@@ -163,7 +167,7 @@ export default function AdminOverviewPage() {
               {overview.status === 'ready' && (!watch.data || watch.data.watchlist.length > 0) && (
                 <Section
                   title="Workspaces to watch"
-                  count={watch.data ? formatNumber(watch.data.watchlist.length) : undefined}
+                  count={watch.data ? (watch.data.total > 5 ? `5 of ${formatNumber(watch.data.total)}` : formatNumber(watch.data.total)) : undefined}
                   description="Overdue, cancelled or near their clip limit."
                 >
                   <DataBoundary state={watch} loading={<LoadingPanel rows={3} />}>
@@ -176,7 +180,10 @@ export default function AdminOverviewPage() {
                               const signal = WATCH_SIGNAL[row.signal] ?? { label: row.signal, tone: 'neutral' as StatusTone };
                               return (
                                 <tr key={row.workspaceId}>
-                                  <Td><span className="font-medium">{row.workspaceName}</span><span className="block text-xs text-muted-foreground">{row.ownerEmail}</span></Td>
+                                  <Td>
+                                    <Link href={`/admin/workspaces?open=${row.workspaceId}`} className="font-medium outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring">{row.workspaceName}</Link>
+                                    <span className="block text-xs text-muted-foreground">{row.ownerEmail ?? 'No owner'}</span>
+                                  </Td>
                                   <Td>{planLabel(row.planTier)}</Td>
                                   <Td><StatusBadge tone={signal.tone} size="sm">{signal.label}</StatusBadge></Td>
                                   <Td align="right" className="font-mono">{Math.round(row.quotaPct)}%</Td>

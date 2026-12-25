@@ -183,7 +183,8 @@ export function engagementKpis(workspaces: readonly NewWorkspace[], activity: re
   return {
     active24h: daily[0]!,
     active7d: activeCount(activity, ago(7), end),
-    active7dBefore: activeCount(activity, ago(14), ago(7)),
+    /** Null when the first recorded use is younger than that week: part of a week is nothing to compare with. */
+    active7dBefore: activity.some((row) => row.at < ago(14)) ? activeCount(activity, ago(14), ago(7)) : null,
     active30d,
     /** Of the month's active workspaces, the share active on an average day. */
     stickinessPct: pct(daily.reduce((sum, n) => sum + n, 0) / 30, active30d),

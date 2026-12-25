@@ -1,27 +1,23 @@
 import type { FastifyInstance } from 'fastify';
-import { watchFromNow, watchingAllowed } from './billing-period.js';
+import { ensureCurrentBillingPeriod, watchFromNow, watchingAllowed } from './billing-period.js';
 import type { PrismaClient } from '@prisma/client';
 import {
   AdminOverridePlanSchema,
   AdminUpdateTicketSchema,
   SAAS_PLANS,
-  type PlanTier,
 } from '@clip-network/shared';
 import { requireSuperAdmin } from './auth.js';
 import { retentionReport } from './services/retention-metrics.js';
-import { creemEnvironment, isCreemConfigured } from './integrations/creem.js';
-import { isLiveEmailConfigured } from './integrations/email.js';
-import { getS3StorageConfig } from './integrations/storage.js';
-import { configuredDirectProviders, directPublishingConfigured } from './integrations/direct-social.js';
 import { resumePlanHolds } from './engines/distribution/pipeline.js';
-import { JOB_KINDS, JOB_STATES, listJobs, runJobAction, type JobKind, type JobState } from './services/admin-jobs.js';
+import { JOB_ACTIONS, JOB_KINDS, JOB_STATES, listJobs, runJobAction, type JobAction, type JobKind, type JobState } from './services/admin-jobs.js';
 import { queueMetrics } from './services/queue-metrics.js';
 import { summarizeAnalysisCosts } from './engines/discovery/cascade.js';
 import { evaluatePolicies } from './services/policy-eval.js';
 import { postingPaused } from './services/posting-pause.js';
 import { countPerDay } from './admin-globe.js';
+import { clampInt } from './admin-console-routes.js';
 
-const ESTIMATED_COGS_PER_CLIP_USD = 0.013;
+const AUDIT_OF: Record<JobAction, string> = { retry: 'ADMIN_JOB_RETRIED', cancel: 'ADMIN_JOB_CANCELLED', next: 'ADMIN_JOB_MOVED_UP' };
 
 export function registerSuperAdminControlCenterRoutes(
   app: FastifyInstance,
@@ -46,280 +42,35 @@ export function registerSuperAdminControlCenterRoutes(
     return { success: true, data: { days, variants: await retentionReport(prisma, days) } };
   });
 
-  // 1. Master Platform Overview & BI Snapshot
-  app.get('/api/v1/admin/control-center', async (request, reply) => {
+  // 1. Workspaces to watch: overdue, cancelled, or near the month's clip limit. The most pressing first.
+  app.get('/api/v1/admin/watchlist', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
-
-    const now = new Date();
-    const [
-      users,
-      workspaces,
-      activeSessionsCount,
-      clips,
-      posts,
-      invoices,
-      tickets,
-      monitoredCreators,
-      detectedVideosCount,
-      latestSnapshots,
-      funnelRaw,
-    ] = await Promise.all([
-      prisma.user.findMany({
-        select: { status: true, emailVerifiedAt: true, onboardingCompleted: true },
-      }),
-      prisma.workspace.findMany({
-        include: {
-          members: { where: { role: 'OWNER' }, include: { user: { select: { email: true, name: true } } } },
-          _count: { select: { clips: true, creators: true, socialAccounts: true, publishPosts: true } },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.session.count({ where: { expiresAt: { gt: now } } }),
-      prisma.clipJob.findMany({
-        select: {
-          executionStatus: true,
-          compliancePassed: true,
-          approvalStatus: true,
-          durationMs: true,
-        },
-      }),
-      prisma.publishPost.findMany({
-        select: { status: true, executionMode: true },
-      }),
-      prisma.subscriptionInvoice.findMany({
-        orderBy: { createdAt: 'desc' },
-        include: { workspace: { select: { name: true, slug: true } } },
-        take: 100,
-      }),
-      prisma.supportTicket.findMany({
-        select: { status: true, priority: true },
-      }),
-      prisma.creatorAccount.findMany({
-        where: { autoMonitorEnabled: true },
-        select: { lastPolledAt: true },
-      }),
-      prisma.channelVideo.count(),
-      prisma.postMetricSnapshot.findMany({
-        select: { views: true, likes: true, shares: true, sourceMode: true },
-      }),
-      prisma.conversionEvent.groupBy({
-        by: ['eventName'],
-        _count: { eventName: true },
-      }),
-    ]);
-
-    const totalUsers = users.length;
-    const activeUsers = users.filter((u) => u.status === 'ACTIVE').length;
-    const suspendedUsers = users.filter((u) => u.status === 'SUSPENDED').length;
-    const verifiedUsers = users.filter((u) => Boolean(u.emailVerifiedAt)).length;
-
-    const totalWorkspaces = workspaces.length;
-    const payingWorkspaces = workspaces.filter(
-      (w) => w.planTier !== 'FREE' && w.subscriptionStatus === 'ACTIVE',
-    ).length;
-    const pastDueWorkspaces = workspaces.filter((w) => w.subscriptionStatus === 'PAST_DUE').length;
-
-    const mrrUsd = workspaces.reduce((sum, w) => {
-      if (w.subscriptionStatus !== 'ACTIVE') return sum;
-      const plan = SAAS_PLANS[(w.planTier as PlanTier) ?? 'FREE'];
-      return sum + (plan?.priceMonthlyUsd ?? 0);
-    }, 0);
-
-    const collectedRevenueUsd =
-      Math.round(
-        invoices
-          .filter((inv) => inv.status === 'PAID')
-          .reduce((sum, inv) => sum + inv.amountCents, 0),
-      ) / 100;
-
-    // Plan Distribution & Unit Economics
-    const planEconomics = (Object.keys(SAAS_PLANS) as PlanTier[]).map((tier) => {
-      const planDef = SAAS_PLANS[tier];
-      const tierWs = workspaces.filter((w) => w.planTier === tier);
-      const activeTierWs = tierWs.filter((w) => w.subscriptionStatus === 'ACTIVE');
-      const tierMrr = activeTierWs.length * planDef.priceMonthlyUsd;
-      const clipsUsed = tierWs.reduce((s, w) => s + w.clipsUsedThisPeriod, 0);
-      const estCogsUsd = Math.round(clipsUsed * ESTIMATED_COGS_PER_CLIP_USD * 100) / 100;
-      const grossProfitUsd = Math.round((tierMrr - estCogsUsd) * 100) / 100;
-      return {
-        tier,
-        name: planDef.name,
-        workspaces: tierWs.length,
-        activeWorkspaces: activeTierWs.length,
-        mrrUsd: tierMrr,
-        clipsUsed,
-        estCogsUsd,
-        grossProfitUsd,
-      };
-    });
-
-    // Pipeline Health
-    const totalClips = clips.length;
-    const completedClips = clips.filter((c) => c.executionStatus === 'COMPLETED').length;
-    const failedClips = clips.filter((c) => c.executionStatus === 'FAILED').length;
-    const pendingApprovalClips = clips.filter((c) => c.approvalStatus === 'AWAITING_APPROVAL').length;
-    const compliancePassRatePct =
-      totalClips > 0
-        ? Math.round((clips.filter((c) => c.compliancePassed).length / totalClips) * 100)
-        : 0;
-    const avgClipDurationMs =
-      totalClips > 0
-        ? Math.round(clips.reduce((s, c) => s + c.durationMs, 0) / totalClips)
-        : 0;
-
-    const totalPosts = posts.length;
-    const publishedLivePosts = posts.filter((p) => p.status === 'PUBLISHED_LIVE').length;
-    const publishedSandboxPosts = posts.filter((p) => p.status === 'PUBLISHED_SANDBOX').length;
-    const failedPosts = posts.filter((p) => p.status === 'FAILED').length;
-    const blockedPosts = posts.filter((p) => p.status === 'BLOCKED').length;
-
-    const totalTrackedViews = latestSnapshots.reduce((s, x) => s + x.views, 0);
-    const estStorageMb = Math.round(totalClips * 24 * 10) / 10; // ~24MB/rendered vertical short estimate when media stored
-
-    // Churn Risk & Upgrade Pressure Watchlist
-    const watchlist = workspaces
-      .map((w) => {
-        const quotaPct = Math.round((w.clipsUsedThisPeriod / Math.max(1, w.monthlyClipLimit)) * 100);
-        let signal: 'PAST_DUE' | 'CANCELLED' | 'QUOTA_PRESSURE' | null = null;
-        if (w.subscriptionStatus === 'PAST_DUE') signal = 'PAST_DUE';
-        else if (w.subscriptionStatus === 'CANCELLED') signal = 'CANCELLED';
-        else if (quotaPct >= 80) signal = 'QUOTA_PRESSURE';
-        return signal
-          ? {
-              workspaceId: w.id,
-              workspaceName: w.name,
-              ownerEmail: w.members[0]?.user.email ?? '—',
-              planTier: w.planTier,
-              subscriptionStatus: w.subscriptionStatus,
-              quotaPct,
-              clipsUsed: w.clipsUsedThisPeriod,
-              monthlyLimit: w.monthlyClipLimit,
-              signal,
-            }
-          : null;
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-
-    const lastPollTimestamp = monitoredCreators
-      .map((c) => c.lastPolledAt?.getTime() ?? 0)
-      .reduce((max, t) => Math.max(max, t), 0);
-
-    return {
-      success: true,
-      data: {
-        kpis: {
-          totalUsers,
-          activeUsers,
-          suspendedUsers,
-          verifiedUsers,
-          totalWorkspaces,
-          payingWorkspaces,
-          pastDueWorkspaces,
-          mrrUsd,
-          collectedRevenueUsd,
-          activeSessionsCount,
-          openTickets: tickets.filter((t) => t.status === 'OPEN').length,
-          highPriorityOpenTickets: tickets.filter((t) => t.status === 'OPEN' && t.priority === 'HIGH').length,
-          monitoredCreatorsCount: monitoredCreators.length,
-          detectedVideosCount,
-          totalClips,
-          completedClips,
-          failedClips,
-          pendingApprovalClips,
-          compliancePassRatePct,
-          avgClipDurationMs,
-          totalPosts,
-          publishedLivePosts,
-          publishedSandboxPosts,
-          failedPosts,
-          blockedPosts,
-          totalTrackedViews,
-          estStorageMb,
-        },
-        planEconomics,
-        watchlist,
-        invoices: invoices.slice(0, 25),
-        funnel: funnelRaw.map((f) => ({ eventName: f.eventName, count: f._count.eventName })),
-        integrations: [
-          { name: 'Database', mode: 'CONNECTED', live: true, detail: 'Prisma ORM operational' },
-          {
-            name: 'Creem',
-            mode: isCreemConfigured() ? `CREEM_${creemEnvironment().toUpperCase()}` : 'NOT_CONFIGURED',
-            live: isCreemConfigured() && creemEnvironment() === 'live',
-            detail: isCreemConfigured()
-              ? `Creem connected (${creemEnvironment()} mode)`
-              : 'Add a Creem key in Integrations',
-          },
-          {
-            name: 'Resend Email',
-            mode: isLiveEmailConfigured() ? 'RESEND_LIVE' : 'SANDBOX_LOG',
-            live: isLiveEmailConfigured(),
-            detail: isLiveEmailConfigured()
-              ? 'Resend REST API configured'
-              : 'Token-redacted sandbox logging',
-          },
-          {
-            name: 'Social Publishing',
-            mode: directPublishingConfigured() ? 'LIVE_OAUTH' : 'SANDBOX_SIMULATED',
-            live: directPublishingConfigured(),
-            detail: directPublishingConfigured()
-              ? `Direct sign-in configured: ${configuredDirectProviders().join(', ')}`
-              : 'No platform sign-in app configured; posts are simulated',
-          },
-          {
-            name: 'S3 Object Storage',
-            mode: getS3StorageConfig() ? 'S3_LIVE' : 'LOCAL_SANDBOX',
-            live: Boolean(getS3StorageConfig()),
-            detail: getS3StorageConfig()
-              ? `Bucket: ${getS3StorageConfig()?.bucket}`
-              : 'SigV4 ready; awaiting S3_* env vars',
-          },
-          {
-            name: 'Channel Monitor Worker',
-            mode: lastPollTimestamp > 0 ? 'POLLING_ACTIVE' : 'IDLE',
-            live: lastPollTimestamp > 0,
-            detail:
-              lastPollTimestamp > 0
-                ? `Last poll: ${new Date(lastPollTimestamp).toISOString()}`
-                : 'No channel polls recorded yet',
-          },
-        ],
-      },
-    };
-  });
-
-  // 2. Tenant Workspaces Directory & Manual Plan Override
-  app.get('/api/v1/admin/workspaces', async (request, reply) => {
-    const ctx = await requireSuperAdmin(prisma, request, reply);
-    if (!ctx) return;
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
     const workspaces = await prisma.workspace.findMany({
-      include: {
-        members: { where: { role: 'OWNER' }, include: { user: { select: { email: true, name: true } } } },
-        _count: { select: { members: true, creators: true, socialAccounts: true, clips: true, publishPosts: true } },
+      where: { deletionScheduledAt: null },
+      select: {
+        id: true, name: true, planTier: true, subscriptionStatus: true, clipsUsedThisPeriod: true, monthlyClipLimit: true, periodResetAt: true,
+        members: { where: { role: 'OWNER' }, take: 1, select: { user: { select: { email: true } } } },
       },
       orderBy: { createdAt: 'desc' },
-      take: 100,
     });
-    return {
-      success: true,
-      data: workspaces.map((w) => ({
-        id: w.id,
-        name: w.name,
-        slug: w.slug,
-        planTier: w.planTier,
-        subscriptionStatus: w.subscriptionStatus,
-        billingProviderMode: w.billingProviderMode,
-        clipsUsedThisPeriod: w.clipsUsedThisPeriod,
-        monthlyClipLimit: w.monthlyClipLimit,
-        ownerEmail: w.members[0]?.user.email ?? '—',
-        ownerName: w.members[0]?.user.name ?? '—',
-        counts: w._count,
-        createdAt: w.createdAt,
-      })),
-    };
+    const PRESSING = { PAST_DUE: 0, QUOTA_PRESSURE: 1, CANCELLED: 2 } as const;
+    const watchlist = workspaces.flatMap((w) => {
+      // The count is reset when the workspace is next used, so one from an earlier month says nothing about this one.
+      const used = w.periodResetAt < monthStart ? 0 : w.clipsUsedThisPeriod;
+      const quotaPct = Math.round((used / Math.max(1, w.monthlyClipLimit)) * 100);
+      const signal = w.subscriptionStatus === 'PAST_DUE' ? 'PAST_DUE' as const
+        : quotaPct >= 80 ? 'QUOTA_PRESSURE' as const
+          : w.subscriptionStatus === 'CANCELLED' ? 'CANCELLED' as const : null;
+      return signal ? [{ workspaceId: w.id, workspaceName: w.name, ownerEmail: w.members[0]?.user.email ?? null, planTier: w.planTier, quotaPct, signal }] : [];
+    }).sort((a, b) => PRESSING[a.signal] - PRESSING[b.signal] || b.quotaPct - a.quotaPct);
+    return { success: true, data: { total: watchlist.length, watchlist: watchlist.slice(0, 20) } };
   });
 
+  // 2. Change a workspace's plan by hand.
   app.patch('/api/v1/admin/workspaces/:workspaceId/plan', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
@@ -329,12 +80,15 @@ export function registerSuperAdminControlCenterRoutes(
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const planDef = SAAS_PLANS[parsed.data.planTier];
+    // First start the current month, so extra clips from an earlier one are not carried into the new limit.
+    const current = await ensureCurrentBillingPeriod(prisma, workspaceId);
+    if (!current) return reply.status(404).send({ success: false, error: 'This workspace no longer exists.' });
     const wasWatching = await watchingAllowed(prisma, workspaceId);
     const updated = await prisma.workspace.update({
       where: { id: workspaceId },
       data: {
         planTier: planDef.id,
-        monthlyClipLimit: planDef.monthlyClipLimit,
+        monthlyClipLimit: planDef.monthlyClipLimit + current.bonusClips,
         subscriptionStatus: parsed.data.subscriptionStatus,
       },
     });
@@ -353,14 +107,19 @@ export function registerSuperAdminControlCenterRoutes(
   });
 
   // 3. Job dashboard: every piece of background work (analyses, renders, new versions, posts) in one list,
-  // with retry and cancel that follow the app's own rules. Filters: ?kind= and ?state=.
+  // with retry and cancel that follow the app's own rules. Filters: ?kind=, ?state=, ?workspaceId=, ?q=, ?days=, ?page=.
   app.get('/api/v1/admin/jobs', async (request, reply) => {
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
-    const { kind, state } = request.query as { kind?: string; state?: string };
+    const query = request.query as { kind?: string; state?: string; workspaceId?: string; q?: string; days?: string; page?: string };
+    const { kind, state } = query;
     if (kind && !(JOB_KINDS as readonly string[]).includes(kind)) return reply.status(400).send({ success: false, error: 'Choose a job type from the list.' });
     if (state && !(JOB_STATES as readonly string[]).includes(state)) return reply.status(400).send({ success: false, error: 'Choose a state from the list.' });
-    return { success: true, data: await listJobs(prisma, { ...(kind ? { kind: kind as JobKind } : {}), ...(state ? { state: state as JobState } : {}) }) };
+    const days = clampInt(query.days, 0, 0, 365);
+    return { success: true, data: await listJobs(prisma, {
+      kind: kind ? kind as JobKind : undefined, state: state ? state as JobState : undefined, workspaceId: query.workspaceId || undefined,
+      q: query.q, days: days || undefined, page: clampInt(query.page, 1, 1, 10_000),
+    }) };
   });
 
   // Queue health: depth and oldest wait per kind, running jobs, worker replicas, last-hour durations, advice.
@@ -415,12 +174,12 @@ export function registerSuperAdminControlCenterRoutes(
     const ctx = await requireSuperAdmin(prisma, request, reply);
     if (!ctx) return;
     const { kind, id, action } = request.params as { kind: string; id: string; action: string };
-    if (!(JOB_KINDS as readonly string[]).includes(kind) || (action !== 'retry' && action !== 'cancel')) {
+    if (!(JOB_KINDS as readonly string[]).includes(kind) || !(JOB_ACTIONS as readonly string[]).includes(action)) {
       return reply.status(404).send({ success: false, error: 'That job action does not exist.' });
     }
-    const result = await runJobAction(prisma, kind as JobKind, id, action, { executePublishPost: deps.executePublishPost, adminUserId: ctx.userId });
+    const result = await runJobAction(prisma, kind as JobKind, id, action as JobAction, { executePublishPost: deps.executePublishPost, adminUserId: ctx.userId });
     if (!result.ok) return reply.status(result.status).send({ success: false, error: result.error });
-    await deps.logAudit(action === 'retry' ? 'ADMIN_JOB_RETRIED' : 'ADMIN_JOB_CANCELLED', kind, id, { detail: result.detail }, result.workspaceId, ctx.userId);
+    await deps.logAudit(AUDIT_OF[action as JobAction], kind, id, { detail: result.detail }, result.workspaceId, ctx.userId);
     return { success: true, data: { detail: result.detail } };
   });
 

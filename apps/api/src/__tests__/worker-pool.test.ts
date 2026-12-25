@@ -582,8 +582,21 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     }
   });
 
+  it('serves a workspace whose subscription was cancelled, and not one being deleted', async () => {
+    await prisma.workspace.updateMany({ data: { deletionScheduledAt: new Date() } });
+    resetAskedTurns();
+    const { workspace, clip } = await workspaceWithClip('cancelled-plan', 'FREE', null);
+    await prisma.workspace.update({ where: { id: workspace.id }, data: { subscriptionStatus: 'CANCELLED' } });
+    const task = await nextTask({ prisma, storage, queues: new Set(['render']) });
+    expect(task).toMatchObject({ kind: 'RENDER', subjectId: clip.id });
+    releaseTask(task!);
+    await prisma.workspace.update({ where: { id: workspace.id }, data: { deletionScheduledAt: new Date() } });
+    expect(await nextTask({ prisma, storage, queues: new Set(['render']) })).toBeNull();
+    resetAskedTurns();
+  });
+
   it('does not hand the next analysis to a watched channel because clips were made in between', async () => {
-    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    await prisma.workspace.updateMany({ data: { deletionScheduledAt: new Date() } });
     resetAskedTurns();
     const recordingFor = async (name: string, planTier: string, requestedAt: Date | null) => {
       const at = await workspaceWithClip(name, planTier, requestedAt ? new Date(Date.now() - 10_000) : null);
@@ -608,13 +621,13 @@ describe('Worker pool, plan limits and caption-first clips', () => {
       expect(analyses.filter((id) => id !== watched.id).sort()).toEqual([...asked].sort());
     } finally {
       for (const task of taken) if (task) releaseTask(task as never);
-      await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+      await prisma.workspace.updateMany({ data: { deletionScheduledAt: new Date() } });
       resetAskedTurns();
     }
   });
 
   it('starts a watched channel\'s analysis even while clips people asked for never run out', async () => {
-    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    await prisma.workspace.updateMany({ data: { deletionScheduledAt: new Date() } });
     resetAskedTurns();
     const at = await workspaceWithClip('steady-watched', 'STARTER', null);
     await prisma.clipJob.update({ where: { id: at.clip.id }, data: { executionStatus: 'COMPLETED' } });
@@ -630,14 +643,14 @@ describe('Worker pool, plan limits and caption-first clips', () => {
       expect(taken.map((task) => task.subjectId).indexOf(watched.id)).toBe(ASKED_IN_A_ROW);
     } finally {
       for (const task of taken) if (task) releaseTask(task as never);
-      await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+      await prisma.workspace.updateMany({ data: { deletionScheduledAt: new Date() } });
       resetAskedTurns();
     }
   });
 
   it('takes what a person asked for before watched channels in every workspace, but never for good', async () => {
     resetAskedTurns();
-    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    await prisma.workspace.updateMany({ data: { deletionScheduledAt: new Date() } });
     // Watched channel work that has waited longest.
     const watched = await workspaceWithClip('watched', 'FREE', null);
     // Edited versions in workspaces served a moment ago.
@@ -656,7 +669,7 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     }
 
     // A pasted recording, and later its clips, go before a watched channel's recordings.
-    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    await prisma.workspace.updateMany({ data: { deletionScheduledAt: new Date() } });
     resetAskedTurns();
     const found = await workspaceWithClip('found', 'FREE', null);
     const pasted = await workspaceWithClip('pasted', 'FREE', new Date(Date.now() - 10_000));
@@ -674,7 +687,7 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     const render = await nextTask({ prisma, storage });
     expect(render).toMatchObject({ kind: 'RENDER', subjectId: pasted.clip.id });
     releaseTask(render!);
-    await prisma.workspace.updateMany({ where: { id: { in: [found.workspace.id, pasted.workspace.id] } }, data: { subscriptionStatus: 'CANCELLED' } });
+    await prisma.workspace.updateMany({ where: { id: { in: [found.workspace.id, pasted.workspace.id] } }, data: { deletionScheduledAt: new Date() } });
     resetAskedTurns();
   });
 });

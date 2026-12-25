@@ -23,9 +23,11 @@ type NavCount = { count: number; tone: Tone };
 interface HealthSignals {
   database: { ok: boolean };
   workers: { online: number };
+  online?: { people: number };
+  clipMakingPaused?: boolean;
   queue: { oldestWaitSec: number; waiting: Record<string, { count: number }> };
 }
-/** The counts of GET /api/v1/admin/jobs?state=FAILED: what is failed right now, as Clip processing shows it. */
+/** The counts of GET /api/v1/admin/jobs?state=FAILED&days=7: what failed in the last week and still is. */
 interface FailedJobs { counts: { FAILED: number } }
 
 /** The same wait the System health page and the overview call long. */
@@ -39,13 +41,14 @@ const SIGNAL_REFRESH_MS = 30_000;
  */
 function useConsoleSignals() {
   const health = useAdminData<HealthSignals>('/api/v1/admin/console/health', { refreshMs: SIGNAL_REFRESH_MS });
-  const jobs = useAdminData<FailedJobs>('/api/v1/admin/jobs?state=FAILED', { refreshMs: SIGNAL_REFRESH_MS });
+  const jobs = useAdminData<FailedJobs>('/api/v1/admin/jobs?state=FAILED&days=7', { refreshMs: SIGNAL_REFRESH_MS });
   const troubles: Trouble[] = [];
   const navCounts: Record<string, NavCount> = {};
   const h = health.data;
   if (h) {
     if (!h.database.ok) troubles.push({ text: 'The database is not answering', href: '/admin/health', tone: 'danger' });
     if (h.workers.online === 0) troubles.push({ text: 'No workers are online', href: '/admin/health', tone: 'danger' });
+    if (h.clipMakingPaused) troubles.push({ text: 'Clip making is paused', href: '/admin/health', tone: 'warning' });
     const waiting = Object.values(h.queue.waiting).reduce((sum, kind) => sum + kind.count, 0);
     if (waiting > 0 && h.queue.oldestWaitSec >= LONG_WAIT_SEC) {
       troubles.push({ text: `Work has waited ${formatDuration(h.queue.oldestWaitSec)}`, href: '/admin/health', tone: 'warning' });
@@ -53,10 +56,10 @@ function useConsoleSignals() {
   }
   const failed = jobs.data?.counts.FAILED ?? 0;
   if (failed > 0) {
-    troubles.push({ text: `${formatNumber(failed)} ${failed === 1 ? 'job' : 'jobs'} failed`, href: '/admin/operations?state=FAILED', tone: 'warning' });
+    troubles.push({ text: `${formatNumber(failed)} ${failed === 1 ? 'job' : 'jobs'} failed`, href: '/admin/operations?state=FAILED&days=7', tone: 'warning' });
     navCounts['/admin/operations'] = { count: failed, tone: 'warning' };
   }
-  return { troubles, navCounts };
+  return { troubles, navCounts, online: h?.online?.people ?? null };
 }
 
 function NavList({ pathname, onNavigate, counts = {} }: { pathname: string; onNavigate?: () => void; counts?: Record<string, NavCount> }) {
@@ -141,6 +144,21 @@ function TroubleStrip({ pathname, troubles }: { pathname: string; troubles: Trou
   );
 }
 
+/** How many signed-in people have the app open, on every page. Nothing until the first answer. */
+function OnlineLine({ people, onNavigate }: { people: number | null; onNavigate?: () => void }) {
+  if (people === null) return null;
+  return (
+    <Link
+      href="/admin/users?status=ONLINE"
+      onClick={onNavigate}
+      className="flex h-8 items-center gap-2 rounded-md px-3 text-sm text-muted-foreground outline-none hover:bg-secondary/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span aria-hidden className="grid h-4 w-4 place-items-center"><span className={cn('h-2 w-2 rounded-full', people ? 'bg-success' : 'bg-muted-foreground')} /></span>
+      <span className="tabular-nums">{formatNumber(people)} online now</span>
+    </Link>
+  );
+}
+
 function BackLink({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <Link
@@ -161,7 +179,7 @@ function BackLink({ onNavigate }: { onNavigate?: () => void }) {
 export function AdminShell({ userName, children }: { userName: string; children: React.ReactNode }) {
   const pathname = usePathname() ?? '/admin';
   const [open, setOpen] = useState(false);
-  const { troubles, navCounts } = useConsoleSignals();
+  const { troubles, navCounts, online } = useConsoleSignals();
 
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
@@ -181,6 +199,7 @@ export function AdminShell({ userName, children }: { userName: string; children:
         <div className="flex h-14 items-center border-b border-border px-4"><Brand /></div>
         <div className="flex-1 overflow-y-auto px-2 py-5"><NavList pathname={pathname} counts={navCounts} /></div>
         <div className="space-y-1 border-t border-border px-2 py-3">
+          <OnlineLine people={online} />
           <p className="truncate px-3 text-xs text-muted-foreground">Signed in as {userName}</p>
           <BackLink />
         </div>
@@ -206,7 +225,7 @@ export function AdminShell({ userName, children }: { userName: string; children:
             <button type="button" aria-label="Close admin menu" className="absolute inset-0 bg-black/50" onClick={() => setOpen(false)} />
             <div id="admin-drawer-nav" className="relative h-full w-72 max-w-[85vw] overflow-y-auto border-r border-border bg-background px-2 py-4">
               <NavList pathname={pathname} counts={navCounts} onNavigate={() => setOpen(false)} />
-              <div className="mt-5 border-t border-border pt-3"><BackLink onNavigate={() => setOpen(false)} /></div>
+              <div className="mt-5 space-y-1 border-t border-border pt-3"><OnlineLine people={online} onNavigate={() => setOpen(false)} /><BackLink onNavigate={() => setOpen(false)} /></div>
             </div>
           </div>
         )}

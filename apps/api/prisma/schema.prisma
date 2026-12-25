@@ -52,6 +52,17 @@ model User {
   supportTickets SupportTicket[]
   notifications  Notification[]
   marketingImpressions MarketingImpression[]
+  presence       UserPresence?
+}
+
+/// When a signed-in person last used the app (services/presence.ts): one row each, written once a minute at most.
+model UserPresence {
+  userId String   @id
+  seenAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([seenAt])
 }
 
 model Session {

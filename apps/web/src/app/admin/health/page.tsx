@@ -10,7 +10,7 @@ import {
 } from '@/components/admin/console/kit';
 import { NOT_APPLICABLE, formatDuration, formatNumber, timeAgo } from '@/components/admin/console/format';
 import { cn } from '@/lib/utils';
-import { PostingPausePanel } from '@/components/admin/console/PostingPausePanel';
+import { ClipMakingPausePanel, PostingPausePanel } from '@/components/admin/console/PostingPausePanel';
 
 // Shapes from GET /api/v1/admin/console/health (apps/api/src/admin-console-routes.ts, services/queue-metrics.ts).
 interface WaitKind { count: number; asked?: number; oldestWaitSec: number | null; workspaces?: number }
@@ -34,7 +34,8 @@ interface HealthData {
   lastDay: { failedClips: number; failedPosts: number; failedVersions: number; completedClips: number; failureRatePct: number };
   services: { payments: boolean; email: boolean; storage: boolean };
   disk?: { freeBytes: number; totalBytes: number; minFreeBytes: number } | null;
-  location: { proxyHeader: boolean; rangeFile: boolean; rangeFileLoaded: boolean; rangeCount: number };
+  location: { proxyHeader: boolean; rangeFile: boolean; rangeFileLoaded: boolean; rangeCount: number; signIns7d?: number; located7d?: number };
+  clipMakingPaused?: boolean;
 }
 
 /** Thresholds behind the verdict line. */
@@ -45,6 +46,7 @@ function verdict(data: HealthData) {
   const issues: string[] = [];
   if (!data.database.ok) issues.push('the database is not answering');
   if (data.workers.online === 0) issues.push('no workers are online, so clips are not being made');
+  if (data.clipMakingPaused) issues.push('clip making is paused');
   if (data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT) issues.push(`${data.lastDay.failureRatePct}% of clips failed in the last 24 h`);
   if (data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC) issues.push(`the oldest work has waited ${formatDuration(data.queue.oldestWaitSec)}`);
   return issues;
@@ -119,7 +121,7 @@ function HealthBody({ data }: { data: HealthData }) {
   const totalWaiting = waiting.analysis.count + waiting.render.count + waiting.versions.count + waiting.scheduledPosts.count;
   const queueRows: Array<{ label: string; kind: WaitKind; running: number | null }> = [
     { label: 'Recording checks', kind: waiting.analysis, running: running.analysis },
-    { label: 'Clips being made', kind: waiting.render, running: running.render },
+    { label: 'Clips to make', kind: waiting.render, running: running.render },
     { label: 'New versions', kind: waiting.versions, running: running.versions },
     { label: 'Scheduled posts', kind: waiting.scheduledPosts, running: null },
   ];
@@ -132,6 +134,7 @@ function HealthBody({ data }: { data: HealthData }) {
         action={<span className="font-mono text-xs text-muted-foreground">Server up for {formatDuration(data.uptimeSec)}</span>}
       >
       <div className="space-y-3">
+      <ClipMakingPausePanel />
       <PostingPausePanel />
       <div
         role="status"
@@ -161,14 +164,14 @@ function HealthBody({ data }: { data: HealthData }) {
             value: formatNumber(totalWaiting),
             tone: totalWaiting && data.queue.oldestWaitSec >= OLDEST_WAIT_WARN_SEC ? 'warning' : 'default',
             note: totalWaiting ? `Oldest has waited ${formatDuration(data.queue.oldestWaitSec)}` : 'Nothing is waiting',
-            href: '/admin/operations',
+            href: '/admin/operations?state=WAITING',
           },
           {
             label: 'Failed clips, 24 h',
             value: formatNumber(data.lastDay.failedClips),
             tone: data.lastDay.failureRatePct >= FAILURE_RATE_WARN_PCT ? 'danger' : 'default',
-            note: data.lastDay.completedClips + data.lastDay.failedClips ? `${data.lastDay.failureRatePct}% of clips finished` : 'No clips finished in 24 h',
-            href: '/admin/operations?state=FAILED',
+            note: data.lastDay.completedClips + data.lastDay.failedClips ? `${data.lastDay.failureRatePct}% of the clips that ended` : 'No clips finished in 24 h',
+            href: '/admin/operations?state=FAILED&days=1',
           },
           {
             label: 'Database response',
@@ -274,12 +277,13 @@ function HealthBody({ data }: { data: HealthData }) {
         <Panel
           as="h3"
           title="Connected services"
+          meta="Whether the keys are saved, not a live test"
           actions={<Link href="/admin/integrations" className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Manage</Link>}
         >
           <ul className="divide-y divide-border">
             {[
               { label: 'Payments (Creem)', on: data.services.payments, off: 'No payments are taken and billing figures stay empty.' },
-              { label: 'Email', on: data.services.email, off: 'Invites and notices are not sent.' },
+              { label: 'Email', on: data.services.email, off: 'No email goes out: confirmations, password resets, receipts.' },
               { label: 'File storage', on: data.services.storage, off: 'Cloud file storage has no keys yet.' },
             ].map((service) => (
               <li key={service.label} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
@@ -287,7 +291,7 @@ function HealthBody({ data }: { data: HealthData }) {
                   <div>{service.label}</div>
                   {!service.on && <div className="text-xs text-muted-foreground">{service.off}</div>}
                 </div>
-                <OnOff on={service.on} onLabel="Connected" offLabel="Not set up" />
+                <OnOff on={service.on} onLabel="Set up" offLabel="Not set up" />
               </li>
             ))}
             {data.disk && (
@@ -308,7 +312,9 @@ function HealthBody({ data }: { data: HealthData }) {
           <ul className="divide-y divide-border">
             <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
               <span>Country header from your CDN or proxy</span>
-              <OnOff on={loc.proxyHeader} onLabel="Trusted" offLabel="Not used" />
+              {loc.proxyHeader && loc.signIns7d && !loc.located7d
+                ? <StatusBadge tone="warning" size="sm" dot>None received</StatusBadge>
+                : <OnOff on={loc.proxyHeader} onLabel="Trusted" offLabel="Not used" />}
             </li>
             <li className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
               <div className="min-w-0">
@@ -325,6 +331,9 @@ function HealthBody({ data }: { data: HealthData }) {
           <p className="border-t border-border px-4 py-3 text-[13px] leading-relaxed text-muted-foreground">
             Only the two-letter country is kept, never the address.
             {!loc.proxyHeader && !loc.rangeFileLoaded && ' With neither source on, locations show as unknown.'}
+            {(loc.proxyHeader || loc.rangeFileLoaded) && loc.signIns7d !== undefined && (loc.signIns7d === 0
+              ? ' Nobody signed in during the last 7 days, so there is nothing to locate.'
+              : ` ${formatNumber(loc.located7d ?? 0)} of ${formatNumber(loc.signIns7d)} sign-ins in the last 7 days have a country.${loc.located7d ? '' : ' Your proxy sends no country header, so add an IP range file or a CDN that sends one.'}`)}
           </p>
         </Panel>
       </div>

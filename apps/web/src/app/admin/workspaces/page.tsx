@@ -1,13 +1,15 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Activity, Building2, CreditCard, Gauge, LifeBuoy, SearchX, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { StatusBadge, statusTone, type StatusTone } from '@/components/ui/status-badge';
 import { SplitBar, type Tone } from '@/components/ui/viz';
 import {
-  billingSourceLabel, invoiceLabel, planLabel, priorityLabel, subscriptionLabel, ticketStatusLabel, accountLabel,
+  billingSourceLabel, invoiceLabel, planLabel, priorityLabel, subscriptionLabel, ticketStatusLabel, accountLabel, workspaceBillingLabel,
 } from '@/components/admin/admin-labels';
 import {
   AdminPage, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel, Pagination,
@@ -34,6 +36,7 @@ interface WorkspaceRow {
   creators: number;
   clips: number;
   mrrUsd: number;
+  given: boolean;
   createdAt: string;
   deletionScheduledAt: string | null;
 }
@@ -55,6 +58,7 @@ interface WorkspaceDetail {
   billingEventAt: string | null;
   clipsUsedThisPeriod: number;
   monthlyClipLimit: number;
+  bonusClips: number;
   analysisSecondsUsed: number;
   periodResetAt: string | null;
   primaryPlatform: string | null;
@@ -64,6 +68,7 @@ interface WorkspaceDetail {
   hasBillingCustomer: boolean;
   hasBillingSubscription: boolean;
   mrrUsd: number;
+  given: boolean;
   members: Array<{ id: string; name: string; email: string; status: string; role: string; joinedAt: string }>;
   invoices: Array<{ id: string; planTier: string; amountCents: number; currency: string; status: string; providerMode: string; createdAt: string }>;
   tickets: Array<{ id: string; subject: string; status: string; priority: string; createdAt: string }>;
@@ -78,7 +83,10 @@ const PLANS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE'] as const;
 const BILLING_STATUSES = ['ACTIVE', 'PAST_DUE', 'CANCELLED'] as const;
 
 const PLAN_OPTIONS = [{ value: '', label: 'Any plan' }, ...PLANS.map((p) => ({ value: p, label: planLabel(p) }))];
-const STATUS_OPTIONS = [{ value: '', label: 'Any' }, ...BILLING_STATUSES.map((s) => ({ value: s, label: subscriptionLabel(s).label }))];
+const STATUS_OPTIONS = [
+  { value: '', label: 'Any' }, { value: 'ACTIVE', label: 'Paying' }, { value: 'GIVEN', label: 'Given, not charged' },
+  { value: 'PAST_DUE', label: 'Payment overdue' }, { value: 'CANCELLED', label: 'Cancelled' },
+];
 
 const MEMBER_ROLE: Record<string, string> = { OWNER: 'Owner', ADMIN: 'Admin', EDITOR: 'Editor', OPERATOR: 'Reviewer', VIEWER: 'Viewer' };
 
@@ -116,7 +124,8 @@ function Workspaces() {
   const [q, setQ] = useState(params.get('q') ?? '');
   const [plan, setPlan] = useState('');
   const [status, setStatus] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Billing, People and Clip processing link straight to one workspace with ?open=.
+  const [openId, setOpenId] = useState<string | null>(params.get('open'));
   const search = useDebounced(q.trim(), 300);
 
   // A new search or filter starts again from the first page.
@@ -186,7 +195,7 @@ function Workspaces() {
                   </thead>
                   <tbody className="divide-y divide-border">
                     {data.items.map((w) => {
-                      const billing = subscriptionLabel(w.subscriptionStatus);
+                      const billing = workspaceBillingLabel(w);
                       return (
                         <tr key={w.id} onClick={() => setOpenId(w.id)} className="cursor-pointer transition-colors hover:bg-secondary/40">
                           <Td>
@@ -236,6 +245,48 @@ function StateCounts({ states, empty, label }: { states: Record<string, number>;
   );
 }
 
+/** Extra clips for this month only: a make-good when something went wrong. They are gone when a new month starts. */
+function ExtraClips({ workspaceId, name, onGiven }: { workspaceId: string; name: string; onGiven: () => void }) {
+  const { token, notify } = useAuth();
+  const [amount, setAmount] = useState('5');
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const clips = Number(amount);
+  const valid = Number.isInteger(clips) && clips >= 1 && clips <= 500;
+
+  async function give() {
+    if (!token || !valid) return;
+    setBusy(true);
+    const res = await apiRequest<{ clipLimit: number; resumedRecordings: number }>(`/api/v1/admin/workspaces/${workspaceId}/extra-clips`, { method: 'POST', token, body: { clips } });
+    setBusy(false);
+    setConfirming(false);
+    if (!res.ok) { notify(friendlyError(res.json.error, 'Could not add the clips. Try again.'), 'error'); return; }
+    const resumed = res.json.data?.resumedRecordings ?? 0;
+    notify(`${name} has ${formatNumber(clips)} more ${clips === 1 ? 'clip' : 'clips'} this month.${resumed ? ` ${formatNumber(resumed)} held ${resumed === 1 ? 'recording continues' : 'recordings continue'}.` : ''}`, 'success');
+    onGiven();
+  }
+
+  return (
+    <form className="space-y-3 rounded-md border border-border p-3" onSubmit={(e) => { e.preventDefault(); if (valid) setConfirming(true); }}>
+      <p className="text-xs text-muted-foreground">For this month only, and nobody is charged. They are not told.</p>
+      {confirming ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs">Give {name} {formatNumber(clips)} extra {clips === 1 ? 'clip' : 'clips'}?</p>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>Keep as is</Button>
+            <Button type="button" size="sm" onClick={() => void give()} pending={busy}>Give clips</Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex items-center gap-2">
+          <Input aria-label="Number of extra clips" type="number" min={1} max={500} step={1} value={amount} onChange={(e) => setAmount(e.target.value)} className="h-9 w-24" />
+          <Button type="submit" size="sm" variant="outline" disabled={!valid}>Give clips</Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
 function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   const { token, notify, workspace: currentWorkspace, refreshSession } = useAuth();
   const detail = useAdminData<WorkspaceDetail>(id ? `/api/v1/admin/console/workspaces/${id}` : null);
@@ -275,7 +326,7 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
     void detail.reload();
   }
 
-  const billing = w ? subscriptionLabel(w.subscriptionStatus) : null;
+  const billing = w ? workspaceBillingLabel(w) : null;
 
   return (
     <DetailDrawer
@@ -298,9 +349,9 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                 items={[
                   { label: 'Owner', value: owner ? `${owner.name || 'No name given'} · ${owner.email}` : 'No owner' },
                   { label: 'Created', value: formatDate(d.createdAt) },
-                  { label: 'Monthly value', value: <span className="font-mono">{formatUsd(d.mrrUsd)}</span> },
+                  { label: 'Monthly value', value: <span className="font-mono">{formatUsd(d.mrrUsd)}{d.given ? <span className="text-muted-foreground"> · given, not charged</span> : null}</span> },
                   { label: 'Linked to Creem', value: d.hasBillingCustomer ? (d.hasBillingSubscription ? 'Yes, with a subscription' : 'Yes, no subscription') : 'No' },
-                  { label: 'Paid through', value: billingSourceLabel(d.billingProviderMode) },
+                  { label: 'Paid through', value: d.hasBillingSubscription || d.billingEventAt ? billingSourceLabel(d.billingProviderMode) : 'Nothing paid yet' },
                   { label: 'Last billing change', value: d.billingEventAt ? formatDateTime(d.billingEventAt) : 'None recorded' },
                   { label: 'Posts automatically', value: d.autoPublishEnabled ? 'On' : 'Off' },
                   ...(d.primaryPlatform ? [{ label: 'Main platform', value: humanize(d.primaryPlatform) }] : []),
@@ -317,7 +368,8 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                   <UsageBar used={d.clipsUsedThisPeriod} limit={d.monthlyClipLimit} wide />
                   <p className="font-mono text-xs text-muted-foreground">
                     {formatDuration(d.analysisSecondsUsed)} of recordings checked
-                    {d.periodResetAt ? ` · resets ${formatDate(d.periodResetAt)}` : ''}
+                    {d.periodResetAt ? ` · counting since ${formatDate(d.periodResetAt)}` : ''}
+                    {d.bonusClips ? ` · ${formatNumber(d.bonusClips)} extra clips this month` : ''}
                   </p>
                   <p className="font-mono text-xs text-muted-foreground">
                     {formatNumber(d.counts.creators)} creators · {formatNumber(d.counts.socialAccounts)} connected accounts · {formatNumber(d.counts.clips)} clips · {formatNumber(d.counts.publishPosts)} posts
@@ -325,7 +377,12 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                 </div>
               </DrawerSection>
 
+              <DrawerSection title="Give extra clips">
+                <ExtraClips workspaceId={d.id} name={d.name} onGiven={() => { onChanged(); void detail.reload(); }} />
+              </DrawerSection>
+
               <DrawerSection title="Clips by state" icon={Activity}>
+                <Link href={`/admin/operations?state=&workspace=${d.id}`} className="mb-2 inline-block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground">See their work in Clip processing</Link>
                 <StateCounts states={d.clipStates} empty="No clips yet." label="Clips by state" />
               </DrawerSection>
               <DrawerSection title="Posts by state">
@@ -427,6 +484,12 @@ function WorkspaceDrawer({ id, onClose, onChanged }: { id: string | null; onClos
                   <p className="text-xs text-muted-foreground">
                     Takes effect right away. Nothing is charged and Creem is not told, so use this for fixes and gifts.
                   </p>
+                  {d.hasBillingSubscription && (
+                    <p className="text-xs text-warning">
+                      This workspace has a running Creem subscription. Creem keeps charging for it, and its next payment sets the plan back.
+                      To change what they pay, change or cancel the subscription in Creem.
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-3">
                     <label className="flex flex-col gap-1">
                       <span className="font-mono text-xs text-muted-foreground">Plan</span>

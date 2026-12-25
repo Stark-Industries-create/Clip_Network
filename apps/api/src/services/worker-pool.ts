@@ -7,11 +7,12 @@ import { join } from 'node:path';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { planKindCaps, planPriorityBoost, type CappedWorkKind } from '@clip-network/shared';
 import { effectivePlan } from '../billing-period.js';
+import { clipMakingPaused } from './clip-making-pause.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import { claimDueMetricPost, dueMetricPosts, dueMetricsWhere, refreshPostMetrics } from '../engines/distribution/post-metrics.js';
 import { autoPublishAllowed, dueScheduledPosts, publishClipPost, scheduledDueWhere } from '../engines/distribution/publish-clip.js';
 import { MAX_RENDER_ATTEMPTS, RENDER_LEASE_MS, renderStoredClip } from '../engines/editing/render-clip.js';
-import { analyzeSource, ASKED_FOR, MAY_ANALYZE, readyClips, readyPosts, readySources, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
+import { analyzeSource, ASKED_FOR, MAY_ANALYZE, readyClips, readyPosts, readySources, RUNNABLE_WORKSPACE, type RecordingAnalyzer } from '../engines/editing/source-automation.js';
 import { readyVersions, renderClipVersion } from '../engines/editing/clip-versions.js';
 import { analyzeLiveWindow, liveReadyWhere, readyLiveSources } from '../engines/editing/live-automation.js';
 import { liveClippingConfig } from '../engines/editing/live-windows.js';
@@ -134,7 +135,7 @@ export async function workspacesWithWork(prisma: PrismaClient, queues: ReadonlyS
   if (!OR.length) return [];
   return prisma.workspace.findMany({
     // A workspace being deleted does no more work.
-    where: { subscriptionStatus: { not: 'CANCELLED' }, deletionScheduledAt: null, OR, ...(page.paidOnly ? { planTier: { not: 'FREE' } } : {}) },
+    where: { ...RUNNABLE_WORKSPACE, OR, ...(page.paidOnly ? { planTier: { not: 'FREE' } } : {}) },
     select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true, lastServedAt: true },
     orderBy: [{ lastServedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
     take: page.take ?? scanBatch(), skip: page.skip ?? 0,
@@ -519,8 +520,8 @@ export function startWorkerPool(deps: PoolDeps & {
     while (!stopping) {
       let task: PoolTask | null = null;
       try {
-        // With the disk almost full nothing new is made; posts, metrics and clean-up go on.
-        task = await nextTask(await diskTooFullForClips() ? { ...slotDeps, queues: withoutMaking(queues) } : slotDeps);
+        // With the disk almost full, or clip making paused by staff, nothing new is made; posts, metrics and clean-up go on.
+        task = await nextTask(await diskTooFullForClips() || await clipMakingPaused(deps.prisma) ? { ...slotDeps, queues: withoutMaking(queues) } : slotDeps);
       } catch (error) {
         console.error('Worker could not pick a task', logSafeError(error));
       }

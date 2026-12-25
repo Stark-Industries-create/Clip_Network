@@ -14,13 +14,13 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="25 December 2026">
+    <LegalPage title="Privacy Policy" updated="26 December 2026">
       <JsonLd data={publicPageJsonLd('/privacy', 'Privacy Policy', description)} />
       <p>This policy explains what Clip Network collects, why, who processes it for us, and your choices.</p>
 
       <h2>What we collect</h2>
       <ul>
-        <li>Account details: name, email address and a securely hashed password.</li>
+        <li>Account details: name, email address, a securely hashed password, and when you last used the app.</li>
         <li>
           Waitlist details: your email address, the name and role you give, the page you joined from, your country (worked out from your
           connection, two letters only) and whether you joined with a friend&rsquo;s invite link.

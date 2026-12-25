@@ -801,7 +801,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     // Normal user blocked from admin panel (403)
     const nonAdmin = await app.inject({
       method: 'GET',
-      url: '/api/v1/admin/overview',
+      url: '/api/v1/admin/console/overview',
       headers: { authorization: `Bearer ${tenantAToken}` },
     });
     expect(nonAdmin.statusCode).toBe(403);
@@ -821,13 +821,13 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     adminToken = regAdmin.json().data.token;
     expect(regAdmin.json().data.user.systemRole).toBe('USER');
     const adminHeaders = { authorization: `Bearer ${adminToken}` };
-    const registered = await app.inject({ url: '/api/v1/admin/overview', headers: adminHeaders });
+    const registered = await app.inject({ url: '/api/v1/admin/console/overview', headers: adminHeaders });
     expect(registered.statusCode).toBe(403);
     await prisma.user.update({
       where: { email: 'admin@clipnetwork.io' },
       data: { systemRole: 'SUPER_ADMIN' },
     });
-    const unverified = await app.inject({ url: '/api/v1/admin/overview', headers: adminHeaders });
+    const unverified = await app.inject({ url: '/api/v1/admin/console/overview', headers: adminHeaders });
     expect(unverified.statusCode).toBe(403);
     await prisma.user.update({
       where: { email: 'admin@clipnetwork.io' },
@@ -836,12 +836,12 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
 
     const overview = await app.inject({
       method: 'GET',
-      url: '/api/v1/admin/overview',
+      url: '/api/v1/admin/console/overview',
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(overview.statusCode).toBe(200);
-    expect(overview.json().data.totals.users).toBe(3);
-    expect(overview.json().data.totals.totalRevenueUsd).toBe(99);
+    expect(overview.json().data.signups.totalUsers).toBe(3);
+    expect(overview.json().data.revenue.collected).toEqual([{ currency: 'USD', cents: 9900 }]);
 
     // Admin suspends Tenant A -> Tenant A token immediately rejected (401)
     const suspend = await app.inject({
@@ -1025,32 +1025,29 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
 
     const funnel = await app.inject({
       method: 'GET',
-      url: '/api/v1/admin/funnel',
+      url: '/api/v1/admin/console/analytics',
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(funnel.statusCode).toBe(200);
-    expect(funnel.json().data.length).toBeGreaterThanOrEqual(1);
+    expect(funnel.json().data.funnel.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('13. Super Admin Control Center API: BI snapshot, workspaces override, jobs, security audit & support triage', async () => {
+  it('13. Super Admin Control Center API: watch list, workspaces override, jobs, security audit & support triage', async () => {
     const cc = await app.inject({
       method: 'GET',
-      url: '/api/v1/admin/control-center',
+      url: '/api/v1/admin/watchlist',
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(cc.statusCode).toBe(200);
-    const body = cc.json().data;
-    expect(body.kpis.totalUsers).toBeGreaterThanOrEqual(3);
-    expect(body.planEconomics.length).toBe(4);
-    expect(body.integrations.length).toBe(6);
+    expect(cc.json().data.total).toBe(cc.json().data.watchlist.length);
 
     const wsRes = await app.inject({
       method: 'GET',
-      url: '/api/v1/admin/workspaces',
+      url: '/api/v1/admin/console/workspaces',
       headers: { authorization: `Bearer ${adminToken}` },
     });
     expect(wsRes.statusCode).toBe(200);
-    const firstWsId = wsRes.json().data[0].id as string;
+    const firstWsId = wsRes.json().data.items[0].id as string;
 
     const override = await app.inject({
       method: 'PATCH',

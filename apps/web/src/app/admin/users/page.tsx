@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { Activity, Building2, LifeBuoy, LogOut, MonitorSmartphone, SearchX, Users } from 'lucide-react';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import Link from 'next/link';
+import { Activity, Building2, KeyRound, LifeBuoy, LogOut, MonitorSmartphone, SearchX, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StatusBadge } from '@/components/ui/status-badge';
-import { accountLabel, planLabel, priorityLabel, roleLabel, subscriptionLabel, ticketStatusLabel } from '@/components/admin/admin-labels';
+import { accountLabel, planLabel, priorityLabel, roleLabel, ticketStatusLabel, workspaceBillingLabel } from '@/components/admin/admin-labels';
 import {
   AdminPage, CHART, DailyBars, DataBoundary, DataTable, DetailDrawer, DrawerSection, EmptyState, FactList, Frame, LoadingPanel, Pagination,
   Panel, RefreshControl, RowButton, SearchBox, Section, Segmented, SelectFilter, StatStrip, Td, Th, Toolbar, queryString, toStats, useAdminData, useDebounced,
@@ -13,6 +15,7 @@ import { countryName, formatDate, formatDateTime, formatNumber, timeAgo } from '
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { friendlyError, humanize } from '@/lib/humanize';
+import { onlineStat, type OnlineCount } from '@/components/admin/console/kpis';
 
 // Shapes from apps/api/src/admin-console-routes.ts (GET /api/v1/admin/console/users and /users/:userId).
 interface PersonRow {
@@ -27,11 +30,13 @@ interface PersonRow {
   country: string | null;
   createdAt: string;
   lastSignInAt: string | null;
+  online?: boolean;
   workspaces: number;
   deletionScheduledAt: string | null;
 }
 
 interface PeopleSummary {
+  online?: OnlineCount;
   everyone: number;
   confirmed: number;
   twoFactor: number;
@@ -60,6 +65,7 @@ function PeopleOverview({ summary }: { summary: PeopleSummary }) {
     <Section title="At a glance">
       <StatStrip
         stats={toStats([
+          ...(summary.online ? [onlineStat(summary.online)] : []),
           { label: 'Everyone', value: formatNumber(summary.everyone), note: `${formatNumber(summary.onboarded)} finished setup` },
           { label: 'Email confirmed', value: formatNumber(summary.confirmed), note: share(summary.confirmed, summary.everyone) },
           { label: 'Two-step sign-in', value: formatNumber(summary.twoFactor), note: share(summary.twoFactor, summary.everyone) },
@@ -90,7 +96,9 @@ interface PersonDetail {
   country: string | null;
   createdAt: string;
   deletionScheduledAt: string | null;
-  workspaces: Array<{ id: string; name: string; planTier: string; subscriptionStatus: string; role: string; joinedAt: string }>;
+  lastSeenAt?: string | null;
+  online?: boolean;
+  workspaces: Array<{ id: string; name: string; planTier: string; subscriptionStatus: string; given: boolean; role: string; joinedAt: string }>;
   sessions: Array<{ id: string; country: string | null; device: string; createdAt: string; expiresAt: string }>;
   tickets: Array<{ id: string; subject: string; status: string; priority: string; createdAt: string }>;
   activity: Array<{ id: string; action: string; entityType: string; createdAt: string }>;
@@ -100,6 +108,7 @@ const PAGE_SIZE = 25;
 
 const STATUS_OPTIONS = [
   { value: '', label: 'Everyone' },
+  { value: 'ONLINE', label: 'Online now' },
   { value: 'ACTIVE', label: 'Can sign in' },
   { value: 'SUSPENDED', label: 'Suspended' },
 ];
@@ -123,9 +132,17 @@ function activitySentence(action: string) {
   return humanize(action);
 }
 
+// useSearchParams needs a Suspense boundary so the page can still be prerendered.
 export default function AdminUsersPage() {
+  return <Suspense fallback={null}><People /></Suspense>;
+}
+
+function People() {
+  const asked = useSearchParams()?.get('status') ?? '';
   const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [status, setStatus] = useState(asked);
+  // "Online now" in the menu also works while this page is already open.
+  useEffect(() => { if (asked) setStatus(asked); }, [asked]);
   const [role, setRole] = useState('');
   const [verified, setVerified] = useState('');
   const [openId, setOpenId] = useState<string | null>(null);
@@ -138,7 +155,7 @@ export default function AdminUsersPage() {
   const setPage = (next: number) => setPaging({ key: filterKey, page: next });
 
   const list = useAdminData<PeoplePage>(
-    `/api/v1/admin/console/users${queryString({ q: search, status, role, verified, page, pageSize: PAGE_SIZE })}`,
+    `/api/v1/admin/console/users${queryString({ q: search, status, role, verified, page, pageSize: PAGE_SIZE })}`, { refreshMs: 60_000 },
   );
   const filtered = Boolean(search || status || role || verified);
   // The figures describe everyone, so the last ones stay on screen while a new filter loads.
@@ -217,7 +234,7 @@ export default function AdminUsersPage() {
                           </Td>
                           <Td className="whitespace-nowrap">{roleLabel(u.systemRole)}</Td>
                           <Td className="whitespace-nowrap text-muted-foreground">{countryName(u.country)}</Td>
-                          <Td className="whitespace-nowrap font-mono text-xs text-muted-foreground">{timeAgo(u.lastSignInAt)}</Td>
+                          <Td className="whitespace-nowrap font-mono text-xs text-muted-foreground">{u.online ? <span className="text-success">Online now</span> : timeAgo(u.lastSignInAt)}</Td>
                           <Td className="font-mono text-xs">{u.twoFactor ? 'On' : <span className="text-muted-foreground">Off</span>}</Td>
                           <Td>
                             <div className="flex flex-wrap items-center gap-1.5">
@@ -243,7 +260,17 @@ export default function AdminUsersPage() {
   );
 }
 
-type Pending = 'suspend' | 'reactivate' | 'signout' | null;
+type Pending = 'suspend' | 'reactivate' | 'signout' | 'confirm' | 'confirmation' | 'password-reset' | null;
+
+/** What each step says before it happens, on its button, and once it worked. */
+const STEP: Record<Exclude<Pending, null>, { ask: (who: string) => string; act: string; done: string; destructive?: boolean }> = {
+  suspend: { ask: (who) => `${who} will be signed out and cannot sign in until you reactivate them.`, act: 'Suspend sign-in', done: 'Suspended. They can no longer sign in.', destructive: true },
+  reactivate: { ask: (who) => `${who} will be able to sign in again.`, act: 'Reactivate', done: 'Reactivated. They can sign in again.' },
+  signout: { ask: (who) => `Ends every sign-in for ${who}. They can sign in again straight away.`, act: 'Sign out everywhere', done: 'Signed out.', destructive: true },
+  confirm: { ask: (who) => `Marks the address of ${who} as confirmed without the link. Only do this when you know it is theirs.`, act: 'Mark as confirmed', done: 'Email address confirmed.' },
+  confirmation: { ask: (who) => `Emails ${who} a new link to confirm their address. Older links stop working.`, act: 'Send link', done: 'Confirmation link sent.' },
+  'password-reset': { ask: (who) => `Emails ${who} a link to choose a new password. It works for one hour.`, act: 'Send link', done: 'Password link sent.' },
+};
 
 function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: () => void; onChanged: () => void }) {
   const { token, notify, user: me } = useAuth();
@@ -261,11 +288,13 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
   async function run(action: Exclude<Pending, null>) {
     if (!token || !person) return;
     setBusy(true);
-    const res = action === 'signout'
-      ? await apiRequest<{ sessionsEnded: number }>(`/api/v1/admin/console/users/${person.id}/sign-out`, { method: 'POST', token })
-      : await apiRequest(`/api/v1/admin/users/${person.id}/status`, {
-        method: 'PATCH', token, body: { status: action === 'suspend' ? 'SUSPENDED' : 'ACTIVE' },
-      });
+    const post = (path: string) => apiRequest<{ sessionsEnded?: number }>(path, { method: 'POST', token });
+    const res = action === 'signout' ? await post(`/api/v1/admin/console/users/${person.id}/sign-out`)
+      : action === 'confirm' ? await post(`/api/v1/admin/users/${person.id}/confirm-email`)
+        : action === 'confirmation' || action === 'password-reset' ? await post(`/api/v1/admin/users/${person.id}/send-link/${action}`)
+          : await apiRequest<{ sessionsEnded?: number }>(`/api/v1/admin/users/${person.id}/status`, {
+            method: 'PATCH', token, body: { status: action === 'suspend' ? 'SUSPENDED' : 'ACTIVE' },
+          });
     setBusy(false);
     setPending(null);
     if (!res.ok) {
@@ -273,10 +302,10 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
       return;
     }
     if (action === 'signout') {
-      const ended = (res.json.data as { sessionsEnded?: number } | undefined)?.sessionsEnded ?? 0;
+      const ended = res.json.data?.sessionsEnded ?? 0;
       notify(ended ? `Signed out of ${ended} ${ended === 1 ? 'device' : 'devices'}.` : 'They were not signed in anywhere.', 'success');
     } else {
-      notify(action === 'suspend' ? 'Suspended. They can no longer sign in.' : 'Reactivated. They can sign in again.', 'success');
+      notify(STEP[action].done, 'success');
     }
     onChanged();
     void detail.reload();
@@ -286,14 +315,12 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
     pending ? (
       <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
-          {pending === 'suspend' && `${person.name || person.email} will be signed out and cannot sign in until you reactivate them.`}
-          {pending === 'reactivate' && `${person.name || person.email} will be able to sign in again.`}
-          {pending === 'signout' && `Ends every sign-in for ${person.name || person.email}. They can sign in again straight away.`}
+          {STEP[pending].ask(person.name || person.email)}
         </p>
         <div className="flex gap-2">
           <Button size="sm" variant="ghost" onClick={() => setPending(null)} disabled={busy}>Keep as is</Button>
-          <Button size="sm" variant={pending === 'reactivate' ? 'default' : 'destructive'} onClick={() => void run(pending)} disabled={busy}>
-            {busy ? 'Working…' : pending === 'suspend' ? 'Suspend sign-in' : pending === 'reactivate' ? 'Reactivate' : 'Sign out everywhere'}
+          <Button size="sm" variant={STEP[pending].destructive ? 'destructive' : 'default'} onClick={() => void run(pending)} disabled={busy}>
+            {busy ? 'Working…' : STEP[pending].act}
           </Button>
         </div>
       </div>
@@ -349,6 +376,7 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               items={[
                 { label: 'Account type', value: roleLabel(p.systemRole) },
                 { label: 'Joined', value: formatDate(p.createdAt) },
+                { label: 'Last used the app', value: p.online ? 'Online now' : p.lastSeenAt ? timeAgo(p.lastSeenAt) : 'Not recorded yet' },
                 { label: 'Country', value: countryName(p.country) },
                 { label: 'Email confirmed', value: p.emailVerified ? 'Yes' : 'Not yet' },
                 { label: 'Setup finished', value: p.onboardingCompleted ? 'Yes' : 'Still setting up' },
@@ -363,17 +391,31 @@ function PersonDrawer({ id, onClose, onChanged }: { id: string | null; onClose: 
               ]}
             />
 
+            {p.status === 'ACTIVE' && (
+              <DrawerSection title="Help them in" icon={KeyRound}>
+                <div className="flex flex-wrap gap-2">
+                  {!p.emailVerified && (
+                    <>
+                      <Button size="sm" variant="outline" onClick={() => setPending('confirmation')}>Send confirmation link</Button>
+                      <Button size="sm" variant="outline" onClick={() => setPending('confirm')}>Mark email as confirmed</Button>
+                    </>
+                  )}
+                  <Button size="sm" variant="outline" onClick={() => setPending('password-reset')}>Send password link</Button>
+                </div>
+              </DrawerSection>
+            )}
+
             <DrawerSection title="Workspaces" count={p.workspaces.length} icon={Building2}>
               {p.workspaces.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Not a member of any workspace.</p>
               ) : (
                 <ul className="divide-y divide-border rounded-md border border-border">
                   {p.workspaces.map((w) => {
-                    const billing = subscriptionLabel(w.subscriptionStatus);
+                    const billing = workspaceBillingLabel(w);
                     return (
                       <li key={w.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                         <div className="min-w-0">
-                          <div className="truncate font-medium">{w.name}</div>
+                          <Link href={`/admin/workspaces?open=${w.id}`} className="block truncate font-medium outline-none hover:underline focus-visible:rounded focus-visible:ring-2 focus-visible:ring-ring">{w.name}</Link>
                           <div className="font-mono text-xs text-muted-foreground">
                             {MEMBER_ROLE[w.role] ?? humanize(w.role)} · {planLabel(w.planTier)} plan · joined {formatDate(w.joinedAt)}
                           </div>

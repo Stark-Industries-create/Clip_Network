@@ -70,46 +70,116 @@ export function PostingPausePanel() {
   }
 
   return (
+    <PauseSwitch
+      paused={data.paused}
+      title={data.paused ? 'Posting is paused' : 'Posting is on'}
+      actionLabel={data.paused ? 'Resume posting' : 'Pause all posting'}
+      busy={busy}
+      reason={reason}
+      onReason={setReason}
+      onChange={() => void change(!data.paused)}
+    >
+      {data.paused
+        ? `${data.reason ? `${data.reason}. ` : ''}Paused ${data.changedAt ? timeAgo(data.changedAt) : ''}. ${plural(data.waiting, 'post is', 'posts are')} waiting to go out.`
+        : 'Pause before a deploy or when something looks wrong. Posts wait and go out when you resume.'}
+      {data.paused && data.uploading > 0 && ` ${plural(data.uploading, 'upload', 'uploads')} started before the pause ${data.uploading === 1 ? 'is' : 'are'} finishing.`}
+      {data.platformScheduled > 0 && ` ${plural(data.platformScheduled, 'post was', 'posts were')} already uploaded with a set time; the platform publishes ${data.platformScheduled === 1 ? 'it' : 'them'} even while paused.`}
+      {data.paused && data.instagramWaiting > 0 && ` ${plural(data.instagramWaiting, 'Instagram post is', 'Instagram posts are')} uploaded and waiting to go live; Instagram drops uploads after about a day, so keep the pause short.`}
+      {dialog}
+    </PauseSwitch>
+  );
+}
+
+// Shape from GET/PUT /api/v1/admin/clip-making-pause (apps/api/src/admin-control-routes.ts).
+interface MakingData { paused: boolean; reason: string | null; changedAt: string | null; waiting: number; running: number }
+
+/** Keeps workers from starting anything new. What runs finishes, what waits keeps its place, and posts go on. */
+export function ClipMakingPausePanel() {
+  const { token, notify } = useAuth();
+  const state = useAdminData<MakingData>('/api/v1/admin/clip-making-pause', { refreshMs: 30_000 });
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const { confirm, dialog } = useConfirm();
+  const data = state.data;
+  if (!data) {
+    if (state.status === 'loading') return null;
+    return (
+      <Alert variant="warning" action={<Button variant="outline" onClick={() => void state.reload()}>Try again</Button>}>
+        <span className="font-medium">Could not read the clip-making switch.</span>{' '}
+        <span className="text-muted-foreground">While it cannot be read, clips are made as usual. {state.error}</span>
+      </Alert>
+    );
+  }
+
+  async function change(paused: boolean) {
+    if (!token || busy) return;
+    if (paused && !await confirm({
+      title: 'Pause clip making?',
+      description: 'No customer gets new clips until you resume. Work already running finishes, and nothing is lost.',
+      confirmLabel: 'Pause',
+      destructive: true,
+    })) return;
+    setBusy(true);
+    const res = await apiRequest('/api/v1/admin/clip-making-pause', { method: 'PUT', token, body: { paused, reason: reason.trim() || null } });
+    setBusy(false);
+    if (res.ok) {
+      notify(paused ? 'Clip making paused. Within a few seconds nothing new starts.' : 'Clip making resumed.', 'success');
+      setReason('');
+      await state.reload();
+    } else {
+      notify(typeof res.json.error === 'string' && res.json.error ? res.json.error : 'That did not work. Try again.', 'error');
+    }
+  }
+
+  return (
+    <PauseSwitch
+      paused={data.paused}
+      title={data.paused ? 'Clip making is paused' : 'Clip making is on'}
+      actionLabel={data.paused ? 'Resume clip making' : 'Pause clip making'}
+      busy={busy}
+      reason={reason}
+      onReason={setReason}
+      onChange={() => void change(!data.paused)}
+    >
+      {data.paused
+        ? `${data.reason ? `${data.reason}. ` : ''}Paused ${data.changedAt ? timeAgo(data.changedAt) : ''}. ${plural(data.waiting, 'item keeps its place', 'items keep their place')} in the queue${data.running ? `, and ${plural(data.running, 'item that was running is', 'items that were running are')} finishing` : ''}. Customers read that clipping is briefly paused.`
+        : 'Workers start nothing new while paused. Running work finishes, waiting work keeps its place, and posts go on.'}
+      {dialog}
+    </PauseSwitch>
+  );
+}
+
+/** One switch with its state, what it does, an optional reason and one button. */
+function PauseSwitch({ paused, title, actionLabel, busy, reason, onReason, onChange, children }: {
+  paused: boolean; title: string; actionLabel: string; busy: boolean; reason: string; onReason: (value: string) => void; onChange: () => void; children: React.ReactNode;
+}) {
+  return (
     <div
       className={cn(
         'flex flex-wrap items-center gap-x-4 gap-y-3 rounded-md border px-4 py-3',
-        data.paused ? 'border-warning/40 bg-warning/10' : 'border-border surface',
+        paused ? 'border-warning/40 bg-warning/10' : 'border-border surface',
       )}
     >
-      <div className="min-w-0 flex-1 space-y-0.5">
+      <div className="min-w-0 flex-1 basis-64 space-y-0.5">
         <p className="flex items-center gap-2 text-sm font-medium">
-          {data.paused
+          {paused
             ? <PauseCircle aria-hidden className="h-4 w-4 shrink-0 text-warning" />
             : <PlayCircle aria-hidden className="h-4 w-4 shrink-0 text-success" />}
-          {data.paused ? 'Posting is paused' : 'Posting is on'}
+          {title}
         </p>
-        <p className="text-xs text-muted-foreground">
-          {data.paused
-            ? `${data.reason ? `${data.reason}. ` : ''}Paused ${data.changedAt ? timeAgo(data.changedAt) : ''}. ${plural(data.waiting, 'post is', 'posts are')} waiting to go out.`
-            : 'Pause before a deploy or when something looks wrong. Posts wait and go out when you resume.'}
-          {data.paused && data.uploading > 0 && ` ${plural(data.uploading, 'upload', 'uploads')} started before the pause ${data.uploading === 1 ? 'is' : 'are'} finishing.`}
-          {data.platformScheduled > 0 && ` ${plural(data.platformScheduled, 'post was', 'posts were')} already uploaded with a set time; the platform publishes ${data.platformScheduled === 1 ? 'it' : 'them'} even while paused.`}
-          {data.paused && data.instagramWaiting > 0 && ` ${plural(data.instagramWaiting, 'Instagram post is', 'Instagram posts are')} uploaded and waiting to go live; Instagram drops uploads after about a day, so keep the pause short.`}
-        </p>
+        <div className="text-xs text-muted-foreground">{children}</div>
       </div>
-      {!data.paused && (
+      {!paused && (
         <Input
-          aria-label="Reason for pausing"
+          aria-label={`Reason: ${actionLabel.toLowerCase()}`}
           placeholder="Reason (optional)"
           value={reason}
           maxLength={200}
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => onReason(event.target.value)}
           className="h-9 w-56"
         />
       )}
-      <Button
-        variant={data.paused ? 'outline' : 'destructive'}
-        pending={busy}
-        onClick={() => void change(!data.paused)}
-      >
-        {data.paused ? 'Resume posting' : 'Pause all posting'}
-      </Button>
-      {dialog}
+      <Button variant="outline" pending={busy} onClick={onChange}>{actionLabel}</Button>
     </div>
   );
 }

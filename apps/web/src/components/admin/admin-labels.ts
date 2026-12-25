@@ -16,6 +16,13 @@ export function subscriptionLabel(status: string) {
   return SUBSCRIPTION[status] ?? { label: humanize(status), tone: 'neutral' as StatusTone };
 }
 
+/** A workspace's billing in one badge. Free is not "paid up", and neither is a paid plan nobody is charged for. */
+export function workspaceBillingLabel(w: { planTier: string; subscriptionStatus: string; given?: boolean }): { label: string; tone: StatusTone } {
+  if (w.subscriptionStatus === 'ACTIVE' && w.planTier === 'FREE') return { label: 'Free', tone: 'neutral' };
+  if (w.given) return { label: 'Given, not charged', tone: 'info' };
+  return subscriptionLabel(w.subscriptionStatus);
+}
+
 const ROLE: Record<string, string> = { SUPER_ADMIN: 'Company admin', USER: 'Customer' };
 export function roleLabel(role: string) {
   return ROLE[role] ?? humanize(role);
