@@ -47,3 +47,16 @@ describe('Migrations work with the version that is still serving', () => {
     expect(problems).toEqual([]);
   });
 });
+
+describe('The two schema files', () => {
+  // Local work and tests use schema.prisma; production is built from schema.postgresql.prisma, so a model added to only
+  // the first one passes every other test and then fails the production build.
+  it('are the same apart from the database they name', () => {
+    const schema = (file: string, provider: string) => {
+      const text = readFileSync(path.join(process.cwd(), 'prisma', file), 'utf8').replace(/\r\n/g, '\n');
+      expect(text.split(`provider = "${provider}"`)).toHaveLength(2);
+      return text.replace(`provider = "${provider}"`, 'provider = "database"').split('\n');
+    };
+    expect(schema('schema.postgresql.prisma', 'postgresql')).toEqual(schema('schema.prisma', 'sqlite'));
+  });
+});
