@@ -63,6 +63,16 @@ export const SETTING_GROUPS: SettingGroup[] = [
     fields: [{ key: 'PEXELS_API_KEY', label: 'API key', secret: true, pattern: /^[A-Za-z0-9]{20,100}$/ }],
   },
   {
+    id: 'transcription', title: 'Fast transcription (Groq)',
+    description: 'Turns speech into text on Groq (or a service that works the same way) instead of on our own server. It is used for paid plans, and for the first video of each Free customer up to the monthly limit below. Groq lists $0.04 an hour of audio, so 250 hours is about $10; paid plans are not part of that limit. The recording\'s audio is sent to the service.',
+    docsUrl: 'https://console.groq.com/keys',
+    fields: [
+      { key: 'TRANSCRIPTION_API_URL', label: 'Service address (starts with https://)', secret: false, pattern: /^https:\/\/[^\s@]+$/, hint: 'https://api.groq.com/openai/v1' },
+      { key: 'TRANSCRIPTION_API_KEY', label: 'API key', secret: true, pattern: /^\S{8,300}$/, hint: 'gsk_…' },
+      { key: 'FREE_TRANSCRIPTION_HOURS', label: 'Hours a month for Free customers\' first videos (optional, 0 turns it off)', secret: false, pattern: /^\d{1,5}$/, hint: '250' },
+    ],
+  },
+  {
     id: 'logo-vision', title: 'Logo detection',
     description: 'Checks finished clips for brand logos when a campaign has a no-logo rule. Six still pictures from each clip are sent to an AI image service (OpenAI or one that works the same way); video and sound are not sent.',
     docsUrl: 'https://platform.openai.com/docs/guides/vision',

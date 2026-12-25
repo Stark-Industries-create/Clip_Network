@@ -46,6 +46,7 @@ import {
   waitsForDecision, withChange, type Change, type DetailClip,
 } from '@/lib/clip-page';
 import { clock, headlines } from '@/lib/clip-scores';
+import { clipWatched } from '@/lib/first-clip-offer';
 import { isLandscapeFormat } from '@/lib/formats';
 import { friendlyError, humanize } from '@/lib/humanize';
 import { API_BASE, apiRequest, type ClipJob, type ClipListItem, type ClipSummary } from '@/lib/saas-types';
@@ -695,7 +696,7 @@ function OneClip({ id }: { id: string }) {
           <div className={cn('min-w-0 space-y-3 [--player-h:46svh] lg:sticky lg:top-20 lg:self-start lg:[--player-h:calc(100vh-13rem)]', wide ? 'lg:col-span-7' : 'lg:col-span-5')}>
             {signedUrl ? (
               <VideoPlayer ref={playerRef} className="mx-auto block w-full rounded-lg bg-black" style={playerBox} playsInline src={signedUrl} poster={shown.thumbnailUrl ?? undefined}
-                onPlay={() => recordClipEvent(token, id, 'PLAYED')}
+                onPlay={() => recordClipEvent(token, id, 'PLAYED')} onEnded={() => clipWatched(workspace)}
                 onError={() => renewLink(false)} onPlaying={() => { link.current.renewed = false; }}>
                 {/* Off by default: captions are already burned into the video. The track gives screen
                     readers, transcript tools and viewers who prefer player-styled captions the same text. */}

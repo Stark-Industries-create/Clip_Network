@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { timedWords, type TimedWord } from '@clip-network/clip-engine';
 import { spokenLanguageList } from '@clip-network/shared';
 
@@ -23,6 +24,34 @@ export function getHostedTranscriptionConfig(env: NodeJS.ProcessEnv = process.en
   if (url.protocol !== 'https:' || url.username || url.password) throw new Error('TRANSCRIPTION_API_URL must be an HTTPS endpoint');
   return { baseUrl: url.href.replace(/\/$/, ''), apiKey, model: env['TRANSCRIPTION_MODEL']?.trim() || 'whisper-large-v3-turbo' };
 }
+
+/** The configuration as it stands now, or null when it is missing or incomplete (half saved in the admin). */
+export function hostedTranscriptionOrNull(): HostedTranscriptionConfig | null {
+  try { return getHostedTranscriptionConfig(); } catch { return null; }
+}
+
+/** A wait the service asks for beyond this is not worth it: local transcription takes over. */
+const MAX_RETRY_WAIT_SEC = 30;
+/** How long the service is left alone after it refused the key, hit a rate limit or was down. */
+export const HOSTED_PAUSE_MS = 10 * 60_000;
+let pausedUntil = 0;
+
+/** The service answered, but not with a transcript. */
+export class HostedTranscriptionError extends Error {
+  constructor(readonly status: number) { super(`Hosted transcription failed (${status})`); }
+}
+
+/** Whether the service failed moments ago in a way the next request would meet too. */
+export const hostedTranscriptionPaused = (now = Date.now()) => now < pausedUntil;
+
+/** Notes a failed request. A file the service cannot read says nothing about the next one, so it does not pause it. */
+export function noteHostedFailure(error: unknown, now = Date.now()) {
+  if (error instanceof HostedTranscriptionError && ![401, 403, 429].includes(error.status) && error.status < 500) return;
+  pausedUntil = now + HOSTED_PAUSE_MS;
+}
+
+/** Test hook. */
+export function resetHostedPause() { pausedUntil = 0; }
 
 interface VerboseTranscription {
   words?: { word?: string; start?: number; end?: number }[];
@@ -75,10 +104,11 @@ export async function transcribeWithApi(config: HostedTranscriptionConfig, fileP
     if (response.ok) return parseVerboseTranscription(await response.json() as VerboseTranscription, durationSec);
     if ((response.status === 429 || response.status >= 500) && attempt < 3) {
       const retryAfter = Number(response.headers.get('retry-after'));
-      await new Promise(resolve => setTimeout(resolve, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2000 * 2 ** attempt));
+      if (retryAfter > MAX_RETRY_WAIT_SEC) throw new HostedTranscriptionError(response.status);
+      await sleep(retryAfter > 0 ? retryAfter * 1000 : 2000 * 2 ** attempt, undefined, signal ? { signal } : {});
       continue;
     }
     // Never echo the response body: it can contain request details.
-    throw new Error(`Hosted transcription failed (${response.status})`);
+    throw new HostedTranscriptionError(response.status);
   }
 }

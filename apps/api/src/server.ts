@@ -1124,6 +1124,8 @@ export function buildServer(prisma: PrismaClient, options: {
         yearlyAvailable,
         currentInterval,
         periodUsage: await billingPeriodUsage(workspace.id, workspace.periodResetAt),
+        /** Whether a clip of theirs has ever finished: until then upgrade links show the plans, not the checkout. */
+        hasFinishedClip: Boolean(await prisma.clipJob.findFirst({ where: { workspaceId: workspace.id, executionStatus: 'COMPLETED' }, select: { id: true } })),
       },
     };
   });

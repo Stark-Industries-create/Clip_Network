@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="Privacy Policy" updated="23 December 2026">
+    <LegalPage title="Privacy Policy" updated="25 December 2026">
       <JsonLd data={publicPageJsonLd('/privacy', 'Privacy Policy', description)} />
       <p>This policy explains what Clip Network collects, why, who processes it for us, and your choices.</p>
 
@@ -70,8 +70,8 @@ export default function PrivacyPage() {
           under its own privacy policy; and an email provider for account emails.
         </li>
         <li>
-          Speech-to-text and AI ranking services, when enabled, which receive recording audio or transcripts to find
-          moments. They process it on our behalf.
+          Groq, a speech-to-text service, when enabled, which receives recording audio and returns its transcript; and AI
+          ranking services, when enabled, which receive transcripts to find moments. They process it on our behalf.
         </li>
         <li>The social platforms you publish to, which receive the clips and captions you send them.</li>
       </ul>

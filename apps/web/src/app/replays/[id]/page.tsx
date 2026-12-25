@@ -25,6 +25,7 @@ import { ChapterList } from '@/components/clips/video/ChapterList';
 import { bringIntoView, useClipUrl, useQueueActions } from '@/components/clips/video/useVideoPlayer';
 import { clock } from '@/components/ReplayStart';
 import { approvalToast } from '@/lib/approval-toast';
+import { clipWatched } from '@/lib/first-clip-offer';
 import { recordingHref } from '@/lib/recording-link';
 import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { usePolling } from '@/lib/use-polling';
@@ -290,7 +291,7 @@ function Replay() {
             <div ref={playerRef} className="mx-auto aspect-video w-full scroll-mt-32 overflow-hidden rounded-lg border border-border bg-black lg:max-w-[calc((100vh-18rem)*16/9)]">
               {loaded?.url ? (
                 <VideoPlayer key={loaded.url} src={loaded.url} poster={clip.thumbnailUrl ?? undefined} aria-label={clip.title} playsInline autoPlay={playing}
-                  onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')} onError={() => refresh(clip.id)} className="h-full w-full" />
+                  onPlay={() => recordClipEvent(token, clip.id, 'PLAYED')} onEnded={() => clipWatched(workspace)} onError={() => refresh(clip.id)} className="h-full w-full" />
               ) : original ? (
                 <iframe key={original} title={`The original moment: ${clip.title}`} src={original} className="h-full w-full"
                   allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" allowFullScreen />

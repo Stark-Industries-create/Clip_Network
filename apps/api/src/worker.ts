@@ -6,7 +6,7 @@ import { startBackgroundMonitorScheduler } from './integrations/scheduler.js';
 import { scanWorkspaceChannels } from './engines/editing/channel-monitor.js';
 
 import { getSourceConnectorConfig, syncSourceConnectorSubscriptions } from './integrations/source-connector.js';
-import { getHostedTranscriptionConfig } from './integrations/hosted-transcription.js';
+import { hostedTranscriptionOrNull } from './integrations/hosted-transcription.js';
 import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { publishClipPost, reconcileSubmittedPosts, releaseHeldPosts } from './engines/distribution/publish-clip.js';
@@ -51,10 +51,15 @@ const automationEnabled = process.env['SOURCE_AUTOMATION_ENABLED'] === 'true';
 const storage = getS3StorageConfig();
 const connector = getSourceConnectorConfig();
 // Transcription for recordings without captions (Twitch, Kick) and for exact clip edges: a hosted
-// Whisper API for paid plans when configured, local whisper for Free plans and otherwise (and as the hosted
-// API's fallback; recording-analysis.ts transcriptionRouteFor).
+// Whisper API for paid plans and a Free workspace's first video when configured, local whisper otherwise (and as
+// the hosted API's fallback; recording-analysis.ts transcriptionRouteFor). Its key can be saved in the admin while
+// this runs, so the analyzer asks for it for each recording.
 const whisperModel = (process.env['RECORDING_WHISPER_MODEL'] || process.env['YOUTUBE_WHISPER_MODEL'])?.trim() || undefined;
-const asr = getHostedTranscriptionConfig();
+const asr = hostedTranscriptionOrNull();
+// Half a configuration saved in the admin must not stop the worker: it runs without the service and says so.
+if (!asr && (process.env['TRANSCRIPTION_API_URL'] || process.env['TRANSCRIPTION_API_KEY'])) {
+  console.warn('Hosted transcription is not used: it needs a valid HTTPS address and an API key');
+}
 // Optional LLM ranking of viral moments; the rule-based ranking is used without it.
 const llm = getHighlightLlmConfig();
 const concurrency = Math.min(32, Math.max(1, Number(process.env['WORKER_CONCURRENCY'] ?? 2) || 2));
@@ -70,7 +75,7 @@ if (whisperModel || asr) await checkYouTubeSourceTools(whisperModel);
 // Optional faster models for the whole-recording scan; clip edges and captions keep the main model.
 const scanModelPath = process.env['WHISPER_SCAN_MODEL']?.trim() || undefined;
 const scanModelPathEn = process.env['WHISPER_SCAN_MODEL_EN']?.trim() || undefined;
-const analyzer = whisperModel || asr ? createRecordingAnalyzer({ modelPath: whisperModel, scanModelPath, scanModelPathEn, asr, llm, prisma }) : undefined;
+const analyzer = whisperModel || asr ? createRecordingAnalyzer({ modelPath: whisperModel, scanModelPath, scanModelPathEn, asr: hostedTranscriptionOrNull, llm, prisma }) : undefined;
 // An idle worker helps transcribe recordings other workers are analysing (shared-scan.ts).
 const helper = storage && whisperModel && queues.has('analysis')
   ? createScanHelper({ prisma, storage, modelPath: whisperModel, scanModelPath, scanModelPathEn }) : undefined;

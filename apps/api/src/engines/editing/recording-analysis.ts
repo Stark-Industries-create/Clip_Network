@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { promisify } from 'node:util';
 import { cpuStepMs, groupWordsIntoCues, SENTENCE_END, timedWords, type TimedSpeechCue, type TimedWord } from '@clip-network/clip-engine';
-import { transcribeWithApi, type HostedTranscriptionConfig } from '../../integrations/hosted-transcription.js';
+import { hostedTranscriptionPaused, noteHostedFailure, transcribeWithApi, type HostedTranscriptionConfig } from '../../integrations/hosted-transcription.js';
 import { LLM_CLIP_LINE_SLACK_SEC, LLM_CLIP_MAX_SEC, LLM_CLIP_MIN_SEC, rankWithLlm, type HighlightLlmConfig, type LlmPick } from '../../integrations/llm-highlights.js';
 import { createPresignedS3Url, type S3StorageConfig } from '../../integrations/storage.js';
 import { UnreadableMediaError } from './media-errors.js';
@@ -150,6 +150,12 @@ export interface AnalysisRequest {
   onProgress?: (fraction: number) => void;
   /** Plan of the workspace that asked for the analysis: how deep the discovery cascade evaluates. */
   planTier?: string;
+  /** Use the hosted transcription service whatever the plan (a Free workspace's first video, fast-first-video.ts). */
+  fastTranscription?: boolean;
+  /** Most seconds of audio this analysis may send to the hosted service; the rest is transcribed locally. */
+  hostedBudgetSec?: number;
+  /** Called with the seconds of each piece of audio the hosted service transcribed; it must not throw. */
+  onHostedAudio?: (sec: number) => void;
   /** Chat bursts during the broadcast, in recording seconds (live chat capture, chat-activity.ts). */
   chatPeaks?: readonly number[];
   /** Moments viewers clipped on the platform, strongest first, in recording seconds (Twitch Get Clips, twitch-clips.ts). */
@@ -528,12 +534,12 @@ export type TranscriptionRoute = 'HOSTED' | 'LOCAL';
 /**
  * Who transcribes a recording without captions. Paid plans use the hosted Whisper API when it is configured
  * (local whisper is its fallback); Free uses local whisper on the worker's own CPU, and the hosted API only when
- * this worker has no local model. Platform captions, when a recording has them, come before either.
+ * this worker has no local model or for a workspace's first video (`fast`, fast-first-video.ts). Platform captions, when a recording has them, come before either.
  */
-export function transcriptionRouteFor(planTier: string | undefined, available: { hosted: boolean; local: boolean }): TranscriptionRoute {
+export function transcriptionRouteFor(planTier: string | undefined, available: { hosted: boolean; local: boolean }, fast = false): TranscriptionRoute {
   if (!available.hosted) return 'LOCAL';
   if (!available.local) return 'HOSTED';
-  return (planTier ?? 'FREE') === 'FREE' ? 'LOCAL' : 'HOSTED';
+  return (planTier ?? 'FREE') === 'FREE' && !fast ? 'LOCAL' : 'HOSTED';
 }
 
 /**
@@ -641,7 +647,8 @@ export interface AnalyzerOptions {
   scanModelPath?: string | undefined;
   /** English-only scan model (`WHISPER_SCAN_MODEL_EN`), used when the recording is detected as English. */
   scanModelPathEn?: string | undefined;
-  asr?: HostedTranscriptionConfig | null | undefined;
+  /** The hosted service; a function is asked for each recording, so a key saved in the admin works without a restart. */
+  asr?: HostedTranscriptionConfig | null | undefined | (() => HostedTranscriptionConfig | null);
   llm?: HighlightLlmConfig | null | undefined;
   /** Fetches a live window's audio (live-fetch.ts); replaceable in tests. */
   fetchLiveAudio?: typeof fetchLiveAudioWindow | undefined;
@@ -663,13 +670,15 @@ export interface AnalyzerOptions {
  */
 export function createRecordingAnalyzer(options: AnalyzerOptions) {
   const python = process.env['YOUTUBE_SOURCE_PYTHON'] || 'python3';
-  const { modelPath, asr, llm } = options;
-  if (!modelPath && !asr) throw new Error('Recording analysis needs a local whisper model or a hosted transcription API');
+  const { modelPath, llm } = options;
+  if (!modelPath && !options.asr) throw new Error('Recording analysis needs a local whisper model or a hosted transcription API');
 
   return async (request: AnalysisRequest, storage: S3StorageConfig, prefix: string): Promise<AnalysisOutcome> => {
     const started = Date.now();
-    // Paid plans transcribe on the hosted API, Free on local whisper (transcriptionRouteFor).
-    const route = transcriptionRouteFor(request.planTier, { hosted: !!asr, local: !!modelPath });
+    // Paid plans transcribe on the hosted API, Free on local whisper after its first video (transcriptionRouteFor).
+    const asr = typeof options.asr === 'function' ? options.asr() : options.asr;
+    if (!modelPath && !asr) throw new Error('Recording analysis needs a local whisper model or a hosted transcription API');
+    const route = transcriptionRouteFor(request.planTier, { hosted: !!asr && !(modelPath && hostedTranscriptionPaused()), local: !!modelPath }, request.fastTranscription);
     const hosted = route === 'HOSTED' ? asr : null;
     const timer = stepTimer(started);
     const windowMs: number[] = [];
@@ -754,16 +763,22 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     // Windows are scanned quickly; candidate moments are then re-transcribed precisely ('refine').
     let spokenLanguage = request.spokenLanguage;
     let scanModel = modelPath;
+    // Counted when a piece is sent, not when it returns: several go at once.
+    let hostedSentSec = 0;
     const transcribe = async (file: string, length: number, precise = true,
       extra: { dir?: string; threads?: number; silences?: { startSec: number; endSec: number }[] } = {}): Promise<TimedSpeechCue[]> => {
       const dir = extra.dir ?? directory;
-      if (hosted) {
+      const overBudget = request.hostedBudgetSec !== undefined && hostedSentSec + length > request.hostedBudgetSec;
+      if (hosted && !(modelPath && (overBudget || hostedTranscriptionPaused()))) {
+        hostedSentSec += length;
         try {
           const words = await transcribeWithApi(hosted, join(dir, file), length, spokenLanguage, signal);
           cost.hostedAsrSec += length;
+          request.onHostedAudio?.(length);
           return groupWordsIntoCues(words);
         } catch (error) {
           if (!modelPath || signal.aborted) throw error;
+          noteHostedFailure(error);
           console.warn('Hosted transcription failed; using local whisper', error instanceof Error ? error.message : 'unknown');
         }
       }

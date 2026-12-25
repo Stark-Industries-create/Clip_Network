@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getHostedTranscriptionConfig, parseVerboseTranscription, transcribeWithApi } from '../integrations/hosted-transcription.js';
+import { getHostedTranscriptionConfig, HOSTED_PAUSE_MS, HostedTranscriptionError, hostedTranscriptionOrNull, hostedTranscriptionPaused, noteHostedFailure, resetHostedPause, parseVerboseTranscription, transcribeWithApi } from '../integrations/hosted-transcription.js';
 import { formatTranscriptLines, getHighlightLlmConfig, parseLlmPicks, rankWithLlm } from '../integrations/llm-highlights.js';
 import { assertProductionConfig } from '../production-config.js';
 import { CAPTION_WAIT_MS, captionWaitStart, picksToHighlights, shouldWaitForCaptions, snapToSentences } from '../engines/editing/recording-analysis.js';
@@ -19,6 +19,31 @@ describe('Hosted transcription (OpenAI-compatible)', () => {
       .toEqual({ baseUrl: 'https://api.groq.com/openai/v1', apiKey: 'k', model: 'whisper-large-v3-turbo' });
     expect(() => getHostedTranscriptionConfig({ TRANSCRIPTION_API_KEY: 'k' })).toThrow(/TRANSCRIPTION_API_URL/);
     expect(() => getHostedTranscriptionConfig({ TRANSCRIPTION_API_URL: 'http://asr.example', TRANSCRIPTION_API_KEY: 'k' })).toThrow(/HTTPS/);
+  });
+
+  it('gives up at once on a long wait, and leaves a refusing service alone for a while', async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'asr-')), 'window.m4a');
+    writeFileSync(file, Buffer.from([0]));
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('busy', { status: 429, headers: { 'retry-after': '1800' } }));
+    await expect(transcribeWithApi(asr, file, 600)).rejects.toThrow('Hosted transcription failed (429)');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    resetHostedPause();
+    noteHostedFailure(new HostedTranscriptionError(400), 1000);
+    expect(hostedTranscriptionPaused(1001)).toBe(false);
+    noteHostedFailure(new HostedTranscriptionError(401), 1000);
+    expect(hostedTranscriptionPaused(1001)).toBe(true);
+    expect(hostedTranscriptionPaused(1000 + HOSTED_PAUSE_MS)).toBe(false);
+    resetHostedPause();
+  });
+
+  it('runs without the service when only half of it is set up', () => {
+    vi.stubEnv('TRANSCRIPTION_API_URL', '');
+    vi.stubEnv('TRANSCRIPTION_API_KEY', 'test-key');
+    expect(hostedTranscriptionOrNull()).toBeNull();
+    vi.stubEnv('TRANSCRIPTION_API_URL', 'https://#');
+    expect(hostedTranscriptionOrNull()).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it('reads word timings, and falls back to segments shared across their words', () => {

@@ -1,6 +1,7 @@
 /**
  * Links that take someone from a plan limit (or a pricing button) straight to the checkout:
- * `/settings/billing?checkout=<plan>` starts that plan's checkout as the page loads.
+ * `/settings/billing?checkout=<plan>` starts that plan's checkout as the page loads, or shows the plans to someone on
+ * Free who has no finished clip yet (BillingView).
  */
 
 export type PaidPlan = 'STARTER' | 'PRO' | 'ENTERPRISE';

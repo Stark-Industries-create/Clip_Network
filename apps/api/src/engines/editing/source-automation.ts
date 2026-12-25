@@ -11,6 +11,7 @@ import { buildWordSyncedAss, SENTENCE_END, planSequence, sequenceFit, type Timed
 import { loadLearnedModel, shadowPrediction } from '../../services/ranking-weights.js';
 import { chatPeaksForRecording } from '../../services/chat-activity.js';
 import { twitchViewerClipPeaks } from '../../services/twitch-clips.js';
+import { bookFastFirstVideo } from '../../services/fast-first-video.js';
 import { sharedScore } from './content-signal.js';
 import { strategyFit, strategyScore, STRATEGY_LABELS, type ContentStrategy } from '../discovery/strategy.js';
 import { topicSegments } from '../discovery/topic-segments.js';
@@ -936,9 +937,15 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       const viewerClipPeaks = creator.platform === 'TWITCH' && source.externalVideoId
         ? await twitchViewerClipPeaks(source.externalVideoId, source.durationSec ?? Number.POSITIVE_INFINITY).catch(() => [] as number[])
         : [];
+      const part = sourceSegment(source);
+      const fast = await bookFastFirstVideo(prisma, {
+        workspaceId, sourceId: source.id, planTier: workspace?.planTier ?? 'FREE', asked: source.requestedAt !== null,
+        lengthSec: part ? part.endSec - part.startSec : source.durationSec || maxRecordingSec,
+      }).catch((error: unknown) => { console.warn('Fast first video could not be booked', logSafeError(error)); return null; });
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
+        ...(fast ? { fastTranscription: true, hostedBudgetSec: fast.budgetSec, onHostedAudio: fast.add } : {}),
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
-        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, viewerClipPeaks, segment: sourceSegment(source),
+        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, viewerClipPeaks, segment: part,
         ...(source.publishedAt ? { publishedAtMs: source.publishedAt.getTime() } : {}),
         ...(uploaded ? { mediaUrl: createPresignedS3Url({ config: storage, method: 'GET', objectKey: `${prefix}/source.mp4`, expiresSec: 3600 }) } : {}),
         // The first moments, from captions, shown on the recording page while the full analysis runs.
@@ -946,7 +953,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           void prisma.channelVideo.updateMany({ where: current, data: { draftMomentsJson: JSON.stringify(moments.slice(0, 12)) } })
             .catch(() => undefined);
         },
-      });
+      }).finally(() => fast?.settle());
       if (outcome.status === 'BUSY') {
         await release({ nextAutomationAttemptAt: new Date(Date.now() + 2 * 60_000), automationError: 'Analysis in progress. We\'ll check again shortly.' });
         return true;
@@ -1791,6 +1798,10 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   firstPass?: boolean;
   /** Plan of the workspace that runs the analysis: how deep the discovery cascade evaluates. */
   planTier?: string;
+  /** A Free workspace's first video (AnalysisRequest.fastTranscription, hostedBudgetSec, onHostedAudio). */
+  fastTranscription?: boolean;
+  hostedBudgetSec?: number;
+  onHostedAudio?: (sec: number) => void;
   /** Chat bursts during the broadcast, in recording seconds. */
   chatPeaks?: readonly number[];
   /** Moments viewers clipped on the platform, in recording seconds. */
@@ -1859,6 +1870,8 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       score: SHARED_SCORE, requiredTopics: [], bannedKeywords: [], maxRecordingSec: request.maxRecordingSec,
       candidatePool: SHARED_CANDIDATE_POOL, ...(request.onProgress ? { onProgress: request.onProgress } : {}),
       ...(request.firstPass ? { firstPass: true } : {}),
+      ...(request.fastTranscription ? { fastTranscription: true } : {}), ...(request.hostedBudgetSec !== undefined ? { hostedBudgetSec: request.hostedBudgetSec } : {}),
+      ...(request.onHostedAudio ? { onHostedAudio: request.onHostedAudio } : {}),
       ...(request.planTier ? { planTier: request.planTier } : {}), ...(request.chatPeaks?.length ? { chatPeaks: request.chatPeaks } : {}),
       ...(request.viewerClipPeaks?.length ? { viewerClipPeaks: request.viewerClipPeaks } : {}),
       ...(request.segment ? { segment: request.segment } : {}),

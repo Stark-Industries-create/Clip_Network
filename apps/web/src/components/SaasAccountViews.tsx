@@ -2,11 +2,13 @@
 
 import { streamHoursLabel } from '@/components/home/plan-hours';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Check,
   Loader2,
   TriangleAlert,
 } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PageStack, Panel, Section, StatStrip } from '@/components/ui/section';
@@ -67,6 +69,10 @@ export function BillingView({
   const [billingInterval, setBillingInterval] = useState<BillingInterval>('month');
   /** undefined while loading, null when the numbers could not be loaded. */
   const [usage, setUsage] = useState<PeriodUsage | null | undefined>(undefined);
+  /** Whether a clip of theirs has ever finished: undefined while loading, null when it could not be read. */
+  const [finishedClip, setFinishedClip] = useState<boolean | null | undefined>(undefined);
+  /** An upgrade link brought them here before their first clip: the plans are shown instead of the checkout. */
+  const [clipFirst, setClipFirst] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState<CancelReason | null>(null);
   const [cancelNote, setCancelNote] = useState('');
@@ -77,7 +83,7 @@ export function BillingView({
 
   const loadBilling = useCallback(async () => {
     const res = await apiRequest<{
-      invoices: InvoiceItem[]; yearlyAvailable?: PaidTierFlags; currentInterval?: BillingInterval | null; periodUsage?: PeriodUsage;
+      invoices: InvoiceItem[]; yearlyAvailable?: PaidTierFlags; currentInterval?: BillingInterval | null; periodUsage?: PeriodUsage; hasFinishedClip?: boolean;
     }>('/api/v1/billing/subscription', {
       token,
     });
@@ -87,8 +93,10 @@ export function BillingView({
       setYearlyAvailable(data.yearlyAvailable ?? {});
       setCurrentInterval(data.currentInterval ?? null);
       setUsage(data.periodUsage ?? null);
+      setFinishedClip(data.hasFinishedClip ?? null);
     } else {
       setUsage(null);
+      setFinishedClip((known) => known ?? null);
     }
   }, [token]);
 
@@ -171,10 +179,11 @@ export function BillingView({
   }
 
   // Pricing buttons and upgrade links send people here with ?checkout=pro (older links: ?upgrade=PRO):
-  // that checkout opens once, as soon as the plans are known.
+  // that checkout opens once, as soon as the plans are known. Someone on Free with no finished clip yet sees the plans
+  // instead: they have nothing to judge the price by, and a plan's own button still opens its checkout.
   const checkoutStarted = useRef(false);
   useEffect(() => {
-    if (checkoutStarted.current || !plans.length) return;
+    if (checkoutStarted.current || !plans.length || (workspace.planTier === 'FREE' && finishedClip === undefined)) return;
     const url = new URL(window.location.href);
     const wanted = parsePlanParam(url.searchParams.get('checkout') ?? url.searchParams.get('upgrade'));
     if (!url.searchParams.has('checkout') && !url.searchParams.has('upgrade')) return;
@@ -182,10 +191,16 @@ export function BillingView({
     url.searchParams.delete('checkout');
     url.searchParams.delete('upgrade');
     window.history.replaceState(null, '', url);
-    if (wanted && plans.some((plan) => plan.id === wanted) && wanted !== workspace.planTier) void initiateCheckout(wanted);
-    // Runs when the plans arrive; the ref keeps it to one checkout.
+    if (!wanted || !plans.some((plan) => plan.id === wanted) || wanted === workspace.planTier) return;
+    if (workspace.planTier === 'FREE' && finishedClip === false) setClipFirst(true);
+    else void initiateCheckout(wanted);
+    // Runs when the plans and the clip fact arrive; the ref keeps it to one checkout.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plans.length]);
+  }, [plans.length, finishedClip]);
+
+  useEffect(() => {
+    if (clipFirst) document.getElementById('plans')?.scrollIntoView({ block: 'start' });
+  }, [clipFirst]);
 
   async function openBillingPortal() {
     setBusy(true);
@@ -369,6 +384,12 @@ export function BillingView({
           <Segmented label="Billing interval" value={billingInterval} options={INTERVAL_OPTIONS} onChange={setBillingInterval} />
         ) : undefined}
       >
+      {clipFirst && (
+        <Alert className="mb-4" action={<Button size="sm" variant="outline" asChild><Link href="/clips/new">Make a clip</Link></Button>}>
+          <AlertTitle>See a clip first</AlertTitle>
+          <AlertDescription>You have no finished clip yet. Free makes {workspace.monthlyClipLimit} a month, so you can check the quality before you pay.</AlertDescription>
+        </Alert>
+      )}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         {plans.map((p) => {
           // A paid tier is shown yearly only when the toggle says so and that tier can be bought yearly.

@@ -108,6 +108,9 @@ describe('fast recording scan', () => {
     // Free falls back to the hosted API only when this worker has no local whisper; paid plans need it configured.
     expect(transcriptionRouteFor('FREE', { hosted: true, local: false })).toBe('HOSTED');
     expect(transcriptionRouteFor('PRO', { hosted: false, local: true })).toBe('LOCAL');
+    // A Free workspace's first video (fast-first-video.ts), when there is a hosted service to use.
+    expect(transcriptionRouteFor('FREE', both, true)).toBe('HOSTED');
+    expect(transcriptionRouteFor('FREE', { hosted: false, local: true }, true)).toBe('LOCAL');
   });
 
   it('gates recordings over 90 minutes without captions to their strongest windows', () => {
