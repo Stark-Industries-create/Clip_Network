@@ -1,3 +1,4 @@
+import { hostedTranscriptionOrNull } from '../integrations/hosted-transcription.js';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync, rmSync } from 'node:fs';
@@ -1144,6 +1145,23 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
         payload: { values: { X_CLIENT_ID: null, X_CLIENT_SECRET: null } } });
       expect(cleared.statusCode).toBe(200);
       expect(process.env['X_CLIENT_ID']).toBeUndefined();
+
+      // Switches: the service can be off with its key kept, and the choice in force is always reported.
+      const put = (values: Record<string, string | null>) => app.inject({ method: 'PUT', url: '/api/v1/admin/integrations', headers: adminHeaders, payload: { values } });
+      const speech = async () => (await app.inject({ method: 'GET', url: '/api/v1/admin/integrations', headers: adminHeaders })).json().data.groups
+        .find((g: { id: string }) => g.id === 'transcription') as { ready: boolean; off: boolean; fields: { key: string; choice: string | null }[] };
+      const choice = (group: Awaited<ReturnType<typeof speech>>, key: string) => group.fields.find((field) => field.key === key)?.choice;
+      const empty = await speech();
+      expect([empty.ready, empty.off, choice(empty, 'TRANSCRIPTION_ENABLED'), choice(empty, 'WORKER_PAID_LANE')]).toEqual([false, false, 'on', 'on']);
+      expect((await put({ WORKER_PAID_LANE: 'sometimes' })).statusCode).toBe(400);
+      expect((await put({ TRANSCRIPTION_API_URL: 'https://speech.example/v1', TRANSCRIPTION_API_KEY: 'gsk_fixture_123', TRANSCRIPTION_ENABLED: 'off', WORKER_PAID_LANE: 'always' })).statusCode).toBe(200);
+      const off = await speech();
+      expect([off.ready, off.off, choice(off, 'WORKER_PAID_LANE')]).toEqual([true, true, 'always']);
+      expect(hostedTranscriptionOrNull()).toBeNull();
+      await put({ TRANSCRIPTION_ENABLED: 'on' });
+      expect(hostedTranscriptionOrNull()?.apiKey).toBe('gsk_fixture_123');
+      await put({ TRANSCRIPTION_API_URL: null, TRANSCRIPTION_API_KEY: null, TRANSCRIPTION_ENABLED: null, WORKER_PAID_LANE: null });
+      expect(hostedTranscriptionOrNull()).toBeNull();
 
       // Linked account tokens never appear in any list a browser reads.
       for (const url of ['/api/v1/clips', '/api/v1/creators', '/api/v1/routes', '/api/v1/publish-queue', '/api/v1/social-accounts']) {

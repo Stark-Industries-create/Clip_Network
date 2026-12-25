@@ -11,10 +11,16 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { useConfirm } from '@/components/ui/dialog';
 import { Alert } from '@/components/ui/alert';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
-type Field = { key: string; label: string; secret: boolean; hint: string | null; source: 'ADMIN' | 'ENVIRONMENT' | 'MISSING'; preview: string | null };
-type Group = { id: string; title: string; description: string; docsUrl: string | null; ready: boolean; fields: Field[] };
+type Field = { key: string; label: string; secret: boolean; hint: string | null; source: 'ADMIN' | 'ENVIRONMENT' | 'MISSING'; preview: string | null;
+  /** A switch: shown as a choice, saved on click. Missing while the server still runs the version before. */
+  options?: { value: string; label: string; note: string }[] | null; choice?: string | null };
+type Group = { id: string; title: string; description: string; docsUrl: string | null; ready: boolean; off?: boolean; fields: Field[] };
 type Integrations = { redirectUri: string; googleLoginRedirectUri: string; webhookUrl: string; encryptionReady: boolean; groups: Group[] };
+
+/** Platforms that send people back to us after they sign in there. */
+const SIGN_IN_GROUPS = new Set(['youtube', 'facebook', 'instagram', 'tiktok', 'x']);
 
 const SOURCE_LABEL = { ADMIN: 'Saved here', ENVIRONMENT: 'Set by engineering on the server', MISSING: 'Not set' } as const;
 
@@ -61,6 +67,11 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
     if (await save(changes)) notify(`${group.title} saved.`, 'success');
   }
 
+  async function choose(field: Field, value: string) {
+    if (value === field.choice) return;
+    if (await save({ [field.key]: value })) notify(`${field.label}: ${field.options?.find((option) => option.value === value)?.label}.`, 'success');
+  }
+
   async function clear(field: Field) {
     if (!(await askConfirm({ title: `Remove the saved ${field.label}?`, description: 'The service may stop working until a new one is added.', confirmLabel: 'Remove', destructive: true }))) return;
     if (await save({ [field.key]: null })) notify(`${field.label} removed.`, 'info');
@@ -102,7 +113,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
       as="h3"
       title={(
         <span className="inline-flex items-center gap-2">
-          {group.ready
+          {group.ready && !group.off
             ? <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
             : <CircleDashed className="h-4 w-4 text-muted-foreground" aria-hidden="true" />}
           {group.title}
@@ -111,7 +122,7 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
       meta={group.description}
       actions={(
         <>
-          <StatusBadge tone={group.ready ? 'success' : 'neutral'} size="sm">{group.ready ? 'Set up' : 'Not set up'}</StatusBadge>
+          <StatusBadge tone={group.ready && !group.off ? 'success' : 'neutral'} size="sm">{!group.ready ? 'Not set up' : group.off ? 'Off' : 'Set up'}</StatusBadge>
           {group.docsUrl && (
             <a href={group.docsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
               Open their settings <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -125,12 +136,21 @@ function GroupCard({ group, data, onSaved }: { group: Group; data: Integrations;
         ? <div className="mb-4"><CopyValue label="Payment notification address (the Connect payment notifications button registers it for you)" value={data.webhookUrl} /></div>
         : group.id === 'google-login'
           ? <div className="mb-4"><CopyValue label="Return address to paste into Google's sign-in settings" value={data.googleLoginRedirectUri} /></div>
-          : group.id !== 'email' && data.redirectUri && (
+          : SIGN_IN_GROUPS.has(group.id) && data.redirectUri && (
             <div className="mb-4"><CopyValue label="Return address to paste into this platform's app settings" value={data.redirectUri} /></div>
           )}
 
       <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-2">
-        {group.fields.map((field) => (
+        {group.fields.filter((field) => field.options?.length).map((field) => (
+          <div key={field.key} className="space-y-1.5 sm:col-span-2">
+            <div className="text-sm font-medium" id={`integration-${field.key}`}>{field.label}</div>
+            <ToggleGroup variant="segmented" aria-labelledby={`integration-${field.key}`} value={field.choice ?? ''} onValueChange={(value) => void choose(field, value)}>
+              {field.options?.map((option) => <ToggleGroupItem key={option.value} value={option.value} disabled={busy}>{option.label}</ToggleGroupItem>)}
+            </ToggleGroup>
+            <p className="text-xs text-muted-foreground">{field.options?.find((option) => option.value === field.choice)?.note}</p>
+          </div>
+        ))}
+        {group.fields.filter((field) => !field.options?.length).map((field) => (
           <div key={field.key} className="space-y-1">
             <Label htmlFor={`integration-${group.id}-${field.key}`}>{field.label}</Label>
             <Input

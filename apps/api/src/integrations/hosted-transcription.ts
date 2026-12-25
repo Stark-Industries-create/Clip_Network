@@ -25,8 +25,17 @@ export function getHostedTranscriptionConfig(env: NodeJS.ProcessEnv = process.en
   return { baseUrl: url.href.replace(/\/$/, ''), apiKey, model: env['TRANSCRIPTION_MODEL']?.trim() || 'whisper-large-v3-turbo' };
 }
 
-/** The configuration as it stands now, or null when it is missing or incomplete (half saved in the admin). */
+/** Whether staff switched the service off in the admin (`TRANSCRIPTION_ENABLED=off`). The key stays saved. */
+export const hostedTranscriptionOff = (env: NodeJS.ProcessEnv = process.env) => env['TRANSCRIPTION_ENABLED']?.trim().toLowerCase() === 'off';
+
+/** Whether a usable address and key are saved, switched on or not. */
+export function hostedTranscriptionSetUp(): boolean {
+  try { return getHostedTranscriptionConfig() !== null; } catch { return false; }
+}
+
+/** The configuration as it stands now, or null when it is switched off, missing or incomplete (half saved in the admin). */
 export function hostedTranscriptionOrNull(): HostedTranscriptionConfig | null {
+  if (hostedTranscriptionOff()) return null;
   try { return getHostedTranscriptionConfig(); } catch { return null; }
 }
 

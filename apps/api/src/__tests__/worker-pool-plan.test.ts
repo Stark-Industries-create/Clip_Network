@@ -161,17 +161,24 @@ describe('Plan-tier queue priority and per-kind job caps', () => {
     expect(order.indexOf(free)).toBe(PAID_IN_A_ROW);
   });
 
-  it('keeps a slot for paying customers, off by a switch and only while speech is turned into text elsewhere', () => {
+  it('keeps a slot for paying customers, open while speech is turned into text elsewhere unless staff choose otherwise', () => {
     const all = new Set(['analysis', 'render'] as const);
-    expect(hasPayingLane(all, 2, {})).toBe(true);
-    expect(hasPayingLane(all, 1, {})).toBe(false);
-    expect(hasPayingLane(new Set(['render']), 2, {})).toBe(false);
-    expect(hasPayingLane(all, 2, { WORKER_PAID_LANE: 'off' })).toBe(false);
+    expect(hasPayingLane(all, 2)).toBe(true);
+    expect(hasPayingLane(all, 1)).toBe(false);
+    expect(hasPayingLane(new Set(['render']), 2)).toBe(false);
     expect(payingLaneOpen()).toBe(false);
     vi.stubEnv('TRANSCRIPTION_API_URL', 'https://speech.example/v1');
     vi.stubEnv('TRANSCRIPTION_API_KEY', 'test');
     try {
       expect(payingLaneOpen()).toBe(true);
+      vi.stubEnv('TRANSCRIPTION_ENABLED', 'off');
+      expect(payingLaneOpen()).toBe(false);
+      vi.stubEnv('WORKER_PAID_LANE', 'always');
+      expect(payingLaneOpen()).toBe(true);
+      vi.stubEnv('TRANSCRIPTION_ENABLED', 'on');
+      vi.stubEnv('WORKER_PAID_LANE', 'off');
+      expect(payingLaneOpen()).toBe(false);
+      vi.stubEnv('WORKER_PAID_LANE', 'on');
       noteHostedFailure(new Error('down'));
       expect(payingLaneOpen()).toBe(false);
     } finally { resetHostedPause(); vi.unstubAllEnvs(); }

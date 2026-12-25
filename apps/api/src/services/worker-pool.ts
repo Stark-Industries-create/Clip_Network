@@ -525,19 +525,26 @@ export function quickLaneQueues(queues: ReadonlySet<WorkerQueue>, concurrency: n
 }
 
 /**
- * Whether a process keeps one more slot that only starts recording checks of paying customers, so their stream does not
- * wait for a Free recording that takes an hour. `WORKER_PAID_LANE=off` turns it off.
+ * When the extra place for paying customers is open (`WORKER_PAID_LANE`, or the switch in the admin): `on` while the hosted
+ * service turns speech into text, `always`, or `off`.
  */
-export function hasPayingLane(queues: ReadonlySet<WorkerQueue>, concurrency: number, env: NodeJS.ProcessEnv = process.env) {
-  return concurrency >= 2 && queues.has('analysis') && !['off', 'false', '0', 'no'].includes((env['WORKER_PAID_LANE'] ?? '').trim().toLowerCase());
+export function payingLaneMode(env: NodeJS.ProcessEnv = process.env): 'on' | 'always' | 'off' {
+  const value = (env['WORKER_PAID_LANE'] ?? '').trim().toLowerCase();
+  return value === 'always' ? 'always' : ['off', 'false', '0', 'no'].includes(value) ? 'off' : 'on';
 }
 
+/** Whether this worker can keep a place for paying customers, beside its other slots. */
+export const hasPayingLane = (queues: ReadonlySet<WorkerQueue>, concurrency: number) => concurrency >= 2 && queues.has('analysis');
+
 /**
- * The paying lane works only while the hosted service turns speech into text. Two checks that both do it on this processor
- * slow each other down far more than twofold (scanThreadBudget), so waiting for a turn is then the faster way. Read each
- * time: the key can be saved in the admin while the worker runs.
+ * By default the place is open only while the hosted service turns speech into text. Two checks that both do it on this
+ * processor slow each other down far more than twofold (scanThreadBudget), so waiting for a turn is then usually the faster
+ * way; staff can still choose `always`. Read each time: the switch and the key can change while the worker runs.
  */
-export const payingLaneOpen = () => !!hostedTranscriptionOrNull() && !hostedTranscriptionPaused();
+export function payingLaneOpen() {
+  const mode = payingLaneMode();
+  return mode === 'always' || (mode === 'on' && !!hostedTranscriptionOrNull() && !hostedTranscriptionPaused());
+}
 
 /** The work that writes no new video. */
 export const withoutMaking = (queues: ReadonlySet<WorkerQueue>): ReadonlySet<WorkerQueue> =>

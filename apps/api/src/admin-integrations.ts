@@ -5,8 +5,8 @@ import { getDirectConfig, isDirectProvider } from './integrations/direct-social.
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { getGoogleLoginConfig } from './integrations/google-auth.js';
 import { checkCreemAccount, createCreemWebhook, ensureCreemPlanProducts, isCreemConfigured } from './integrations/creem.js';
-import { hostedTranscriptionOrNull } from './integrations/hosted-transcription.js';
-import { SETTING_GROUPS, savePlatformSettings, settingPreview, settingSource, validateSettings } from './platform-settings.js';
+import { hostedTranscriptionOff, hostedTranscriptionSetUp } from './integrations/hosted-transcription.js';
+import { SETTING_GROUPS, savePlatformSettings, settingChoice, settingPreview, settingSource, validateSettings } from './platform-settings.js';
 
 type LogAudit = (action: string, entityType: string, entityId: string, details: unknown, workspaceId?: string, userId?: string) => Promise<void>;
 
@@ -55,11 +55,13 @@ export function registerAdminIntegrationRoutes(app: FastifyInstance, prisma: Pri
             : group.id === 'creem' ? isCreemConfigured() && Boolean(process.env['CREEM_WEBHOOK_SECRET']?.trim())
             // The sender address has a default, so the key alone is enough to send.
             : group.id === 'email' ? isLiveEmailConfigured()
-            : group.id === 'transcription' ? Boolean(hostedTranscriptionOrNull())
+            : group.id === 'transcription' ? hostedTranscriptionSetUp()
             : group.fields.every((field) => settingSource(field.key) !== 'MISSING'),
+          off: group.id === 'transcription' && hostedTranscriptionOff(),
           fields: group.fields.map((field) => ({
             key: field.key, label: field.label, secret: field.secret, hint: field.hint ?? null,
             source: settingSource(field.key), preview: settingPreview(field.key),
+            options: field.options ?? null, choice: settingChoice(field),
           })),
         })),
       },

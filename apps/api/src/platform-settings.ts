@@ -7,7 +7,9 @@ import { CREEM_API_KEY, CREEM_PRODUCT_ID, CREEM_WEBHOOK_SECRET } from './integra
  * environment. Saved values are encrypted in the database and applied over `process.env`, so every
  * integration keeps reading its usual variable. Clearing a saved value restores the environment's.
  */
-export type SettingField = { key: string; label: string; secret: boolean; pattern?: RegExp; hint?: string };
+export type SettingField = { key: string; label: string; secret: boolean; pattern?: RegExp; hint?: string;
+  /** A switch instead of a text box: one of these, the first when nothing is saved. */
+  options?: { value: string; label: string; note: string }[] };
 export type SettingGroup = { id: string; title: string; description: string; docsUrl?: string; fields: SettingField[] };
 
 const oauth = (prefix: string, idLabel = 'Client ID', secretLabel = 'Client secret'): SettingField[] => [
@@ -70,6 +72,21 @@ export const SETTING_GROUPS: SettingGroup[] = [
       { key: 'TRANSCRIPTION_API_URL', label: 'Service address (starts with https://)', secret: false, pattern: /^https:\/\/[^\s@]+$/, hint: 'https://api.groq.com/openai/v1' },
       { key: 'TRANSCRIPTION_API_KEY', label: 'API key', secret: true, pattern: /^\S{8,300}$/, hint: 'gsk_…' },
       { key: 'FREE_TRANSCRIPTION_HOURS', label: 'Hours a month for Free customers\' first videos (optional, 0 turns it off)', secret: false, pattern: /^\d{1,5}$/, hint: '250' },
+      {
+        key: 'TRANSCRIPTION_ENABLED', label: 'Use this service', secret: false, pattern: /^(on|off)$/,
+        options: [
+          { value: 'on', label: 'On', note: 'Used while an address and a key are saved. Without them our own server turns speech into text.' },
+          { value: 'off', label: 'Off', note: 'Our own server turns speech into text. A saved key is kept for later.' },
+        ],
+      },
+      {
+        key: 'WORKER_PAID_LANE', label: 'Extra place for paying customers', secret: false, pattern: /^(on|always|off)$/,
+        options: [
+          { value: 'on', label: 'With this service', note: 'Open only while this service is on and answering. Paying customers go first either way.' },
+          { value: 'always', label: 'Always', note: 'Their recordings start at once, but two checks then share our server and both can take much longer.' },
+          { value: 'off', label: 'Off', note: 'Paying customers still go first, after the check that is running.' },
+        ],
+      },
     ],
   },
   {
@@ -137,6 +154,12 @@ export async function refreshPlatformSettings(prisma: PrismaClient, maxAgeMs = 3
 export function settingSource(key: string): 'ADMIN' | 'ENVIRONMENT' | 'MISSING' {
   if (applied.has(key)) return 'ADMIN';
   return (baseEnv.has(key) ? baseEnv.get(key) : process.env[key])?.trim() ? 'ENVIRONMENT' : 'MISSING';
+}
+
+/** The choice in force for a setting with options: what is set, else the first. */
+export function settingChoice(field: SettingField) {
+  const value = process.env[field.key]?.trim().toLowerCase();
+  return field.options?.find((option) => option.value === value)?.value ?? field.options?.[0]?.value ?? null;
 }
 
 /** A short, non-secret preview of a value for the admin screen. */

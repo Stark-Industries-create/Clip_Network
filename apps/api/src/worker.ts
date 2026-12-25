@@ -6,7 +6,7 @@ import { startBackgroundMonitorScheduler } from './integrations/scheduler.js';
 import { scanWorkspaceChannels } from './engines/editing/channel-monitor.js';
 
 import { getSourceConnectorConfig, syncSourceConnectorSubscriptions } from './integrations/source-connector.js';
-import { hostedTranscriptionOrNull } from './integrations/hosted-transcription.js';
+import { hostedTranscriptionOff, hostedTranscriptionOrNull } from './integrations/hosted-transcription.js';
 import { getHighlightLlmConfig } from './integrations/llm-highlights.js';
 import { getS3StorageConfig } from './integrations/storage.js';
 import { publishClipPost, reconcileSubmittedPosts, releaseHeldPosts } from './engines/distribution/publish-clip.js';
@@ -57,7 +57,7 @@ const connector = getSourceConnectorConfig();
 const whisperModel = (process.env['RECORDING_WHISPER_MODEL'] || process.env['YOUTUBE_WHISPER_MODEL'])?.trim() || undefined;
 const asr = hostedTranscriptionOrNull();
 // Half a configuration saved in the admin must not stop the worker: it runs without the service and says so.
-if (!asr && (process.env['TRANSCRIPTION_API_URL'] || process.env['TRANSCRIPTION_API_KEY'])) {
+if (!asr && !hostedTranscriptionOff() && (process.env['TRANSCRIPTION_API_URL'] || process.env['TRANSCRIPTION_API_KEY'])) {
   console.warn('Hosted transcription is not used: it needs a valid HTTPS address and an API key');
 }
 // Optional LLM ranking of viral moments; the rule-based ranking is used without it.

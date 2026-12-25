@@ -44,7 +44,8 @@ services:
       TMPDIR: /dev/shm
       WORKER_QUEUES: analysis,render
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
-      # One more place that only checks recordings of paying customers, while hosted transcription is set up. off: none.
+      # One more place that only checks recordings of paying customers, while hosted transcription is on. always: also
+      # without it. off: none. The admin's Connected services can change it.
       WORKER_PAID_LANE: ${WORKER_PAID_LANE:-on}
       # The main server's Postgres, reachable from this host (TLS and a firewall rule for this host's address).
       # It may go through PgBouncer; WORK_NOTIFY_URL must then be a direct connection (LISTEN needs a session).

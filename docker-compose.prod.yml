@@ -113,6 +113,8 @@ services:
       PUBLIC_API_URL: ${PUBLIC_API_URL:-${PUBLIC_APP_URL}}
       # Private beta: "on" makes sign-up invite-only and shows the waitlist form.
       WAITLIST_MODE: ${WAITLIST_MODE:-on}
+      # Only shown in the admin here; the worker acts on it.
+      WORKER_PAID_LANE: ${WORKER_PAID_LANE:-on}
       # Caddy and nginx sit in front of the API.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
       X_CLIENT_ID: ${X_CLIENT_ID:-}
@@ -283,7 +285,8 @@ services:
       HIGHLIGHT_LLM_API_KEY: ${HIGHLIGHT_LLM_API_KEY:-}
       HIGHLIGHT_LLM_MODEL: ${HIGHLIGHT_LLM_MODEL:-}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
-      # One more place that only checks recordings of paying customers, while hosted transcription is set up. off: none.
+      # One more place that only checks recordings of paying customers, while hosted transcription is on. always: also
+      # without it. off: none. The admin's Connected services can change it.
       WORKER_PAID_LANE: ${WORKER_PAID_LANE:-on}
       # A recording scan uses every core the container may use (or WHISPER_SCAN_THREADS), split into whisper
       # processes of WHISPER_THREADS_PER_PROCESS threads that transcribe windows in parallel.
