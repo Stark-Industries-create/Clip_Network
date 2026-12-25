@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_EDITING_STYLES } from '@clip-network/shared';
@@ -16,6 +16,12 @@ describe('home page looks', () => {
   });
   it('has the unedited still of every clip in the strip', () => {
     for (const look of HERO_LOOKS) expect(media(`raw/${look.id}.jpg`), look.id).toBe(true);
+  });
+  it('uses each stock video once across the style examples, product page and emails', () => {
+    const script = readFileSync(join(process.cwd(), '../../scripts/style-previews.mjs'), 'utf8');
+    const footage = [...script.matchAll(/: \[(?:'[a-z-]+', )?(\d{6,}), '/g)].map((match) => match[1]);
+    expect(footage.length).toBeGreaterThan(LOOK_COUNT);
+    expect(footage.filter((id, at) => footage.indexOf(id) !== at)).toEqual([]);
   });
   it('counts every built-in look except the automatic one', () => {
     expect(LOOK_COUNT).toBe(BUILT_IN_EDITING_STYLES.length - 1);

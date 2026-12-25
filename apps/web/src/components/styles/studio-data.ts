@@ -22,13 +22,10 @@ export const formatOfAspect = (id: PreviewAspect): StyleFormat => PREVIEW_ASPECT
 export const aspectOfFormat = (format: string | null | undefined): PreviewAspect => PREVIEW_ASPECTS.find((a) => a.format === format)?.id ?? '9:16';
 export const aspectRatio = (id: PreviewAspect) => PREVIEW_ASPECTS.find((a) => a.id === id)?.ratio ?? 9 / 16;
 
-/** Built-in styles with a sample clip in public/media/styles (the same moment, edited in that style). */
-const SAMPLE_CLIPS = ['high-energy', 'bold-creator', 'clean-minimal', 'podcast-premium', 'cinematic', 'comedy'] as const;
-
-/** The sample clip for a built-in style id like "builtin:comedy", or null when that style has none. */
+/** The example clip of a built-in style id like "builtin:comedy" (public/media/looks), or null for a workspace's own style. */
 export function sampleFor(styleId: string): { video: string; poster: string } | null {
-  const slug = styleId.replace(/^builtin:/, '');
-  return (SAMPLE_CLIPS as readonly string[]).includes(slug) ? { video: `/media/styles/${slug}.mp4`, poster: `/media/styles/${slug}.jpg` } : null;
+  const slug = styleId.startsWith('builtin:') ? styleId.slice('builtin:'.length) : null;
+  return slug ? { video: `/media/looks/${slug}.mp4`, poster: `/media/looks/${slug}.jpg` } : null;
 }
 
 /** The studio's background clip: a podcast host with no captions of its own (Pexels 6948555), so only the style being edited shows. */

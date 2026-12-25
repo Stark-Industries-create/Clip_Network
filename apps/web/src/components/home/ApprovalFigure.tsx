@@ -9,7 +9,7 @@ export function ApprovalFigure() {
     <div role="img" aria-label="A clip waiting for approval. It covers the required topics, has no banned words or clickbait and no added logos, with buttons to reject or approve it."
       className="mx-auto flex w-full max-w-[520px] items-stretch gap-5 rounded-lg border border-border bg-card p-4 sm:gap-6 sm:p-5">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/media/posted/double-coverage-3.jpg" alt="" loading="lazy" decoding="async" className="aspect-[9/16] w-[38%] max-w-[180px] shrink-0 rounded-md object-cover" />
+      <img src="/media/product/waiting.jpg" alt="" loading="lazy" decoding="async" className="aspect-[9/16] w-[38%] max-w-[180px] shrink-0 rounded-md object-cover" />
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-5 py-1">
         <div className="space-y-4">
           <p className="text-sm font-semibold">Waiting for you</p>

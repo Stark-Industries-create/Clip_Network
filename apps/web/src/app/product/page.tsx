@@ -97,12 +97,12 @@ const ROUTES: { brand: Brand; name: string; color: string }[] = [
 
 const chip = 'inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium';
 
-/** The four steps worth seeing, each beside a clip from the Double Coverage account. */
+/** The four steps worth seeing, each beside its own example clip (scripts/style-previews.mjs, EXTRAS). */
 const FEATURES: { code: string; label: string; title: string; body: string; src: string; overlay: React.ReactNode }[] = [
   {
     code: '00:02', label: 'Captions', title: 'Captions on every word.',
     body: 'Captions pop up in time with each spoken word, in one of more than 50 editing styles. Sound effects land on the cuts so viewers keep watching.',
-    src: '/media/posted/double-coverage-1',
+    src: '/media/product/captions',
     overlay: (
       <div className="flex flex-wrap justify-center gap-1.5">
         <span className={chip}>Word-pop captions</span>
@@ -113,7 +113,7 @@ const FEATURES: { code: string; label: string; title: string; body: string; src:
   {
     code: '00:03', label: 'Brand rules', title: 'Checked against your rules.',
     body: 'Every clip is scored out of 100 against your campaign rules: topics it must mention, words it must avoid, no clickbait captions and no added logos. A clip that breaks a rule cannot post.',
-    src: '/media/posted/double-coverage-3',
+    src: '/media/product/rules',
     overlay: (
       <div className="grid gap-1.5">
         {['Mentions the show', 'No banned words', 'No added logos'].map((t) => (
@@ -125,7 +125,7 @@ const FEATURES: { code: string; label: string; title: string; body: string; src:
   {
     code: '00:04', label: 'Approval', title: 'Manual approval by default.',
     body: 'Your team reviews clips in the approval queue by default. With Autopilot enabled (Starter and up), clips that pass your checks can post to eligible accounts. Flagged clips still wait for a person.',
-    src: '/media/posted/double-coverage-2',
+    src: '/media/product/approval',
     overlay: (
       <div className="grid grid-cols-2 gap-2">
         <span className="inline-flex items-center justify-center gap-1 rounded-md border border-border bg-card py-2 text-xs font-semibold"><X className="h-3.5 w-3.5" /> Reject</span>
@@ -136,7 +136,7 @@ const FEATURES: { code: string; label: string; title: string; body: string; src:
   {
     code: '00:05', label: 'Posting', title: 'Posted everywhere, once.',
     body: "Choose which accounts each creator's approved clips go to. Every post is tracked, so the same clip never goes up twice, and you can see where and when it went live.",
-    src: '/media/posted/double-coverage-4',
+    src: '/media/product/posting',
     overlay: (
       <div className="grid gap-1.5">
         {ROUTES.map((r) => (
