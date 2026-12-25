@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { PrismaClient } from '@prisma/client';
 import { decryptSecret, encryptSecret } from '@clip-network/shared/crypto';
 import { adminTwoFactorRequired, generateOpaqueToken, requireAuth, sha256Hex } from './auth.js';
+import { rememberAccount } from './services/signup-checks.js';
 import { exposeTokenInBody, setSessionCookie } from './session-cookie.js';
 import { SharedRateLimiter } from './services/rate-limit.js';
 import { countryFromRequest } from './services/geo-country.js';
@@ -248,6 +249,7 @@ export function registerTwoFactorRoutes(app: FastifyInstance, prisma: PrismaClie
       },
     });
     setSessionCookie(reply, sessionToken, challenge.persistent ? challenge.ttl : null);
+    rememberAccount(reply, user.id);
     const freshWorkspace = await ensureOwnWorkspace(prisma, user, deps.logAudit);
     const workspace = freshWorkspace ?? user.memberships[0]?.workspace ?? null;
     await deps.logAudit('USER_LOGGED_IN', 'User', user.id, { method: challenge.method, twoFactor: used }, workspace?.id, user.id);

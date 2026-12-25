@@ -32,6 +32,11 @@ export default function PrivacyPage() {
           you, and no other site can read it. We use no third-party tracking.
         </li>
         <li>
+          Which account this browser signed in to last: one first-party cookie (<code>cn_known</code>, kept one year). It holds the
+          account&rsquo;s id and a signature, and we use it only when someone signs up, to keep the Free plan to one account per person.
+          For the same reason we check whether several accounts were made that day from the same network address and browser version.
+        </li>
+        <li>
           Counts of steps on this site: that a visit started, a link was pasted, moments were shown or sign-up was opened, and on
           which page. A count holds no name, address, cookie or link, so it cannot be traced to you.
         </li>

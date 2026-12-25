@@ -1,5 +1,5 @@
 import { signupAllowed, WAITLIST_CLOSED_MESSAGE } from '../waitlist-routes.js';
-import { signupRefusal } from '../services/signup-checks.js';
+import { rememberAccount, repeatAccountRefusal, signupRefusal } from '../services/signup-checks.js';
 import { signupAttribution } from '../services/signup-attribution.js';
 import { linkReferral } from '../services/referrals.js';
 import { countryFromRequest } from '../services/geo-country.js';
@@ -150,6 +150,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
       }
       await prisma.session.create({ data: { userId: user.id, ...sessionData } });
       setSessionCookie(reply, sessionToken, sessionTtlMs);
+      rememberAccount(reply, user.id);
       // Signing in again during the grace period keeps an account that was going to be deleted.
       const accountDeletionCancelled = await cancelAccountDeletion(prisma, user.id);
       if (accountDeletionCancelled) await deps.logAudit('ACCOUNT_DELETION_CANCELLED', 'User', user.id, { by: 'sign-in' }, undefined, user.id);
@@ -165,7 +166,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     if (!(await signupAllowed(prisma, email))) {
       return reply.status(403).send({ success: false, errorCode: 'WAITLIST_ONLY', error: WAITLIST_CLOSED_MESSAGE });
     }
-    const refused = await signupRefusal(prisma, email, { google: true });
+    const refused = await signupRefusal(prisma, email, { google: true }) ?? await repeatAccountRefusal(prisma, request, email);
     if (refused) return reply.status(refused.status).send({ success: false, errorCode: refused.errorCode, error: refused.error });
     const name = (profile.name?.trim() || email.split('@')[0] || 'Creator').slice(0, 100);
     const workspaceName = `${name.split(' ')[0]}'s Studio`;
@@ -191,6 +192,7 @@ export function registerGoogleAuthRoutes(app: FastifyInstance, prisma: PrismaCli
     await linkReferral(prisma, result.workspace.id, attribution.signupInvite).catch(() => undefined);
     await deps.trackConversion('REGISTER_COMPLETED', result.workspace.id, { method: 'GOOGLE' });
     setSessionCookie(reply, sessionToken, sessionTtlMs);
+    rememberAccount(reply, result.user.id);
     return reply.code(201).send({ success: true, data: { ...(exposeTokenInBody(request) ? { token: sessionToken } : {}), created: true, user: {
       id: result.user.id, email: result.user.email, name: result.user.name, systemRole: result.user.systemRole, emailVerified: true,
       onboardingCompleted: false, onboardingStep: 1,

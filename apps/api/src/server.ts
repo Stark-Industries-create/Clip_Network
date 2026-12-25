@@ -61,7 +61,7 @@ import { linkReferral, referralSummary } from './services/referrals.js';
 import { isLiveEmailConfigured, sendTransactionalEmail } from './integrations/email.js';
 import { publishClipPost } from './engines/distribution/publish-clip.js';
 import { getS3StorageConfig } from './integrations/storage.js';
-import { signupRefusal } from './services/signup-checks.js';
+import { rememberAccount, repeatAccountRefusal, signupRefusal } from './services/signup-checks.js';
 import { automationRefusal, effectivePlan, ensureCurrentBillingPeriod, getUtcBillingMonthStart, planLimitError, withEffectiveLimits } from './billing-period.js';
 
 import { registerDirectSocialRoutes } from './integrations/direct-social-routes.js';
@@ -435,7 +435,7 @@ export function buildServer(prisma: PrismaClient, options: {
     if (!(await signupAllowed(prisma, normalizedEmail))) {
       return reply.status(403).send({ success: false, errorCode: 'WAITLIST_ONLY', error: WAITLIST_CLOSED_MESSAGE });
     }
-    const refused = await signupRefusal(prisma, normalizedEmail);
+    const refused = await signupRefusal(prisma, normalizedEmail) ?? await repeatAccountRefusal(prisma, request, normalizedEmail);
     if (refused) return reply.status(refused.status).send({ success: false, errorCode: refused.errorCode, error: refused.error });
 
     const verificationToken = generateOpaqueToken(24);
@@ -514,6 +514,7 @@ export function buildServer(prisma: PrismaClient, options: {
     await linkReferral(prisma, result.workspace.id, attribution.signupInvite).catch(() => undefined);
     await trackConversion('REGISTER_COMPLETED', result.workspace.id);
     setSessionCookie(reply, sessionToken, 7 * 24 * 60 * 60 * 1000);
+    rememberAccount(reply, result.user.id);
 
     return reply.status(201).send({
       success: true,
@@ -630,6 +631,7 @@ export function buildServer(prisma: PrismaClient, options: {
     const sessionToken = generateOpaqueToken(32);
     // "Keep me signed in" off: a browser-session cookie; on: a cookie that lasts as long as the session.
     setSessionCookie(reply, sessionToken, d.rememberMe ? ttlMs : null);
+    rememberAccount(reply, user.id);
     await prisma.session.create({
       data: {
         userId: user.id,
