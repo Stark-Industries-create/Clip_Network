@@ -44,6 +44,9 @@ describe('planFor', () => {
     expect(plans.map((plan) => plan.automation)).toEqual([false, true, true, true]);
     expect(plans.map((plan) => plan.editingStyles)).toEqual([FREE_EDITING_STYLES, null, null, null]);
     expect(PREVIOUS_FREE_PLAN.editingStyles).toBeNull();
+    // Watching channels ended on every Free workspace at once; Autopilot and posting times stay until the change.
+    expect(PREVIOUS_FREE_PLAN).toMatchObject({ automation: true, watching: false });
+    expect(plans.map((plan) => plan.watching)).toEqual([false, true, true, true]);
     for (const id of FREE_EDITING_STYLES) expect(builtInEditingStyle(id)?.id).toBe(id);
   });
 });
@@ -248,10 +251,27 @@ describe('Plan boundaries', () => {
     expect((await prisma.creatorAccount.findUniqueOrThrow({ where: { id: channel.id } })).watchStartedAt).not.toBeNull();
   });
 
+  it('sets aside a stalled automatic recording, but finishes one already paid for and leaves a running one', async () => {
+    await setPlan('FREE', EARLY);
+    const channel = await creator('leftovers', { autoMonitorEnabled: true });
+    const recording = (id: string, data: Record<string, unknown>) => prisma.channelVideo.create({ data: {
+      workspaceId, creatorId: channel.id, externalVideoId: id, title: id, videoUrl: `https://www.twitch.tv/videos/${id}`, detectionStatus: 'DETECTED', ...data,
+    } });
+    const now = Date.now();
+    await recording('stalled', { analysisStartedAt: new Date(now - 3_600_000), nextAutomationAttemptAt: new Date(now - 60_000) });
+    await recording('running', { analysisStartedAt: new Date(now), nextAutomationAttemptAt: new Date(now + 600_000) });
+    await recording('paid', { analysisCostJson: '{"recordingSec":60}' });
+    expect(await setAsideUnasked(prisma, workspaceId)).toBe(1);
+    const after = Object.fromEntries((await prisma.channelVideo.findMany({ where: { creatorId: channel.id } })).map((v) => [v.externalVideoId, [v.detectionStatus, Boolean(v.requestedAt)]]));
+    expect(after).toEqual({ stalled: ['SKIPPED', false], running: ['DETECTED', false], paid: ['DETECTED', true] });
+    const watch = await app.inject({ method: 'POST', url: `/api/v1/creators/${channel.id}/watch`, headers, payload: { enabled: true } });
+    expect(watch.statusCode).toBe(402);
+  });
+
   it('shows the limits that apply now and the day they change', async () => {
     const before = new Date('2026-12-28T00:00:00Z');
     const early = await setPlan('FREE', EARLY);
-    expect(await withEffectiveLimits(prisma, early, before)).toMatchObject({ automation: true, planChangesAt: '2027-01-01T00:00:00.000Z', limits: { maxSocialAccounts: 2 } });
+    expect(await withEffectiveLimits(prisma, early, before)).toMatchObject({ automation: true, watching: false, planChangesAt: '2027-01-01T00:00:00.000Z', limits: { maxSocialAccounts: 2 } });
     expect(await withEffectiveLimits(prisma, early, new Date('2027-01-02T00:00:00Z'))).toMatchObject({ automation: false, planChangesAt: null, limits: { maxSocialAccounts: 1 } });
   });
 });

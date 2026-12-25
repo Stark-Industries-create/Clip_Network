@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { automationAllowed, watchFromNow } from './billing-period.js';
+import { watchFromNow, watchingAllowed } from './billing-period.js';
 import type { PrismaClient } from '@prisma/client';
 import {
   AdminOverridePlanSchema,
@@ -329,7 +329,7 @@ export function registerSuperAdminControlCenterRoutes(
       return reply.status(400).send({ success: false, error: parsed.error.flatten() });
     }
     const planDef = SAAS_PLANS[parsed.data.planTier];
-    const hadAutomation = await automationAllowed(prisma, workspaceId);
+    const wasWatching = await watchingAllowed(prisma, workspaceId);
     const updated = await prisma.workspace.update({
       where: { id: workspaceId },
       data: {
@@ -338,7 +338,7 @@ export function registerSuperAdminControlCenterRoutes(
         subscriptionStatus: parsed.data.subscriptionStatus,
       },
     });
-    if (planDef.automation && !hadAutomation) await watchFromNow(prisma, workspaceId);
+    if (planDef.watching && !wasWatching) await watchFromNow(prisma, workspaceId);
     await deps.logAudit(
       'ADMIN_WORKSPACE_PLAN_OVERRIDDEN',
       'Workspace',

@@ -18,7 +18,7 @@ import { readRecordingSignals } from './youtube-source.js';
 import { AUDIO_SOURCE_PRINTS, downloadAudioRanges, fallbackAudioArgs, parseAudioSource } from './fast-audio.js';
 import { downloadHlsMedia, hlsAudioPlaylist } from './fast-section.js';
 import { recordStages } from '../../services/stage-stats.js';
-import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName, refinesNeeded } from './first-pass.js';
+import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, MAX_LOCAL_REFINES, refinedCacheName, refinesNeeded } from './first-pass.js';
 import { replaySlices, type ReplaySlice } from './viewer-interest.js';
 import { shareableMedia, shareScan, type ScanPlan } from './shared-scan.js';
 import { audioEventPeaks, audioEventsConfig, detectAudioEvents } from './audio-events.js';
@@ -1132,7 +1132,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // candidates are worth it (about one more than the clips the recording will get); the others keep their
       // coarse edges. Their precise transcripts are made in parallel, several whisper processes at once (one
       // after another this took 369 s for 23 candidates on a 20-minute part); deciding the edges stays in order.
-      const fullRefines = refinesNeeded(candidates.length, clipSlots(durationSec), request.planTier ? clipsAllowedThisRun(request.planTier, null, 0) : null);
+      const fullRefines = refinesNeeded(candidates.length, clipSlots(durationSec), request.planTier ? clipsAllowedThisRun(request.planTier, null, 0) : null,
+        hosted ? null : MAX_LOCAL_REFINES);
       // A quick first pass where refining is most of the work: only the strongest moment now (first-pass.ts).
       const quickRefines = refines && !partialRuns ? captionFirstPassRefines(fullRefines, request.firstPass === true) : null;
       const refineCount = quickRefines ?? fullRefines;

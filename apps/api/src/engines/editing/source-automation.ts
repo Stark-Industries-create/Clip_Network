@@ -774,12 +774,22 @@ export function waitsForRequest(video: {
 export const NOT_AUTOMATIC_MESSAGE = 'New videos start by themselves on Starter. Use "Find moments" to clip this one now.';
 
 /**
- * On a plan without automation, recordings found by watching a channel do not start by themselves: the ones still
+ * On a plan that does not watch channels, recordings found that way do not start by themselves: the ones still
  * waiting are set aside for "Find moments", so they never spend hours the person wanted for a video of their choice.
+ * One already paid for, or with clips made by its first pass, is finished as if it had been asked for.
  */
-export async function setAsideUnasked(prisma: PrismaClient, workspaceId: string) {
+export async function setAsideUnasked(prisma: PrismaClient, workspaceId: string, now = new Date()) {
+  const unasked = { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', requestedAt: null } satisfies Prisma.ChannelVideoWhereInput;
+  await prisma.channelVideo.updateMany({
+    where: { ...unasked, planHold: null, creator: { autoMonitorEnabled: true }, OR: [{ analysisCostJson: { not: '{}' } }, { clips: { some: {} } }] },
+    data: { requestedAt: now },
+  });
   const { count } = await prisma.channelVideo.updateMany({
-    where: { workspaceId, clipJobId: null, detectionStatus: 'DETECTED', requestedAt: null, analysisStartedAt: null, analysisCostJson: '{}', clips: { none: {} } },
+    where: {
+      ...unasked, analysisCostJson: '{}', clips: { none: {} },
+      // Not one being analysed right now: its claim lies in the future (analyzeSource).
+      OR: [{ analysisStartedAt: null }, { nextAutomationAttemptAt: null }, { nextAutomationAttemptAt: { lte: now } }],
+    },
     data: { detectionStatus: 'SKIPPED', planHold: null, nextAutomationAttemptAt: null, automationError: NOT_AUTOMATIC_MESSAGE },
   });
   return count;

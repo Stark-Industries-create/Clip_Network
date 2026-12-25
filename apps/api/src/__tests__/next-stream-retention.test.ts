@@ -397,6 +397,11 @@ describe('Next-stream retention: first run through the API', () => {
   });
 
   it('switches on "Auto-clip my next stream" from now, after the replay already pasted', async () => {
+    // Free does not watch channels: the switch answers with the plan that does.
+    const refusedFor = await prisma.creatorAccount.findFirstOrThrow({ where: { workspaceId } });
+    const refused = await app.inject({ method: 'POST', url: `/api/v1/creators/${refusedFor.id}/watch`, headers: owner, payload: { enabled: true } });
+    expect(refused.statusCode).toBe(402);
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'STARTER' } });
     const creator = await prisma.creatorAccount.findFirstOrThrow({ where: { workspaceId } });
     const res = await app.inject({ method: 'POST', url: `/api/v1/creators/${creator.id}/watch`, headers: owner, payload: { enabled: true } });
     expect(res.json().data.watchNewRecordings).toBe(true);

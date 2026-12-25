@@ -577,6 +577,9 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
   });
 
   it('starts only the newest long video of a channel just added', async () => {
+    // Clipping what is published later needs a plan that watches channels.
+    const { planTier, subscriptionStatus } = await prisma.workspace.findUniqueOrThrow({ where: { id: tenantAWorkspaceId } });
+    await prisma.workspace.update({ where: { id: tenantAWorkspaceId }, data: { planTier: 'STARTER', subscriptionStatus: 'ACTIVE' } });
     const added = await prisma.creatorAccount.create({
       data: { workspaceId: tenantAWorkspaceId, handle: 'feedstart', displayName: 'Feed start', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/channel/UCfeedstart', tagsJson: '[]' },
     });
@@ -595,6 +598,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       expect(await states()).toEqual({ s: 'SKIPPED', c: 'DETECTED', d: 'SKIPPED', e: 'DETECTED' });
     } finally {
       fetchFeed.mockRestore();
+      await prisma.workspace.update({ where: { id: tenantAWorkspaceId }, data: { planTier, subscriptionStatus } });
       await prisma.channelVideo.deleteMany({ where: { creatorId: added.id } });
       await prisma.creatorAccount.delete({ where: { id: added.id } });
     }

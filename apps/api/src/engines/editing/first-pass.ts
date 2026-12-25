@@ -58,13 +58,20 @@ export function captionFirstPassRefines(fullRefines: number, firstPass: boolean)
 }
 
 /**
+ * The most moments one analysis refines with this server's own whisper. A long stream on a paid plan had room for dozens
+ * of clips and refined every one, which took over two hours while everyone else's recording waited behind it.
+ */
+export const MAX_LOCAL_REFINES = 12;
+
+/**
  * How many moments an analysis refines with whisper: one more than the clips the recording will get. That is the
  * recording's clip slots, or `clipsMade` when the plan makes fewer on its own (Free: 3; null for no cap). A 68-minute
  * talk refined 14 moments for 3 clips, and refining was 92 % of its 18.5 minutes of analysis. Every other moment is
- * still found and offered; it keeps the edges its captions gave it, as moments past the slots always did. Pure.
+ * still found and offered; it keeps the edges its captions gave it, as moments past the slots always did. `most` is the ceiling
+ * (MAX_LOCAL_REFINES), or null where a hosted service does the work. Pure.
  */
-export function refinesNeeded(candidates: number, slots: number, clipsMade: number | null) {
-  return Math.min(candidates, Math.min(slots, clipsMade ?? slots) + 1);
+export function refinesNeeded(candidates: number, slots: number, clipsMade: number | null, most: number | null = MAX_LOCAL_REFINES) {
+  return Math.min(candidates, Math.min(slots, clipsMade ?? slots) + 1, most ?? Infinity);
 }
 
 /** Where a refined moment's precise words are kept between passes: by its audio span and the model that heard it. Pure. */

@@ -1,6 +1,6 @@
 'use client';
 
-import { useAutomationPlan } from '@/components/PlanOffer';
+import { useAutomationPlan, useWatchingPlan } from '@/components/PlanOffer';
 import { capturePendingLinkFromUrl, PENDING_LINK_KEY } from '@/lib/pending-link';
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -60,6 +60,7 @@ export default function OnboardingPage() {
   const [showApproval, setShowApproval] = useState(false);
   const [autoClip, setAutoClip] = useState(true);
   const automation = useAutomationPlan();
+  const watching = useWatchingPlan();
   const [busy, setBusy] = useState(false);
   // Which posting platforms the site owner has switched on; null while loading.
   const [providerReady, setProviderReady] = useState<Record<string, boolean> | null>(null);
@@ -224,7 +225,7 @@ export default function OnboardingPage() {
       if (!auto.ok) notify('Could not turn on Autopilot. Clips wait for your approval until you turn it on from Review.', 'error');
     }
     // Look at the channel now instead of waiting for the next scheduled check (as the dashboard's paste box does).
-    if (creator && automation && autoClip) {
+    if (creator && watching && autoClip) {
       const watch = await apiRequest(`/api/v1/creators/${creator.id}/watch`, { method: 'POST', token, body: { enabled: true } });
       if (!watch.ok) notify('Could not turn on auto-clip. Turn it on from the channel page.', 'error');
     }
@@ -351,7 +352,7 @@ export default function OnboardingPage() {
               <p className="text-xs text-muted-foreground">Flagged clips always wait for you. Change this in Review.</p>
             </fieldset>
             )}
-            {creator && automation && (
+            {creator && watching && (
               <label className="flex cursor-pointer gap-3 rounded-md border border-border bg-background p-3 text-sm">
                 <Checkbox className="mt-1" checked={autoClip} onChange={(e) => setAutoClip(e.target.checked)} />
                 <span>

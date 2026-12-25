@@ -27,7 +27,7 @@ describe('planNotice', () => {
 
   it('tells early Free workspaces what changes until the day it does', () => {
     const early = workspace({ planChangesAt: '2027-01-01T00:00:00Z' });
-    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toMatch(/^Free changes on January 1\. .*4 editing styles\. 3 new clips a month are in full HD, and the others get a small watermark\. The other styles, /);
+    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toMatch(/^Free changes on January 1\. .*4 editing styles\. 3 new clips a month are in full HD, and the others get a small watermark\. The other styles, Autopilot and scheduled posts move to Starter\. Automatic clipping already has/);
     expect(planNotice(early, FALLBACK_PLANS, new Date('2027-01-01T00:00:00Z'))?.reminder).toBe(true);
   });
 

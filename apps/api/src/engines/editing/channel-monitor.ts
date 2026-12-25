@@ -182,7 +182,7 @@ export async function scanWorkspaceChannels(params: {
       ...(creatorId ? { id: creatorId, watchNewRecordings: true } : { autoMonitorEnabled: true, watchNewRecordings: true }),
       // Without automation a channel is read once when it is added (or when someone presses Scan), and again only
       // while a broadcast that was live then is still going.
-      ...(creatorId || userId || plan.automation ? {} : { OR: [
+      ...(creatorId || userId || plan.watching ? {} : { OR: [
         { discoveryCursor: null }, { channelVideos: { some: { detectionStatus: { in: ['LIVE', 'FINALIZING'] } } } },
       ] }),
     },
@@ -245,9 +245,9 @@ export async function scanWorkspaceChannels(params: {
       && await prisma.channelVideo.count({ where: { creatorId: creator.id } }) === 0;
     // Without automation only the newest video of a channel just added starts, because the person added it to see its
     // clips. Everything found later waits for them to pick it.
-    const firstLook = plan.automation ? firstWorkerScan || firstFeedScan
+    const firstLook = plan.watching ? firstWorkerScan || firstFeedScan
       : await prisma.channelVideo.count({ where: { creatorId: creator.id, detectionSource: { not: 'PASTED_REPLAY' } } }) === 0;
-    const picksOnly = !plan.automation && !firstLook;
+    const picksOnly = !plan.watching && !firstLook;
 
     for (const video of videos) {
       const { streamStatus, discoveryTab: _tab, kind: _kind, ...metadata } = video;
@@ -283,7 +283,7 @@ export async function scanWorkspaceChannels(params: {
             // hold from live clipping is lifted (that analysis checks the plan again).
             data: {
               detectionStatus, nextAutomationAttemptAt: null,
-              ...(detectionStatus === 'DETECTED' ? { kind: 'STREAM', ...(plan.automation ? {} : { requestedAt: new Date() }) } : {}),
+              ...(detectionStatus === 'DETECTED' ? { kind: 'STREAM', ...(plan.watching ? {} : { requestedAt: new Date() }) } : {}),
               ...(wasLive && detectionStatus === 'DETECTED' ? { clipJobId: null, planHold: null } : {}),
               ...(goesLive && liveClippingAllowed(creator.platform, plan) && creator.autoMonitorEnabled
                 ? { liveClipping: true, liveStartedAt: new Date() } : {}),
@@ -311,7 +311,7 @@ export async function scanWorkspaceChannels(params: {
           durationSec: video.durationSec ?? 0,
           detectionSource: !replayDiscoverySucceeded ? 'YOUTUBE_ATOM_FEED' : `${creator.platform}_REPLAY_MONITOR`,
           detectionStatus: detectionStatus === 'DETECTED' && waits ? 'SKIPPED' : detectionStatus,
-          ...(!plan.automation && detectionStatus === 'DETECTED' && !waits ? { requestedAt: new Date() } : {}),
+          ...(!plan.watching && detectionStatus === 'DETECTED' && !waits ? { requestedAt: new Date() } : {}),
           kind,
           ...(shortForm ? { automationError: shortFormMessage(video.durationSec) } : {}),
           // First seen live: clip it while it is live when the server and the plan allow it.
@@ -331,7 +331,7 @@ export async function scanWorkspaceChannels(params: {
     }
 
     if (replayDiscoverySucceeded) {
-      await endFinishedBroadcasts(prisma, creator, videos, params.checkLive, !plan.automation);
+      await endFinishedBroadcasts(prisma, creator, videos, params.checkLive, !plan.watching);
     }
 
     await prisma.creatorAccount.update({

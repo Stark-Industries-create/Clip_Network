@@ -12,7 +12,7 @@ import { SAAS_PLANS } from '@clip-network/shared';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome, AnalysisRequest } from '../engines/editing/recording-analysis.js';
 import { analyzeSource, readySources } from '../engines/editing/source-automation.js';
-import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, refinedCacheName, refinesNeeded, withoutMadeOverlaps } from '../engines/editing/first-pass.js';
+import { bestPerStretch, captionFirstPassRefines, contiguousRuns, firstPassTopWindows, firstPassWindows, firstPassWorthIt, MAX_LOCAL_REFINES, refinedCacheName, refinesNeeded, withoutMadeOverlaps } from '../engines/editing/first-pass.js';
 
 const RUNS = { numRuns: 300 };
 
@@ -196,7 +196,9 @@ describe('quick first pass on captioned recordings', () => {
   it('refines one moment more than the clips the plan makes, never more than the recording has room for', () => {
     // 68 minutes: 14 clip slots. Free makes 3 clips of a recording on its own.
     expect(refinesNeeded(42, 14, 3)).toBe(4);
-    expect(refinesNeeded(42, 14, null)).toBe(15);
+    expect(refinesNeeded(42, 14, null, null)).toBe(15);
+    // On this server's own CPU a long stream on a paid plan stops at the ceiling, so it cannot hold the queue for hours.
+    expect(refinesNeeded(42, 14, null)).toBe(MAX_LOCAL_REFINES);
     // A short recording has fewer slots than the plan's clips; a quiet one fewer moments.
     expect(refinesNeeded(9, 2, 3)).toBe(3);
     expect(refinesNeeded(1, 14, 3)).toBe(1);

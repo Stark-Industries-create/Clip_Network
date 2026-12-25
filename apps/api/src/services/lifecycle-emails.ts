@@ -25,7 +25,7 @@ export interface NudgeState {
   clipsReady: number;
   watchedChannels: number;
   autopilot: boolean;
-  /** Whether the plan watches channels and has Autopilot (Starter and up). */
+  /** Whether the plan watches channels (Starter and up). */
   automation: boolean;
 }
 
@@ -179,7 +179,7 @@ async function owners(prisma: PrismaClient, where: Prisma.UserWhereInput, take: 
     if (!ws || !wantsTips(u.notificationPrefsJson)) return [];
     return [{
       userId: u.id, email: u.email, name: u.name, createdAt: u.createdAt, workspaceId: ws.id, workspaceName: ws.name,
-      autopilot: ws.autoApproveAfterHours !== null, automation: ws.subscriptionStatus !== 'CANCELLED' && planFor(ws, now).automation, free: ws.planTier === 'FREE', clipsUsed: ws.clipsUsedThisPeriod,
+      autopilot: ws.autoApproveAfterHours !== null, automation: ws.subscriptionStatus !== 'CANCELLED' && planFor(ws, now).watching, free: ws.planTier === 'FREE', clipsUsed: ws.clipsUsedThisPeriod,
       clipLimit: ws.monthlyClipLimit || (SAAS_PLANS[ws.planTier as PlanTier] ?? SAAS_PLANS.FREE).monthlyClipLimit,
     }];
   });

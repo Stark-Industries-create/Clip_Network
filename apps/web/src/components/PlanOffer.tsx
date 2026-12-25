@@ -7,7 +7,13 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { checkoutHref } from '@/lib/upgrade';
 
-/** Whether this workspace's plan works by itself: watching channels, Autopilot, posts at a set time. */
+/** Whether this workspace's plan clips new recordings of a channel by itself. */
+export function useWatchingPlan() {
+  const { workspace } = useAuth();
+  return workspace?.watching !== false;
+}
+
+/** Whether this workspace's plan works by itself: Autopilot and posts at a set time. */
 export function useAutomationPlan() {
   const { workspace } = useAuth();
   return workspace?.automation !== false;

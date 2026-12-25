@@ -35,6 +35,8 @@ export interface SaasPlanDefinition {
    * time. Free makes the same clips, one pasted link at a time.
    */
   automation: boolean;
+  /** The first of those on its own: every new recording of a watched channel is clipped. Never on without `automation`. */
+  watching: boolean;
   /** The editing styles new clips can use, by id. Null is every style, and the workspace's own. */
   editingStyles: readonly string[] | null;
   /** Clips a month that can be saved and posted in full HD; the others are in standard quality. Null is all of them. */
@@ -66,6 +68,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 1,
     liveClipping: false,
     automation: false,
+    watching: false,
     editingStyles: FREE_EDITING_STYLES,
     hdClips: 3,
     storageGb: 5,
@@ -92,6 +95,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 3,
     liveClipping: true,
     automation: true,
+    watching: true,
     editingStyles: null,
     hdClips: null,
     storageGb: 25,
@@ -119,6 +123,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     highlighted: true,
     liveClipping: true,
     automation: true,
+    watching: true,
     editingStyles: null,
     hdClips: null,
     storageGb: 100,
@@ -143,6 +148,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     apiKeysAllowed: 50,
     liveClipping: true,
     automation: true,
+    watching: true,
     editingStyles: null,
     hdClips: null,
     storageGb: 250,
@@ -163,7 +169,10 @@ export const FREE_PLAN_CHANGE = {
   at: Date.parse('2027-01-01T00:00:00Z'),
 };
 
-/** Free as it was before FREE_PLAN_CHANGE. */
+/**
+ * Free as it was before FREE_PLAN_CHANGE, except for watching channels: that ended at once, because its recordings
+ * filled the queue and kept videos people had pasted waiting for days. Autopilot and posting times stay until the change.
+ */
 export const PREVIOUS_FREE_PLAN: SaasPlanDefinition = {
   ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxCreators: 2, maxSocialAccounts: 2, automation: true, editingStyles: null, hdClips: null,
 };

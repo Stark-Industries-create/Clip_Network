@@ -62,7 +62,7 @@ import {
   createPresignedS3Url,
   getS3StorageConfig,
 } from '../../integrations/storage.js';
-import { automationAllowed, automationRefusal, effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, reserveClipQuota } from '../../billing-period.js';
+import { automationRefusal, effectivePlan, ensureCurrentBillingPeriod, planLimitError, rechargeClipQuota, reserveClipQuota, watchingAllowed } from '../../billing-period.js';
 import { clipEstimate } from './clip-estimate.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 
@@ -218,7 +218,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     ]);
     const clipsOf = new Map(clipCounts.map((row) => [row.creatorId, row._count._all]));
     const videosOf = new Map(videoCounts.map((row) => [row.creatorId, row._count._all]));
-    const automation = await automationAllowed(prisma, ctx.workspaceId);
+    const automation = await watchingAllowed(prisma, ctx.workspaceId);
     return {
       success: true,
       data: creators.map((c) => ({
@@ -342,7 +342,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
       success: true,
       data: {
         ...creator,
-        watchNewRecordings: creator.watchNewRecordings && await automationAllowed(prisma, ctx.workspaceId),
+        watchNewRecordings: creator.watchNewRecordings && await watchingAllowed(prisma, ctx.workspaceId),
         clipCount: await prisma.clipJob.count({ where: { creatorId: creator.id, workspaceId: ctx.workspaceId } }),
         tags: JSON.parse(creator.tagsJson) as string[],
         requiredTopics: JSON.parse(creator.requiredTopicsJson) as string[],
@@ -2381,7 +2381,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     const body = (request.body ?? {}) as { creatorId?: string };
     // Twitch and Kick are listed by the worker, which on a plan without automation reads a channel once. Asking for a
     // check makes it read the channel again.
-    if (!await automationAllowed(prisma, ctx.workspaceId)) {
+    if (!await watchingAllowed(prisma, ctx.workspaceId)) {
       await prisma.creatorAccount.updateMany({
         where: { workspaceId: ctx.workspaceId, removedAt: null, platform: { in: ['TWITCH', 'KICK'] }, ...(body.creatorId ? { id: body.creatorId } : {}) },
         data: { discoveryCursor: null },

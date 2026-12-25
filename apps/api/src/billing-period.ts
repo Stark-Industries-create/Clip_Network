@@ -136,6 +136,11 @@ export async function automationAllowed(db: PlanDb, workspaceId: string, now = n
   return (await planOf(db, workspaceId, now)).automation;
 }
 
+/** Whether the workspace's plan clips new recordings of a watched channel by itself. */
+export async function watchingAllowed(db: PlanDb, workspaceId: string, now = new Date()) {
+  return (await planOf(db, workspaceId, now)).watching;
+}
+
 const AUTOMATION_OFFERS = {
   WATCH: 'Clipping every new stream by itself is part of Starter. On Free, paste a link and we clip it.',
   AUTOPILOT: 'Autopilot is part of Starter. On Free, you approve each clip.',
@@ -144,12 +149,12 @@ const AUTOMATION_OFFERS = {
 
 /** The 402 answer when the plan does not include this automatic work, or null when it does. */
 export async function automationRefusal(db: PrismaClient, workspaceId: string, what: keyof typeof AUTOMATION_OFFERS) {
-  if (await automationAllowed(db, workspaceId)) return null;
+  if (await (what === 'WATCH' ? watchingAllowed : automationAllowed)(db, workspaceId)) return null;
   return { success: false as const, errorCode: 'PLAN_LIMIT_REACHED' as const, error: AUTOMATION_OFFERS[what] };
 }
 
 /**
- * Called when a plan with automation replaces one without: every channel is watched from this moment, so the
+ * Called when a plan that watches channels replaces one that does not: every channel is watched from this moment, so the
  * recordings published while nobody was watching do not all start at once and spend the new plan's hours.
  */
 export async function watchFromNow(db: Pick<PrismaClient, 'creatorAccount'>, workspaceId: string, now = new Date()) {
@@ -210,7 +215,7 @@ export async function withEffectiveLimits<W extends Pick<Workspace, 'id' | 'plan
   db: PrismaClient | Prisma.TransactionClient,
   workspace: W & { hdClipsUsed?: number },
   now = new Date(),
-): Promise<W & { limitsPlanTier: string; limitsRestricted: boolean; automation: boolean; hdClips: { limit: number; left: number } | null; planChangesAt: string | null; limits: PlanLimits }> {
+): Promise<W & { limitsPlanTier: string; limitsRestricted: boolean; automation: boolean; watching: boolean; hdClips: { limit: number; left: number } | null; planChangesAt: string | null; limits: PlanLimits }> {
   const effective = await effectivePlan(db, workspace, now);
   return {
     ...workspace,
@@ -218,6 +223,7 @@ export async function withEffectiveLimits<W extends Pick<Workspace, 'id' | 'plan
     limitsPlanTier: effective.plan.id,
     limitsRestricted: effective.restricted,
     automation: effective.plan.automation,
+    watching: effective.plan.watching,
     hdClips: effective.plan.hdClips === null ? null
       : { limit: effective.plan.hdClips, left: Math.max(0, effective.plan.hdClips - (workspace.hdClipsUsed ?? 0)) },
     limits: { maxCreators: effective.plan.maxCreators, maxSocialAccounts: effective.plan.maxSocialAccounts, apiKeysAllowed: effective.plan.apiKeysAllowed },

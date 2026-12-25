@@ -38,8 +38,10 @@ export interface SaasWorkspace {
   limitsPlanTier?: 'FREE' | 'STARTER' | 'PRO' | 'ENTERPRISE';
   /** True while an overdue or cancelled paid plan is held to Free limits. */
   limitsRestricted?: boolean;
-  /** False on Free: no automatic clipping, Autopilot or scheduled posts. */
+  /** False on Free: no Autopilot or scheduled posts. */
   automation?: boolean;
+  /** False on Free: new recordings of a channel are not clipped by themselves. */
+  watching?: boolean;
   /** Clips that can still be saved or posted in full HD this month; null or missing when all can. */
   hdClips?: { limit: number; left: number } | null;
   /** When this workspace's earlier Free limits end, while they still apply. */

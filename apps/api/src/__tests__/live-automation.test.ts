@@ -233,12 +233,16 @@ describe('live clipping', () => {
     const listing = (id: string) => async () => [{ externalVideoId: id, title: 'Live', videoUrl: `https://www.youtube.com/watch?v=${id}`,
       publishedAt: new Date(), streamStatus: 'LIVE' as const }];
     process.env['LIVE_CLIPPING'] = 'youtube';
-    for (const [tier, expected] of [['PRO', true], ['FREE', false]] as const) {
+    for (const tier of ['PRO', 'FREE'] as const) {
       const { workspace } = await liveSource(tier);
       const id = `new${tier}${counter}`.slice(0, 11).padEnd(11, 'x');
-      await scanWorkspaceChannels({ prisma, workspaceId: workspace.id, discoverReplays: listing(id) });
-      const row = await prisma.channelVideo.findFirstOrThrow({ where: { workspaceId: workspace.id, externalVideoId: id } });
-      expect(row).toMatchObject({ detectionStatus: 'LIVE', liveClipping: expected });
+      await scanWorkspaceChannels({ prisma, workspaceId: workspace.id, discoverReplays: listing(id),
+        // On Free the channel is read when someone presses Scan.
+        ...(tier === 'FREE' ? { userId: 'someone' } : {}) });
+      const row = await prisma.channelVideo.findFirst({ where: { workspaceId: workspace.id, externalVideoId: id } });
+      // Free does not follow a new broadcast at all; its replay is listed by a later Scan.
+      if (tier === 'FREE') expect(row).toBeNull();
+      else expect(row).toMatchObject({ detectionStatus: 'LIVE', liveClipping: true });
     }
     delete process.env['LIVE_CLIPPING'];
     const { workspace } = await liveSource('PRO');

@@ -254,10 +254,14 @@ export function orderByPlanTurn<T extends { id: string; planTier: string; lastSe
 
 /**
  * Jobs people asked for that may start in a row before the automatic work gets a pick. Without a limit, a steady
- * stream of pasted videos would keep watched channels waiting for good.
+ * stream of pasted videos would keep watched channels waiting for good. Analyses are counted on their own: they are the
+ * long jobs, and clips being made must not hand the next analysis to a watched channel while a person waits for theirs.
  */
 export const ASKED_IN_A_ROW = 3;
 let askedInARow = 0;
+let askedAnalysesInARow = 0;
+/** Other jobs people asked for, taken in a row by a slot that could have started an analysis. */
+let analysisPassedOver = 0;
 
 /**
  * Jobs of paying workspaces that may start in a row before the next pick goes to whoever has waited longest on any
@@ -269,12 +273,16 @@ let paidInARow = 0;
 /** Test hook: forget what was picked before. */
 export function resetAskedTurns() {
   askedInARow = 0;
+  askedAnalysesInARow = 0;
+  analysisPassedOver = 0;
   paidInARow = 0;
 }
 
 /**
  * Pick the next task. Work a person is waiting for (readyWorkFilters, askedOnly) comes before recordings found by
- * watching a channel, in every workspace; after ASKED_IN_A_ROW of those, the automatic work has one pick.
+ * watching a channel, in every workspace. After ASKED_IN_A_ROW of those the automatic work has one pick, of anything but an
+ * analysis; an automatic analysis has its pick after ASKED_IN_A_ROW analyses people asked for. A slot that made
+ * ASKED_IN_A_ROW other jobs instead of an analysis starts one next: one a person asked for, else an automatic one.
  *
  * Within each, paying workspaces are picked first, PAID_IN_A_ROW at most before everyone's turn comes.
  *
@@ -293,44 +301,62 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
   // first on every loop, return at once, and spin the slot without sleeping.
   const queues = wanted.has('publish') && await postingPaused(prisma)
     ? new Set([...wanted].filter((queue) => queue !== 'publish')) : wanted;
-  const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
   const batch = scanBatch();
-  if (askedInARow < ASKED_IN_A_ROW) {
-    const asked = await pickPaidFirst(true);
-    if (asked) {
-      // Posts are seconds of network work: they do not use up the automatic work's turn.
-      if (asked.kind !== 'PUBLISH') askedInARow++;
-      return asked;
-    }
+  if (askedAnalysesInARow >= ASKED_IN_A_ROW && queues.has('analysis')) {
+    askedAnalysesInARow = 0;
+    analysisPassedOver = 0;
+    const task = await pickPaidFirst(false, new Set(['analysis']));
+    if (task) return task;
   }
-  const task = await pickPaidFirst(false);
-  askedInARow = 0;
-  return task;
+  if (analysisPassedOver >= ASKED_IN_A_ROW && queues.has('analysis')) {
+    analysisPassedOver = 0;
+    const asked = await pickPaidFirst(true, new Set(['analysis']));
+    if (asked) askedAnalysesInARow++;
+    const task = asked ?? await pickPaidFirst(false, new Set(['analysis']));
+    if (task) return task;
+  }
+  if (askedInARow >= ASKED_IN_A_ROW) {
+    askedInARow = 0;
+    const task = await pickPaidFirst(false, new Set([...queues].filter((queue) => queue !== 'analysis')));
+    if (task) return task;
+  }
+  const asked = await pickPaidFirst(true, queues);
+  if (asked) {
+    // Posts are seconds of network work: they do not use up the automatic work's turn.
+    if (asked.kind !== 'PUBLISH') askedInARow++;
+    if (asked.kind === 'ANALYZE') {
+      askedAnalysesInARow++;
+      analysisPassedOver = 0;
+    } else if (asked.kind !== 'PUBLISH' && queues.has('analysis')) analysisPassedOver++;
+    return asked;
+  }
+  return pickPaidFirst(false, queues);
 
-  async function pickPaidFirst(askedOnly: boolean): Promise<PoolTask | null> {
+  async function pickPaidFirst(askedOnly: boolean, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
     if (paidInARow < PAID_IN_A_ROW) {
-      const paid = await pickFrom(askedOnly, true);
+      const paid = await pickFrom(askedOnly, true, queues);
       if (paid) {
         if (paid.kind !== 'PUBLISH') paidInARow++;
         return paid;
       }
     }
-    const any = await pickFrom(askedOnly, false);
+    const any = await pickFrom(askedOnly, false, queues);
     if (any) paidInARow = 0;
     return any;
   }
 
-  async function pickFrom(askedOnly: boolean, paidOnly: boolean): Promise<PoolTask | null> {
+  async function pickFrom(askedOnly: boolean, paidOnly: boolean, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
     for (let page = 0; page < MAX_SCAN_PAGES; page++) {
       const workspaces = await workspacesWithWork(prisma, queues, { take: batch, skip: page * batch, askedOnly, paidOnly });
-      const task = await pickFromPage(workspaces, askedOnly, paidOnly);
+      const task = await pickFromPage(workspaces, askedOnly, paidOnly, queues);
       if (task || workspaces.length < batch) return task;
     }
     return null;
   }
 
-  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>, askedOnly: boolean, paidOnly: boolean): Promise<PoolTask | null> {
+  async function pickFromPage(workspaces: Awaited<ReturnType<typeof workspacesWithWork>>, askedOnly: boolean, paidOnly: boolean, queues: ReadonlySet<WorkerQueue>): Promise<PoolTask | null> {
   if (!workspaces.length) return null;
+  const takes = (kind: TaskKind) => queues.has(QUEUE_OF[kind]);
   const ids = workspaces.map((workspace) => workspace.id);
   // One query per kind for the whole page instead of several per workspace.
   const [runningByWorkspace, scheduledRows] = await Promise.all([
@@ -376,7 +402,7 @@ export async function nextTask({ prisma, storage, analyzer, queues: wanted = new
           const live = (await readyLiveSources(prisma, workspace.id, 5)).find(row => !claimedSubjects.has(row.id));
           if (live) return { kind: 'LIVE_ANALYZE', subjectId: live.id, run: () => analyzeLiveWindow(prisma, live.id, storage, analyzer) };
         }
-        const source = (await readySources(prisma, workspace.id, 5, askedOnly || !plan.automation)).find(row => !claimedSubjects.has(row.id));
+        const source = (await readySources(prisma, workspace.id, 5, askedOnly || !plan.watching)).find(row => !claimedSubjects.has(row.id));
         if (source) return { kind: 'ANALYZE', subjectId: source.id, run: () => analyzeSource(prisma, source.id, storage, analyzer) };
       }
       if (askedOnly || !takes('METRICS')) return null;

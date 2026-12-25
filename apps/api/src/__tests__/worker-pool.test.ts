@@ -582,6 +582,59 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     }
   });
 
+  it('does not hand the next analysis to a watched channel because clips were made in between', async () => {
+    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    resetAskedTurns();
+    const recordingFor = async (name: string, planTier: string, requestedAt: Date | null) => {
+      const at = await workspaceWithClip(name, planTier, requestedAt ? new Date(Date.now() - 10_000) : null);
+      await prisma.clipJob.update({ where: { id: at.clip.id }, data: { executionStatus: 'COMPLETED' } });
+      await prisma.creatorAccount.update({ where: { id: at.creator.id }, data: { autoMonitorEnabled: true } });
+      return prisma.channelVideo.create({ data: { workspaceId: at.workspace.id, creatorId: at.creator.id, externalVideoId: `turn-${name}`, title: name, videoUrl: 'https://www.twitch.tv/videos/6', requestedAt } });
+    };
+    const watched = await recordingFor('turn-watched', 'STARTER', null);
+    const asked: string[] = [];
+    for (let i = 0; i < ASKED_IN_A_ROW + 1; i += 1) asked.push((await recordingFor(`turn-asked-${i}`, 'FREE', new Date())).id);
+    for (let i = 0; i < ASKED_IN_A_ROW; i += 1) {
+      const { workspace, clip } = await workspaceWithClip(`turn-edit-${i}`, 'FREE', new Date(Date.now() - 10_000));
+      await prisma.clipVersion.create({ data: { workspaceId: workspace.id, clipId: clip.id, version: 2, durationSec: 20 } });
+    }
+    const taken: { workspaceId: string; subjectId: string; kind: string }[] = [];
+    try {
+      const take = async (queue: 'render' | 'analysis') => { taken.push((await nextTask({ prisma, storage, queues: new Set([queue]) }))!); };
+      for (let i = 0; i < ASKED_IN_A_ROW; i += 1) await take('render');
+      for (let i = 0; i < ASKED_IN_A_ROW + 2; i += 1) await take('analysis');
+      const analyses = taken.filter((task) => task.kind === 'ANALYZE').map((task) => task.subjectId);
+      expect(analyses[ASKED_IN_A_ROW]).toBe(watched.id);
+      expect(analyses.filter((id) => id !== watched.id).sort()).toEqual([...asked].sort());
+    } finally {
+      for (const task of taken) if (task) releaseTask(task as never);
+      await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+      resetAskedTurns();
+    }
+  });
+
+  it('starts a watched channel\'s analysis even while clips people asked for never run out', async () => {
+    await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+    resetAskedTurns();
+    const at = await workspaceWithClip('steady-watched', 'STARTER', null);
+    await prisma.clipJob.update({ where: { id: at.clip.id }, data: { executionStatus: 'COMPLETED' } });
+    await prisma.creatorAccount.update({ where: { id: at.creator.id }, data: { autoMonitorEnabled: true } });
+    const watched = await prisma.channelVideo.create({ data: { workspaceId: at.workspace.id, creatorId: at.creator.id, externalVideoId: 'steady-1', title: 'x', videoUrl: 'https://www.twitch.tv/videos/7' } });
+    for (let i = 0; i < 2 * ASKED_IN_A_ROW + 2; i += 1) {
+      const { workspace, clip } = await workspaceWithClip(`steady-edit-${i}`, 'FREE', new Date(Date.now() - 10_000));
+      await prisma.clipVersion.create({ data: { workspaceId: workspace.id, clipId: clip.id, version: 2, durationSec: 20 } });
+    }
+    const taken: { workspaceId: string; subjectId: string }[] = [];
+    try {
+      for (let i = 0; i < ASKED_IN_A_ROW + 1; i += 1) taken.push((await nextTask({ prisma, storage, queues: new Set(['render', 'analysis']) }))!);
+      expect(taken.map((task) => task.subjectId).indexOf(watched.id)).toBe(ASKED_IN_A_ROW);
+    } finally {
+      for (const task of taken) if (task) releaseTask(task as never);
+      await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });
+      resetAskedTurns();
+    }
+  });
+
   it('takes what a person asked for before watched channels in every workspace, but never for good', async () => {
     resetAskedTurns();
     await prisma.workspace.updateMany({ data: { subscriptionStatus: 'CANCELLED' } });

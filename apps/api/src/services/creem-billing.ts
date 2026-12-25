@@ -121,7 +121,7 @@ async function applySubscriptionState(prisma: PrismaClient | Prisma.TransactionC
       ...(plan ? { planTier: plan.id, monthlyClipLimit: plan.monthlyClipLimit + workspace.bonusClips } : {}),
     },
   });
-  if (applied.count > 0 && state.status === 'ACTIVE' && plan?.automation && !before.plan.automation) await watchFromNow(prisma, workspace.id);
+  if (applied.count > 0 && state.status === 'ACTIVE' && plan?.watching && !before.plan.watching) await watchFromNow(prisma, workspace.id);
   return applied.count > 0;
 }
 

@@ -18,7 +18,7 @@ export function storedRunStyle(style: RunStyle | null): string | null {
   return Object.values(stored).some((value) => value !== undefined) ? JSON.stringify(stored) : null;
 }
 import { assertPublicUrl, requireAuth } from '../../auth.js';
-import { automationAllowed, automationRefusal, effectivePlan, ensureCurrentBillingPeriod, planLimitError } from '../../billing-period.js';
+import { automationRefusal, effectivePlan, ensureCurrentBillingPeriod, planLimitError, watchingAllowed } from '../../billing-period.js';
 import { syncCreatorDefaultCampaign } from '../campaign/service.js';
 import { linkNewCreator } from '../distribution/default-routes.js';
 import type { LogAudit, TrackConversion } from '../shared.js';
@@ -710,7 +710,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
           segment: video.segmentStartSec != null && video.segmentEndSec != null ? { startSec: video.segmentStartSec, endSec: video.segmentEndSec } : null,
         },
         // The stored choice stays for an upgrade; what shows is what happens now.
-        creator: { ...video.creator, watchNewRecordings: video.creator.watchNewRecordings && await automationAllowed(prisma, ctx.workspaceId) },
+        creator: { ...video.creator, watchNewRecordings: video.creator.watchNewRecordings && await watchingAllowed(prisma, ctx.workspaceId) },
         clips,
         firstReadyClipId: ready?.id ?? null,
         momentsCount: video._count.highlights,

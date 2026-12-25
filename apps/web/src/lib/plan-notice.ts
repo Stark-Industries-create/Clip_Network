@@ -34,8 +34,8 @@ export function planNotice(workspace: SaasWorkspace | null | undefined, plans: r
     const hours = free.monthlyAnalysisHours;
     const hd = free.hdClips;
     return {
-      id: `free-change-${workspace.id}`,
-      message: `Free changes on ${day(new Date(workspace.planChangesAt))}. You keep ${free.monthlyClipLimit} clips a month${hours ? `, ${hours} hours of video` : ''}${free.editingStyles ? ` and ${free.editingStyles.length} editing styles` : ''}. ${hd ? `${hd} new clips a month are in full HD, and the others get a small watermark. ` : ''}The other styles, automatic clipping, Autopilot and scheduled posts move to Starter.`,
+      id: `free-change-2-${workspace.id}`,
+      message: `Free changes on ${day(new Date(workspace.planChangesAt))}. You keep ${free.monthlyClipLimit} clips a month${hours ? `, ${hours} hours of video` : ''}${free.editingStyles ? ` and ${free.editingStyles.length} editing styles` : ''}. ${hd ? `${hd} new clips a month are in full HD, and the others get a small watermark. ` : ''}The other styles, Autopilot and scheduled posts move to Starter. Automatic clipping already has, so the videos you paste start sooner.`,
       actionLabel: 'See plans',
       href: '/settings/billing',
     };
