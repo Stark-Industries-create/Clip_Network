@@ -319,7 +319,7 @@ export const LANDING_PAGES: LandingPage[] = [
         heading: 'Streams, podcasts and long videos',
         paragraphs: [
           'Anything long on the channel can become clips: a replay of a live stream, a podcast episode, a long talk. You can also paste a single replay link to clip just that video.',
-          `Your plan sets how many hours of recordings are checked each month and the longest recording accepted, from ${FREE.maxRecordingHours} hours on Free up to ${ENTERPRISE.maxRecordingHours} hours on Enterprise.`,
+          `Your plan sets how many hours of recordings are checked each month and the longest recording clipped in one go: ${FREE.maxRunHours} hour on Free, up to ${ENTERPRISE.maxRecordingHours} hours on Enterprise.`,
         ],
       },
       {
@@ -567,7 +567,7 @@ export const LANDING_PAGES: LandingPage[] = [
         paragraphs: ['Free clips are picked, cut and captioned by the same engine as paid ones. You start each one by pasting a link or uploading a file:'],
         bullets: [
           `${FREE.monthlyClipLimit} clips a month`,
-          `${FREE.monthlyAnalysisHours} hours of recordings checked a month, up to ${FREE.maxRecordingHours} hours per recording`,
+          `${FREE.monthlyAnalysisHours} hours of recordings checked a month, ${FREE.maxRunHours} hour at a time`,
           `${FREE.maxCreators} creators and ${FREE.maxSocialAccounts} social account`,
           `AI moment picking, word-by-word captions in ${FREE.editingStyles?.length} editing styles, sound effects`,
           'Vertical 9:16, square 1:1, portrait 4:5 and landscape 16:9',
@@ -699,7 +699,7 @@ export const LANDING_PAGES: LandingPage[] = [
           rows: [
             ['Recurring recordings', 'On Starter and up, follow Twitch, YouTube and Kick channels. Each new recording is picked up once it is available.', 'Automatic import from a verified YouTube account on Starter and Pro. Other sources are imported link by link.'],
             ['Twitch', 'Follow the channel, or paste a past broadcast (VOD) link. Any plan.', 'Twitch link import on Pro and Business.'],
-            ['Free plan', `$0. ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage analyzed per month. Recordings up to ${FREE.maxRecordingHours} hours.`, '$0. 60 credits per month. Imports from YouTube and local files.'],
+            ['Free plan', `$0. ${FREE.monthlyClipLimit} clips and ${FREE.monthlyAnalysisHours} hours of footage analyzed per month. Clips ${FREE.maxRunHours} hour of a recording at a time.`, '$0. 60 credits per month. Imports from YouTube and local files.'],
             ['Free exports', `${FREE.hdClips} clips a month in full HD with no watermark, the rest in standard quality with one. Download or publish.`, 'Watermarked. Exports available for three days.'],
             ['Entry paid plan', `Starter, $${STARTER.priceMonthlyUsd}/month: ${STARTER.monthlyClipLimit} clips and ${STARTER.monthlyAnalysisHours} analysis hours. Recordings up to ${STARTER.maxRecordingHours} hours.`, 'Starter, $15/month: 150 credits, no watermark, posting to Shorts, TikTok and Instagram.'],
             ['Pro', `$${PRO.priceMonthlyUsd}/month: ${PRO.monthlyClipLimit} clips and ${PRO.monthlyAnalysisHours} analysis hours. Recordings up to ${PRO.maxRecordingHours} hours, ${PRO.maxCreators} creators.`, '$29/month: 300 credits, two seats (up to four with add-on packs), scheduler, prompt to clip, Premiere Pro and DaVinci Resolve export.'],
@@ -775,7 +775,7 @@ export const LANDING_PAGES: LandingPage[] = [
           'Add up the hours of recordings you clip, and note the longest single recording.',
           'Count the finished clips you actually post, not the ones you generate and discard.',
           'List the social accounts and the people who edit or approve.',
-          `Check each tool’s limits against those numbers. On Clip Network, recording length sets the floor: Free takes recordings up to ${FREE.maxRecordingHours} hours, Starter ${STARTER.maxRecordingHours}, Pro ${PRO.maxRecordingHours}. On OpusClip, credits and seats usually decide the plan.`,
+          `Check each tool’s limits against those numbers. On Clip Network, recording length sets the floor: Free clips ${FREE.maxRunHours} hour of a recording at a time, Starter whole recordings up to ${STARTER.maxRecordingHours} hours, Pro up to ${PRO.maxRecordingHours}. On OpusClip, credits and seats usually decide the plan.`,
         ],
         after: [
           `If your month is a handful of short videos with heavy editing, OpusClip Starter is the cheaper entry point. If it is dozens of hours of streams with clips to review and publish, compare Clip Network Starter or Pro on our [pricing](/pricing) page, or test with the [free clipping tool](/free-clipping-tool) first.`,
@@ -1227,7 +1227,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'What you can paste',
         paragraphs: [
-          `Any YouTube video or live stream replay you have permission to clip: a podcast episode, a long talk, a gaming stream, a webinar. Your plan sets the longest recording accepted, from ${FREE.maxRecordingHours} hours on Free up to ${ENTERPRISE.maxRecordingHours} hours on Enterprise; for a longer video, choose the part to clip.`,
+          `Any YouTube video or live stream replay you have permission to clip: a podcast episode, a long talk, a gaming stream, a webinar. Your plan sets the longest recording clipped in one go, from ${FREE.maxRunHours} hour on Free up to ${ENTERPRISE.maxRecordingHours} hours on Enterprise; for a longer video, choose the part to clip.`,
         ],
         bullets: [
           'Single YouTube video and live replay links, on any plan',
@@ -1279,7 +1279,7 @@ export const LANDING_PAGES: LandingPage[] = [
       {
         heading: 'Long Kick streams',
         paragraphs: [
-          `Kick streams often run for many hours. Your plan sets the longest recording accepted: ${FREE.maxRecordingHours} hours on Free, ${STARTER.maxRecordingHours} on Starter and ${PRO.maxRecordingHours} on Pro. For a longer VOD, choose the part around the moment you want, and Clip Network suggests clips from that part.`,
+          `Kick streams often run for many hours. Your plan sets the longest recording clipped in one go: ${FREE.maxRunHours} hour on Free, ${STARTER.maxRecordingHours} hours on Starter and ${PRO.maxRecordingHours} on Pro. For a longer VOD, choose the part around the moment you want, and Clip Network suggests clips from that part.`,
           'Gaming and just-chatting streams frame differently. Set the framing once for the channel (facecam above gameplay, or a centred crop on the streamer) and every clip from it uses it.',
         ],
       },
@@ -1406,7 +1406,7 @@ export const GUIDES: Guide[] = [
         paragraphs: ['A streamer finished a three-hour stream last night and asked you for a TikTok of the best moment. In Clip Network it goes like this:'],
         ordered: [
           'Paste the VOD link. Copy the past broadcast’s link (twitch.tv/videos/…) and paste it into the replay box on the dashboard. Clip Network checks its length against your plan.',
-          `Pick the part to clip. Free takes recordings up to ${FREE.maxRecordingHours} hours (Starter ${STARTER.maxRecordingHours}, Pro ${PRO.maxRecordingHours}). For a longer VOD, choose a segment of at least 10 minutes around the moment you remember, here the hour from 1:30 to 2:30.`,
+          `Pick the part to clip. Free clips ${FREE.maxRunHours} hour at a time (Starter ${STARTER.maxRecordingHours} hours, Pro ${PRO.maxRecordingHours}). For a longer VOD, choose a segment of at least 10 minutes around the moment you remember, here the hour from 1:30 to 2:30.`,
           'Review the suggested moments. Clip Network transcribes that segment and suggests clips with their timestamps. Keep the 40-second reaction at 1:52, trim its start so it opens on the play, and drop the rest.',
           'Frame it vertically. Choose 9:16 with the facecam on top and the gameplay below. Clip Network keeps that framing for later clips from the channel.',
           'Fix the captions. Captions are timed to each word. Read them once with the sound off and correct names or game terms the transcription got wrong.',

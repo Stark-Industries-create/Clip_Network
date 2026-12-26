@@ -26,10 +26,12 @@ import {
   type SupportTicketItem,
 } from '@/lib/saas-types';
 import { humanize } from '@/lib/humanize';
-import {
+import { forgetVideo, rememberedVideo,
   CANCEL_REASONS, parsePlanParam, yearlyPriceUsd, type BillingInterval, type CancelReason,
 } from '@/lib/upgrade';
-import { Dialog } from '@/components/ui/dialog';
+import { Dialog, useConfirm } from '@/components/ui/dialog';
+import { startCheckout } from '@/lib/checkout';
+import { openPlans } from '@/lib/plan-picker';
 
 /** What the workspace got this billing period (from /api/v1/billing/subscription). Views are null until measured. */
 interface PeriodUsage { periodStart: string; clipsMade: number; clipsPosted: number; views: number | null }
@@ -77,6 +79,7 @@ export function BillingView({
   const [cancelReason, setCancelReason] = useState<CancelReason | null>(null);
   const [cancelNote, setCancelNote] = useState('');
   const [busy, setBusy] = useState(false);
+  const { confirm, dialog: confirmDialog } = useConfirm();
   const [portalHint, setPortalHint] = useState<string | null>(null);
   /** Back from Creem's checkout: waiting for the payment to be confirmed, confirmed, slow, or not paid. */
   const [returned, setReturned] = useState<'confirming' | 'slow' | 'declined' | null>(null);
@@ -139,48 +142,39 @@ export function BillingView({
     // Only on arrival from the checkout.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  /** The video a limit stopped, for one press back to it. */
+  const video = returned ? rememberedVideo() : null;
   const confirmed = returned !== null && returned !== 'declined' && paidPlanLive;
 
   async function initiateCheckout(planId: PlanDef['id'], billing: BillingInterval = 'month') {
     setBusy(true);
-    try {
-      const res = await apiRequest<{ checkoutUrl?: string; planChange?: boolean; message?: string }>('/api/v1/billing/checkout', {
-        method: 'POST',
-        token,
-        body: { planTier: planId, interval: billing },
-      });
-      if (res.ok && res.json.data?.checkoutUrl) {
-        // Creem's secure checkout page; it sends the customer back to this page when they are done.
-        window.location.assign(res.json.data.checkoutUrl);
-        return;
-      }
-      if (res.ok && res.json.data?.planChange) {
-        onNotify(res.json.data.message ?? 'Changing your plan.');
-        refreshAfterPayment();
-        setBusy(false);
-        return;
-      }
-      if (res.status === 409) {
-        const msg = typeof res.json.error === 'string'
-          ? res.json.error
-          : 'You already have this plan.';
-        setPortalHint(msg);
-        onError(msg);
-        setBusy(false);
-        return;
-      }
-      onError(typeof res.json.error === 'string' && res.ok === false
-        ? res.json.error
-        : 'Could not change your plan. Contact support to upgrade.');
-    } catch {
-      onError('Could not reach billing. Try again.');
-    }
+    const result = await startCheckout(token, planId, billing);
+    if (result.kind === 'leaving') return;
     setBusy(false);
+    if (result.kind === 'changing') {
+      onNotify(result.message);
+      refreshAfterPayment();
+      return;
+    }
+    if (result.kind === 'same') setPortalHint(result.message);
+    onError(result.message);
+  }
+
+  /** A paying workspace changes plan on the subscription it has, which settles money at once: say so and ask first. */
+  const subscribed = Boolean(workspace.billingSubscriptionId) && workspace.subscriptionStatus !== 'CANCELLED';
+  async function choosePlan(plan: PlanDef, billing: BillingInterval, isUpgrade: boolean) {
+    if (subscribed && plan.id !== 'FREE' && !await confirm({
+      title: `Change to ${plan.name}?`,
+      description: `The price difference for the rest of this period is ${isUpgrade ? 'charged' : 'settled'} now.`,
+      confirmLabel: `Change to ${plan.name}`,
+    })) return;
+    await initiateCheckout(plan.id, billing);
   }
 
   // Pricing buttons and upgrade links send people here with ?checkout=pro (older links: ?upgrade=PRO):
   // that checkout opens once, as soon as the plans are known. Someone on Free with no finished clip yet sees the plans
-  // instead: they have nothing to judge the price by, and a plan's own button still opens its checkout.
+  // instead: they have nothing to judge the price by, and a plan's own button still opens its checkout. Someone who pays
+  // already is asked first, because a change is charged at once.
   const checkoutStarted = useRef(false);
   useEffect(() => {
     if (checkoutStarted.current || !plans.length || (workspace.planTier === 'FREE' && finishedClip === undefined)) return;
@@ -191,7 +185,8 @@ export function BillingView({
     url.searchParams.delete('checkout');
     url.searchParams.delete('upgrade');
     window.history.replaceState(null, '', url);
-    if (!wanted || !plans.some((plan) => plan.id === wanted) || wanted === workspace.planTier) return;
+    if (!wanted || !plans.some((plan) => plan.id === wanted) || wanted === workspace.planTier || workspace.limitsRestricted) return;
+    if (subscribed) { openPlans({ plan: wanted }); return; }
     if (workspace.planTier === 'FREE' && finishedClip === false) setClipFirst(true);
     else void initiateCheckout(wanted);
     // Runs when the plans and the clip fact arrive; the ref keeps it to one checkout.
@@ -333,6 +328,9 @@ export function BillingView({
               Check again
             </Button>
           )}
+          {confirmed && video && (
+            <Button size="sm" asChild><Link href={video} onClick={forgetVideo}>Clip your video</Link></Button>
+          )}
           <Button size="sm" variant="ghost" className="ml-auto sm:ml-0" onClick={() => setReturned(null)}>
             Dismiss
           </Button>
@@ -446,7 +444,7 @@ export function BillingView({
                   size="sm"
                   variant={isCurrent ? 'secondary' : isUpgrade ? 'default' : 'outline'}
                   disabled={isCurrent || busy}
-                  onClick={() => initiateCheckout(p.id, planInterval)}
+                  onClick={() => void choosePlan(p, planInterval, isUpgrade)}
                 >
                   {isCurrent
                     ? 'Current plan'
@@ -484,6 +482,7 @@ export function BillingView({
           </div>
         )}
       </Panel>
+      {confirmDialog}
       <Dialog
         open={cancelOpen}
         onClose={() => { if (!busy) setCancelOpen(false); }}

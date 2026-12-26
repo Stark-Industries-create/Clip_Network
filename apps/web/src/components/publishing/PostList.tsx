@@ -97,7 +97,8 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
   function nextStep(p: ExtendedPublishPost) {
     const clip = p.clipJob;
     if (p.status !== 'AWAITING_APPROVAL' || !clip) return null;
-    if (clip.executionStatus && clip.executionStatus !== 'COMPLETED') return 'The clip is still being made. It posts once it is ready.';
+    if (clip.executionStatus && clip.executionStatus !== 'COMPLETED') return clip.approvalStatus === 'APPROVED' || clip.approvalStatus === undefined
+      ? 'The clip is still being made. It posts once it is ready.' : 'The clip is still being made. You can approve it once it is ready.';
     // Approved posts go out on their own only for accounts included in Autopilot; others wait for Publish.
     const included = autoPublish && p.socialAccount?.autoPublishApproved === true;
     if (clip.approvalStatus === 'APPROVED') return included ? 'Approved. Posting shortly.' : 'Approved. Use Publish to post it.';
@@ -216,7 +217,8 @@ export function PostList({ onOwnAction }: { onOwnAction?: (shows: boolean) => vo
                     ) : p.status === 'SUBMITTED' ? 'The platform is still finishing it' : null}
                   </TableCell>
                   <TableCell className="text-right">
-                    {p.status === 'AWAITING_APPROVAL' && p.clipJob?.approvalStatus !== undefined && p.clipJob.approvalStatus !== 'APPROVED' && (
+                    {p.status === 'AWAITING_APPROVAL' && p.clipJob?.approvalStatus !== undefined && p.clipJob.approvalStatus !== 'APPROVED'
+                      && (!p.clipJob.executionStatus || p.clipJob.executionStatus === 'COMPLETED') && (
                       <Button size="sm" variant="outline" asChild><Link href="/approvals">Approve first</Link></Button>
                     )}
                     {/* Outlined: with a lime button on every row, none of them would stand out. */}

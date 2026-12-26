@@ -40,7 +40,7 @@ import { momentTitle, speechTitle, tellingWords } from './clip-titles.js';
 import { clipTrends, creatorTrends, postCaption, type ClipTrends } from '../trends/index.js';
 import { autoPublishAllowed, publishClipPost, rankPostsForPublishing } from '../distribution/publish-clip.js';
 import { allowedPlatforms } from '../distribution/campaign-limits.js';
-import { withoutMadeOverlaps } from './first-pass.js';
+import { MAX_LOCAL_REFINES, withoutMadeOverlaps } from './first-pass.js';
 import { validReplay, viewerInterest, type ReplaySlice } from './viewer-interest.js';
 import { finalPassChargeSec } from './live-windows.js';
 import { clipCaptionCacheKey, clipLanguage, clipSpeechCues, finalCaptionModel, MAX_RENDER_ATTEMPTS, MAX_SOURCE_BYTES, MAX_UPLOAD_BYTES, refreshSourceStatus, RENDER_LEASE_MS, renderStoredClip, seedClipCaptions } from './render-clip.js';
@@ -66,6 +66,8 @@ export interface SourceTranscript {
   reactions?: number[];
   /** Only this part of the recording was analysed (a pasted replay longer than the plan allows). */
   segment?: { startSec: number; endSec: number };
+  /** Clips this part may get: its share of the whole recording's (never stored). Without it, what its length gives. */
+  slots?: number;
   /** Where the words came from: the platform's captions or a local transcription. */
   source?: 'CAPTIONS' | 'WHISPER';
   /** What later steps need from the analysis: who ranked the moments, and the recording's language (clipLanguage). */
@@ -76,12 +78,14 @@ export interface SourceTranscript {
 export { clipSlots } from '@clip-network/shared';
 import { recordingLanguage } from '@clip-network/shared';
 import { clipSlots } from '@clip-network/shared';
+import { coveredSec, isIn, LONGEST_PART_SEC, mergeParts, nextPart, parseRunParts, partsOf, type Span } from './run-parts.js';
 
 /**
  * How many clips a recording gets (clipSlots). For a part of a recording that is the part's length, not the whole
  * recording's (a 20-minute part of a 5-hour broadcast once got 23 clips and used a Free plan's month of clips).
  */
-export function clipBudget(manifest: Pick<SourceTranscript, 'durationSec' | 'segment'>) {
+export function clipBudget(manifest: Pick<SourceTranscript, 'durationSec' | 'segment' | 'slots'>) {
+  if (manifest.slots) return manifest.slots;
   const analysedSec = manifest.segment ? manifest.segment.endSec - manifest.segment.startSec : manifest.durationSec;
   return clipSlots(analysedSec);
 }
@@ -892,11 +896,43 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     let manifest = await readTranscript(storage, transcriptKey);
     let manifestKey = transcriptKey;
     let shared = false;
+    /** A transcript of its own covers the recording whole: nothing is left to check part by part. */
+    const ownTranscript = manifest !== null;
     const choice = await loadChoiceProfile(prisma, workspaceId, creator.id);
     // Clips a first pass already made of this recording (first-pass.ts); none means this run may be a first pass.
     // A clip that was stopped is a moment again (cancelClip), so its part of the video is free.
     const earlierClips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id, NOT: { executionStatus: 'CANCELLED', archivedAt: { not: null } } }, orderBy: { createdAt: 'asc' },
       select: { id: true, startSec: true, endSec: true } });
+    // A long recording is checked part by part (run-parts.ts). One whose hours were already charged as a whole, or that was
+    // clipped while live, is finished the way it was started.
+    let parts = parseRunParts(source.partsJson);
+    const chargedWhole = !source.partsJson && (source.analysisCostJson !== '{}' || source.liveChargedSec > 0);
+    let plannedParts: Span[] = [];
+    let runPart: Span | null = null;
+    /** Ends this run: the next part goes back in the queue, or the recording is finished with `data`. */
+    const finish = (data: Prisma.ChannelVideoUpdateManyMutationInput & { clipJobId?: string | null }) => {
+      // Without a part ("ask for more" reads what was checked), one that was started and held back still has to be finished.
+      const after = runPart ? { ...parts, done: [...parts.done, runPart] } : ownTranscript ? { ...parts, done: parts.paid } : parts;
+      if (!runPart && !source.partsJson) return data;
+      const partsJson = JSON.stringify(after);
+      return nextPart(plannedParts, after)
+        ? { ...data, partsJson, clipJobId: null, detectionStatus: 'DETECTED', nextAutomationAttemptAt: requeueAt, analysisStartedAt: null,
+          analysisProgress: null, planHold: null, automationError: null, automationFailures: 0 }
+        : { ...data, partsJson };
+    };
+    // "More clips" and "ask for more" pick from what was already checked, in every part of it.
+    if (!manifest && source.planHold === MORE_REQUESTED_HOLD && parts.done.length) {
+      const row = await prisma.transcript.findUnique({ where: { channelVideoId: source.id }, select: { objectKey: true } });
+      manifest = row ? await readTranscript(storage, row.objectKey) : null;
+      if (manifest) { manifestKey = row!.objectKey; shared = true; }
+    }
+    /** How a recording ends when this part added nothing: with what its other parts gave, or null when they gave nothing. */
+    const settled = async () => {
+      const clean = { nextAutomationAttemptAt: null, planHold: null, automationError: null, automationFailures: 0 };
+      if (await prisma.highlight.count({ where: { channelVideoId: source.id, clipId: null } })) return { ...clean, detectionStatus: 'MOMENTS_READY' };
+      if (earlierClips.length) return { ...clean, detectionStatus: 'PROCESSING', clipJobId: earlierClips[0]!.id };
+      return { ...clean, detectionStatus: 'SKIPPED', automationError: 'No moment strong enough to clip was found in this video.' };
+    };
     let partial = false;
     /** A quick first pass on a captioned recording: only its refined moments, no rule picks to fill up (first-pass.ts). */
     let refinedOnly = false;
@@ -911,27 +947,6 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           automationError: `This month's ${workspace.monthlyClipLimit} clips are used up. Upgrade the plan to clip it now; it continues automatically.` });
         return true;
       }
-      // The second pass of a recording was charged by its first pass, and a broadcast clipped live paid for its live
-      // windows: neither needs hours left.
-      const paidBefore = source.analysisCostJson !== '{}' || source.liveChargedSec > 0;
-      if (remainingSec <= 0 && !paidBefore) {
-        await release({ detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS',
-          automationError: `This plan's ${plan.monthlyAnalysisHours} hours of recording analysis are used up for this month. Upgrade to continue.` });
-        return true;
-      }
-      const maxRecordingSec = paidBefore ? plan.maxRecordingHours * 3600 : Math.min(plan.maxRecordingHours * 3600, remainingSec);
-      // Progress for the people watching (dashboard and Livestreams), written at most every 5 seconds.
-      let progressWrittenAt = 0;
-      let progressWritten = 0;
-      const onProgress = (fraction: number) => {
-        // A step that ends soon after the last write still lands when it moves the bar a lot (diarize 25 % then
-        // rank 30 % a second later: the 30 % was dropped, and the bar sat at 25 % through the whole refine).
-        if (Date.now() - progressWrittenAt < 5_000 && fraction < 1 && fraction - progressWritten < 0.05) return;
-        progressWrittenAt = Date.now();
-        progressWritten = fraction;
-        void prisma.channelVideo.updateMany({ where: current, data: { analysisProgress: Math.max(0, Math.min(1, fraction)) } })
-          .catch(() => undefined);
-      };
       // Chat bursts captured live for this broadcast, if a chat connector was running (chat-activity.ts). Only Twitch
       // and Kick: their recording's publish time is the broadcast start, which lines the counts up with the recording
       // (a YouTube replay is published when the stream ends, and no YouTube connector exists).
@@ -944,7 +959,63 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       const viewerClipPeaks = creator.platform === 'TWITCH' && source.externalVideoId
         ? await twitchViewerClipPeaks(source.externalVideoId, source.durationSec ?? Number.POSITIVE_INFINITY).catch(() => [] as number[])
         : [];
-      const part = sourceSegment(source);
+      const chosen = sourceSegment(source);
+      const longestRunSec = Math.min(plan.maxRecordingHours, plan.maxRunHours ?? Infinity) * 3600;
+      const range = chosen ?? { startSec: 0, endSec: source.durationSec };
+      // Once it was started in parts it stays so: read as a whole now, its paid part would be charged again and never end.
+      const inParts = !chargedWhole && (source.partsJson !== null || !await wholeAnalysisReady(prisma, creator, source, chosen, longestRunSec));
+      // Plans that check one stretch per run (Free) take it whole; the others go on by themselves, part after part.
+      const byItself = plan.maxRunHours === null;
+      const oneGoSec = byItself ? LONGEST_PART_SEC : longestRunSec;
+      if (inParts) {
+        plannedParts = !chosen && range.endSec > longestRunSec ? [] : byItself ? partsOf(range) : [range];
+        // Asked for again after every part was checked and nothing was found (the creator's rules changed, say): the parts
+        // already paid for are picked from again.
+        if (plannedParts.length && parts.done.length && !nextPart(plannedParts, parts) && !earlierClips.length
+          && !await prisma.highlight.count({ where: { channelVideoId: source.id } })) parts = { ...parts, done: [] };
+        runPart = nextPart(plannedParts, parts, [...chatPeaks, ...viewerClipPeaks]);
+        if (!runPart && parts.done.length) {
+          // Nothing left that this plan checks by itself (a paid plan ended between two parts).
+          await release(await settled());
+          return true;
+        }
+      }
+      const inOneGo = !runPart || coveredSec(range, [runPart]) >= 0.9 * (range.endSec - range.startSec);
+      // A recording checked in one go keeps its own key in the shared cache, so workspaces keep sharing it.
+      const part = inOneGo ? chosen : runPart;
+      const partSec = part ? part.endSec - part.startSec : source.durationSec;
+      // The second pass of a part was charged by its first pass, and a broadcast clipped live paid for its live windows:
+      // neither needs hours left.
+      const paidBefore = chargedWhole || (runPart !== null && isIn(runPart, parts.paid));
+      const leftToCheck = () => {
+        const rest = plannedParts.filter((p) => !isIn(p, parts.done)).reduce((sum, p) => sum + p.endSec - p.startSec, 0);
+        return `This month's ${plan.monthlyAnalysisHours} hours of video are used up. ${Math.round(rest / 360) / 10} hours of this recording are left to check. Upgrade to continue.`;
+      };
+      if (!paidBefore && !inOneGo && partSec > remainingSec) {
+        await release({ detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS', automationError: leftToCheck() });
+        return true;
+      }
+      if (remainingSec <= 0 && !paidBefore) {
+        await release({ detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS',
+          automationError: `This plan's ${plan.monthlyAnalysisHours} hours of recording analysis are used up for this month. Upgrade to continue.` });
+        return true;
+      }
+      // One whose length is not known, or was guessed, is refused past one part's length: that measures it, and it comes back in parts.
+      const maxRecordingSec = Math.min(plan.maxRecordingHours * 3600, paidBefore ? Infinity : remainingSec);
+      const measuring = inParts && !part && maxRecordingSec > oneGoSec;
+      // Progress for the people watching (dashboard and Livestreams), written at most every 5 seconds.
+      let progressWrittenAt = 0;
+      let progressWritten = 0;
+      const onProgress = (fraction: number) => {
+        // A step that ends soon after the last write still lands when it moves the bar a lot (diarize 25 % then
+        // rank 30 % a second later: the 30 % was dropped, and the bar sat at 25 % through the whole refine).
+        if (Date.now() - progressWrittenAt < 5_000 && fraction < 1 && fraction - progressWritten < 0.05) return;
+        progressWrittenAt = Date.now();
+        progressWritten = fraction;
+        void prisma.channelVideo.updateMany({ where: current, data: { analysisProgress: Math.max(0, Math.min(1, fraction)) } })
+          .catch(() => undefined);
+      };
+      const share = inOneGo || !part ? 1 : partSec / (range.endSec - range.startSec);
       const fast = await bookFastFirstVideo(prisma, {
         workspaceId, sourceId: source.id, planTier: workspace?.planTier ?? 'FREE', asked: source.requestedAt !== null,
         lengthSec: part ? part.endSec - part.startSec : source.durationSec || maxRecordingSec,
@@ -952,7 +1023,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       const outcome = await sharedAnalysis(prisma, storage, analyzer, {
         ...(fast ? { fastTranscription: true, hostedBudgetSec: fast.budgetSec, onHostedAudio: fast.add } : {}),
         platform: creator.platform, externalVideoId: source.externalVideoId, spokenLanguage: creator.spokenLanguage, firstPass: !earlierClips.length && !paidBefore,
-        videoUrl: source.videoUrl, title: source.title, maxRecordingSec, onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, viewerClipPeaks, segment: part,
+        videoUrl: source.videoUrl, title: source.title,
+        maxRecordingSec: measuring ? oneGoSec : maxRecordingSec, ...(share < 1 ? { maxRefines: Math.max(3, Math.ceil(MAX_LOCAL_REFINES * share)) } : {}), onProgress, planTier: workspace?.planTier ?? 'FREE', chatPeaks, viewerClipPeaks, segment: part,
         ...(source.publishedAt ? { publishedAtMs: source.publishedAt.getTime() } : {}),
         ...(uploaded ? { mediaUrl: createPresignedS3Url({ config: storage, method: 'GET', objectKey: `${prefix}/source.mp4`, expiresSec: 3600 }) } : {}),
         // The first moments, from captions, shown on the recording page while the full analysis runs.
@@ -966,6 +1038,12 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         return true;
       }
       if (outcome.status === 'NOT_READY') {
+        if (outcome.permanent && parts.done.length) {
+          // The recording is shorter than was reported: what was checked is all there is.
+          plannedParts = [];
+          await release(finish(await settled()));
+          return true;
+        }
         if (outcome.permanent) {
           await release({ detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationError: outcome.reason });
           return true;
@@ -993,20 +1071,27 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       }
       if (outcome.status === 'TOO_LONG') {
         const hours = (outcome.durationSec / 3600).toFixed(1);
+        if (inParts && !part && byItself && outcome.durationSec > LONGEST_PART_SEC && outcome.durationSec <= longestRunSec) {
+          // Longer than one part: now that its length is known it runs again at once, part by part.
+          await release({ durationSec: outcome.durationSec, nextAutomationAttemptAt: requeueAt ?? new Date(), planHold: source.planHold, automationError: null });
+          return true;
+        }
         // A followed recording longer than the plan allows is not refused: its busiest stretch that fits is clipped
         // now (by chat bursts when they were captured, else from the start), and the rest waits for an upgrade.
-        const window = !sourceSegment(source) && outcome.durationSec > plan.maxRecordingHours * 3600
-          ? clipWindow(outcome.durationSec, maxRecordingSec, [...chatPeaks, ...viewerClipPeaks]) : null;
+        const window = !chosen && outcome.durationSec > longestRunSec
+          ? clipWindow(outcome.durationSec, Math.min(longestRunSec, maxRecordingSec), [...chatPeaks, ...viewerClipPeaks]) : null;
         if (window) {
           await release({
             durationSec: outcome.durationSec, segmentStartSec: window.startSec, segmentEndSec: window.endSec,
             nextAutomationAttemptAt: new Date(), planHold: null,
-            automationError: `This ${hours}-hour recording is longer than the plan allows (${plan.maxRecordingHours} hours), so its busiest ${((window.endSec - window.startSec) / 3600).toFixed(1)} hours are clipped. Upgrade to clip longer recordings.`,
+            automationError: plan.maxRunHours !== null
+              ? `This recording is ${hours} hours long. Your plan clips ${plan.maxRunHours === 1 ? 'an hour' : `${plan.maxRunHours} hours`} at a time, so its busiest part comes first.`
+              : `This ${hours}-hour recording is longer than the plan allows (${plan.maxRecordingHours} hours), so its busiest ${((window.endSec - window.startSec) / 3600).toFixed(1)} hours are clipped. Upgrade to clip longer recordings.`,
           });
           return true;
         }
         await release({
-          detectionStatus: 'SKIPPED', durationSec: outcome.durationSec,
+          detectionStatus: 'SKIPPED', ...(part ? {} : { durationSec: outcome.durationSec }),
           planHold: outcome.durationSec > plan.maxRecordingHours * 3600 ? 'RECORDING_LENGTH' : 'ANALYSIS_HOURS',
           automationError: outcome.durationSec > plan.maxRecordingHours * 3600
             ? `This ${hours}-hour recording is longer than the plan allows (${plan.maxRecordingHours} hours). Upgrade to clip it.`
@@ -1016,10 +1101,16 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       }
       // Every workspace is charged the recorded time it uses, even when the analysis was shared, but
       // only once per recording: a retry after a rule change reuses the analysis it already paid for.
-      const alreadyCharged = source.analysisCostJson !== '{}';
+      // (A broadcast clipped live paid for its live windows only: the rest is charged below.)
+      const alreadyCharged = (!source.partsJson && source.analysisCostJson !== '{}') || (runPart !== null && isIn(runPart, parts.paid));
       // A pasted replay with a chosen part is charged that part's length, not the whole recording's.
-      const chosenPart = sourceSegment(source);
-      const fullChargeSec = chosenPart ? Math.min(outcome.manifest.durationSec, chosenPart.endSec - chosenPart.startSec) : outcome.manifest.durationSec;
+      const fullChargeSec = part ? Math.min(outcome.manifest.durationSec, part.endSec - part.startSec) : outcome.manifest.durationSec;
+      // Checked in one go: what was checked is what the platform sent, not the length that was reported.
+      if (inParts && inOneGo) {
+        runPart = part ?? { startSec: 0, endSec: outcome.manifest.durationSec };
+        plannedParts = [runPart];
+      }
+      const paidParts = { ...parts, paid: paidBefore || !runPart ? parts.paid : [...parts.paid, runPart] };
       // A broadcast clipped live already paid for its live windows: the final pass charges only the rest (read again
       // inside the charge below, so a live window that finished meanwhile is not charged twice).
       let chargeSec = finalPassChargeSec(fullChargeSec, source.liveChargedSec);
@@ -1030,7 +1121,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         const held = await tx.channelVideo.updateMany({
           where: current, data: {
             analysisCostJson: JSON.stringify({ ...outcome.cost, cacheHit: outcome.cacheHit }),
-            analysisFinishedAt: new Date(),
+            analysisFinishedAt: new Date(), ...(runPart ? { partsJson: JSON.stringify(paidParts) } : {}),
             analysisMs: typeof outcome.cost['wallSec'] === 'number' ? Math.round(outcome.cost['wallSec'] * 1000) : null,
             realtimeFactor: typeof outcome.cost['wallSec'] === 'number'
               ? realtimeFactor(outcome.manifest.durationSec, outcome.cost['wallSec'] * 1000) : null,
@@ -1059,15 +1150,16 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
       if (charge === 'LEASE_LOST') return true;
       if (charge === 'NO_HOURS') {
         const hours = (chargeSec / 3600).toFixed(1);
-        await release({ detectionStatus: 'SKIPPED', durationSec: chargeSec, planHold: 'ANALYSIS_HOURS',
-          automationError: `This ${hours}-hour recording exceeds the analysis hours left this month. Upgrade to clip it.` });
+        await release({ detectionStatus: 'SKIPPED', ...(part ? {} : { durationSec: chargeSec }), planHold: 'ANALYSIS_HOURS',
+          automationError: !inOneGo ? leftToCheck() : `This ${hours}-hour recording exceeds the analysis hours left this month. Upgrade to clip it.` });
         return true;
       }
-      manifest = outcome.manifest;
+      parts = paidParts;
+      manifest = share < 1 ? { ...outcome.manifest, slots: Math.max(1, Math.ceil(clipSlots(range.endSec - range.startSec) * share)) } : outcome.manifest;
       partial = outcome.partial === true;
       refinedOnly = partial && Number((outcome.cost as { firstPassRefined?: unknown }).firstPassRefined) > 0;
       // The part analysed has its own manifest (sharedAnalysisId): the whole recording's may be missing or older.
-      manifestKey = `${sharedRecordingPrefix(creator.platform, sharedAnalysisId(source.externalVideoId, sourceSegment(source)), creator.spokenLanguage)}/transcript.json`;
+      manifestKey = `${sharedRecordingPrefix(creator.platform, sharedAnalysisId(source.externalVideoId, part), creator.spokenLanguage)}/transcript.json`;
       shared = true;
     }
     if (!manifest) {
@@ -1117,13 +1209,13 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
     const momentsFirst = clipMode !== 'AUTOPILOT' && !['UPLOAD', 'PASTED_REPLAY'].includes(source.detectionSource);
     if (!highlights.length && earlierClips.length && momentsFirst && !partial) {
       // Every moment left is one somebody already clipped: nothing new to pick.
-      await release({ detectionStatus: 'MOMENTS_READY', nextAutomationAttemptAt: null, durationSec: manifest.durationSec,
-        planHold: null, automationError: null, automationFailures: 0 });
+      await release(finish({ detectionStatus: 'MOMENTS_READY', nextAutomationAttemptAt: null, durationSec: manifest.durationSec,
+        planHold: null, automationError: null, automationFailures: 0 }));
       return true;
     }
     if (!highlights.length && earlierClips.length && !momentsFirst) {
-      await release({ detectionStatus: 'PROCESSING', clipJobId: earlierClips[0]!.id, durationSec: manifest.durationSec,
-        planHold: null, automationError: null, automationFailures: 0 });
+      await release(finish({ detectionStatus: 'PROCESSING', clipJobId: earlierClips[0]!.id, durationSec: manifest.durationSec,
+        planHold: null, automationError: null, automationFailures: 0 }));
       return true;
     }
     // A first pass found nothing usable in its stretches: straight back for the whole recording (it is charged now, so
@@ -1139,11 +1231,15 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         : bannedKeywords.length
           ? 'Every strong moment used one of the creator’s banned words, so nothing was clipped.'
           : 'No moment strong enough to clip was found in this video.';
-      await release({ detectionStatus: 'SKIPPED', durationSec: manifest.durationSec, automationError: reason });
+      const earlier = parts.done.length ? await settled() : null;
+      await release(finish({ durationSec: manifest.durationSec, ...(earlier ?? { detectionStatus: 'SKIPPED', automationError: reason }) }));
       return true;
     }
 
     await ensureCurrentBillingPeriod(prisma, workspaceId);
+    if (runPart && parts.done.some((span) => span.startSec !== runPart!.startSec)) {
+      manifestKey = await storeMergedParts(prisma, storage, source.id, `${prefix}/parts.json`, manifest, runPart) ?? manifestKey;
+    }
     // Which transcript the recording was analyzed with (the cues stay in object storage).
     await prisma.transcript.upsert({
       where: { channelVideoId: source.id },
@@ -1170,12 +1266,13 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           data: partial
             // A first pass: back in the queue for the rest of the recording; its moments can be clipped meanwhile.
             ? { analysisStartedAt: null, nextAutomationAttemptAt: requeueAt, durationSec: manifest.durationSec, automationError: null, automationFailures: 0 }
-            : { detectionStatus: 'MOMENTS_READY', analysisStartedAt: null, nextAutomationAttemptAt: null, durationSec: manifest.durationSec,
-                automationError: null, automationFailures: 0, planHold: null },
+            : finish({ detectionStatus: 'MOMENTS_READY', analysisStartedAt: null, nextAutomationAttemptAt: null, durationSec: manifest.durationSec,
+                automationError: null, automationFailures: 0, planHold: null }),
         });
         if (!linked.count) return;
         // A later (full) analysis replaces the moments nobody picked; moments already clipped stay.
-        await tx.highlight.deleteMany({ where: { channelVideoId: source.id, clipId: null } });
+        await tx.highlight.deleteMany({ where: { channelVideoId: source.id, clipId: null,
+          ...(runPart ? { startSec: { gte: runPart.startSec, lt: runPart.endSec } } : {}) } });
         const kept = new Set((await tx.highlight.findMany({ where: { id: { in: stableIds } }, select: { id: true } })).map((row) => row.id));
         for (const [index, id] of stableIds.entries()) {
           if (kept.has(id)) continue;
@@ -1211,7 +1308,8 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         let heldMoments = 0;
         // Free's per-recording cap (clipsAllowedThisRun): the moments past it wait until more are asked for.
         const planTier = (await tx.workspace.findUnique({ where: { id: workspaceId }, select: { planTier: true } }))?.planTier;
-        const runCap = clipsAllowedThisRun(planTier, source.planHold, earlierClips.length);
+        const runCap = clipsAllowedThisRun(planTier, source.planHold,
+          runPart ? earlierClips.filter((clip) => clip.startSec < runPart!.endSec && clip.endSec > runPart!.startSec).length : earlierClips.length);
         let madeThisRun = 0;
         let moreMoments = 0;
         for (const [index, { highlight }] of ordered.entries()) {
@@ -1256,7 +1354,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           where: { id: source.id },
           data: !heldMoments && moreMoments && firstClipId
             // Free's cap: the clips made render as usual; the other moments are kept for "Make more clips".
-            ? { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: MORE_MOMENTS_HOLD, automationFailures: 0, analysisStartedAt: null,
+            ? { ...finish({}), clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: MORE_MOMENTS_HOLD, automationFailures: 0, analysisStartedAt: null,
                 automationError: `${moreMoments} more ${moreMoments === 1 ? 'moment' : 'moments'} found in this recording.` }
             : heldMoments
             // The limit ran out: any clips already made still render, and the rest of the moments wait on a hold
@@ -1268,7 +1366,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
               // A first pass: back in the queue for the rest of the recording. The worker renders the new clips
               // before it starts another analysis, so they are ready first.
               ? { clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: null, nextAutomationAttemptAt: requeueAt, planHold: null, automationFailures: 0 }
-              : { clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null, automationFailures: 0 }
+              : finish({ clipJobId: firstClipId, detectionStatus: 'PROCESSING', planHold: null, automationFailures: 0 })
             // The monthly clip limit ran out before any clip was made: hold it until the plan allows more.
             : { detectionStatus: 'SKIPPED', planHold: 'CLIP_QUOTA', analysisStartedAt: null,
                 automationError: 'The monthly clip limit is used up. Upgrade the plan to clip it now; it continues automatically.' },
@@ -1753,7 +1851,30 @@ export function sharedRecordingPrefix(platform: string, externalVideoId: string,
   return `shared/recordings/${safe(platform.toLowerCase())}/${safe(externalVideoId)}/${safe(spokenLanguage)}`;
 }
 
-/** The part of a recording chosen when it was pasted, or null for the whole recording. */
+/** Whether the whole recording was already analysed for someone: used as it is, since reading it costs nothing. */
+async function wholeAnalysisReady(prisma: PrismaClient, creator: { platform: string; spokenLanguage: string },
+  source: { externalVideoId: string; partsJson: string | null }, chosen: Span | null, longestSec: number) {
+  if (source.partsJson) return false;
+  const ready = await prisma.recordingAnalysis.findUnique({ where: { platform_externalVideoId_spokenLanguage: {
+    platform: creator.platform, externalVideoId: sharedAnalysisId(source.externalVideoId, chosen), spokenLanguage: creator.spokenLanguage,
+  } } });
+  return ready?.status === 'READY' && ready.durationSec > LONGEST_PART_SEC && ready.durationSec <= longestSec && analysisIsCurrent(ready.costJson);
+}
+
+/** Adds a part to the recording's transcript, so what reads it sees every part checked. Null keeps the part's own. */
+async function storeMergedParts(prisma: PrismaClient, storage: S3StorageConfig, videoId: string, objectKey: string, manifest: SourceTranscript, part: Span) {
+  const row = await prisma.transcript.findUnique({ where: { channelVideoId: videoId }, select: { objectKey: true } });
+  const earlier = row ? await readTranscript(storage, row.objectKey) : null;
+  if (!earlier) return null;
+  const { slots: _slots, ...own } = manifest;
+  const response = await fetch(createPresignedS3Url({ config: storage, method: 'PUT', objectKey }), {
+    method: 'PUT', body: JSON.stringify(mergeParts<SourceTranscript>(earlier, { ...own, segment: part }, part)),
+    headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) throw new Error('Could not store the recording transcript');
+  return objectKey;
+}
+
 /**
  * The stretch of a too-long recording to clip: windowSec long, placed where the most chat bursts (recording seconds)
  * fall, earliest on a tie; from the start when there are none. Null when the window is under 10 minutes. Pure.
@@ -1802,6 +1923,8 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
   platform: string; externalVideoId: string; spokenLanguage: string; videoUrl: string; title: string; maxRecordingSec: number;
   /** How far the scan is (0-1), for the progress shown while a recording is analysed. */
   onProgress?: (fraction: number) => void;
+  /** Most moments refined on this server (AnalysisRequest.maxRefines). */
+  maxRefines?: number;
   /** Allow a quick first pass (first-pass.ts): stored as PARTIAL, so the next run analyses the rest. */
   firstPass?: boolean;
   /** Plan of the workspace that runs the analysis: how deep the discovery cascade evaluates. */
@@ -1877,7 +2000,7 @@ export async function sharedAnalysis(prisma: PrismaClient, storage: S3StorageCon
       platform: request.platform, videoUrl: request.videoUrl, title: request.title, spokenLanguage: request.spokenLanguage,
       score: SHARED_SCORE, requiredTopics: [], bannedKeywords: [], maxRecordingSec: request.maxRecordingSec,
       candidatePool: SHARED_CANDIDATE_POOL, ...(request.onProgress ? { onProgress: request.onProgress } : {}),
-      ...(request.firstPass ? { firstPass: true } : {}),
+      ...(request.firstPass ? { firstPass: true } : {}), ...(request.maxRefines ? { maxRefines: request.maxRefines } : {}),
       ...(request.fastTranscription ? { fastTranscription: true } : {}), ...(request.hostedBudgetSec !== undefined ? { hostedBudgetSec: request.hostedBudgetSec } : {}),
       ...(request.onHostedAudio ? { onHostedAudio: request.onHostedAudio } : {}),
       ...(request.planTier ? { planTier: request.planTier } : {}), ...(request.chatPeaks?.length ? { chatPeaks: request.chatPeaks } : {}),

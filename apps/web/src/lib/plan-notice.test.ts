@@ -19,7 +19,6 @@ describe('planNotice', () => {
   it('offers the next plan once the clips are used, with the day they come back', () => {
     const notice = planNotice(workspace({ clipsUsedThisPeriod: 10, planChangesAt: '2027-01-01T00:00:00Z' }), FALLBACK_PLANS, now);
     expect(notice?.message).toContain('January 1');
-    expect(notice?.message).toContain('100 clips a month for $29');
     expect(notice?.href).toBe('/settings/billing?checkout=starter');
     expect(planNotice(workspace({ planTier: 'STARTER', monthlyClipLimit: 100, clipsUsedThisPeriod: 100 }), FALLBACK_PLANS, now)?.actionLabel).toBe('Get Pro');
     expect(planNotice(workspace({ planTier: 'ENTERPRISE', monthlyClipLimit: 1500, clipsUsedThisPeriod: 1500 }), FALLBACK_PLANS, now)).toBeNull();
@@ -27,7 +26,8 @@ describe('planNotice', () => {
 
   it('tells early Free workspaces what changes until the day it does', () => {
     const early = workspace({ planChangesAt: '2027-01-01T00:00:00Z' });
-    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toMatch(/^Free changes on January 1\. .*4 editing styles\. 3 new clips a month are in full HD, and the others get a small watermark\. The other styles, Autopilot and scheduled posts move to Starter\. Automatic clipping already has/);
+    expect(planNotice(early, FALLBACK_PLANS, now)?.message).toBe('Free changes on January 1, to 2 hours of video a month.');
+    expect(planNotice(early, FALLBACK_PLANS, now)?.detail).toMatch(/^From January 1 you keep .*4 editing styles\. 3 new clips a month are in full HD, and the others get a small watermark\. The other styles, Autopilot and scheduled posts move to Starter\. Automatic clipping already has/);
     expect(planNotice(early, FALLBACK_PLANS, new Date('2027-01-01T00:00:00Z'))?.reminder).toBe(true);
   });
 
@@ -36,8 +36,8 @@ describe('planNotice', () => {
     const weeks = [0, 7, 14, 21].map((days) => planNotice(free, FALLBACK_PLANS, new Date(now.getTime() + days * 86_400_000))!);
     expect(new Set(weeks.map((n) => n.id)).size).toBe(4);
     expect(new Set(weeks.map((n) => n.message)).size).toBe(4);
-    expect(weeks.every((n) => n.reminder && n.actionLabel === 'Get Starter' && n.message.includes('$29 a month'))).toBe(true);
-    expect(weeks.some((n) => n.message.startsWith('You have 2 of 3 HD clips left this month.'))).toBe(true);
+    expect(weeks.every((n) => n.reminder && n.actionLabel === 'Get Starter' && n.message.length <= 80)).toBe(true);
+    expect(weeks.some((n) => n.message.startsWith('2 of 3 HD clips left this month.'))).toBe(true);
     // The same week keeps its id, so a closed reminder stays closed.
     expect(planNotice(free, FALLBACK_PLANS, new Date(now.getTime() + 3_600_000))?.id).toBe(weeks[0]!.id);
   });

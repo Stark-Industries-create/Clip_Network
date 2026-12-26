@@ -1,6 +1,6 @@
 /**
  * The upgrade question asked once, when someone on Free has just watched one of their clips to the end: the moment they
- * know what the product does. The clip and recording pages report it here; components/UpgradePrompt.tsx asks.
+ * know what the product does. The clip and recording pages report it here; components/PlanPicker.tsx asks.
  */
 type OfferWorkspace = { id: string; planTier: string; limitsRestricted?: boolean };
 

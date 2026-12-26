@@ -6,7 +6,7 @@ import { usualText, type Usual } from '@/lib/analytics-range';
 
 export interface RecentPost {
   postId: string; clipId: string; title: string; platform: string; accountHandle: string;
-  publishedAt: string | null; views: number | null; thumbnailUrl?: string | null; usual: Usual | null;
+  publishedAt: string | null; views: number | null; thumbnailUrl?: string | null; usual: Usual | null; private?: boolean;
 }
 
 /** Beside the chart: the newest clips, each against what its account usually gets at the same age, and how long people watch. */
@@ -31,6 +31,7 @@ export function RecentPosts({ posts, watchedPct, holdPct }: { posts: readonly Re
                     {post.publishedAt && ` · ${new Date(post.publishedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}`}
                   </span>
                 </span>
+                {post.private && <span className="mt-0.5 block text-xs text-warning">Private, so nobody can watch it</span>}
                 {post.usual && (
                   <span className="mt-0.5 block text-xs text-foreground/90"
                     title={`${post.usual.views.toLocaleString()} views in that time. Your last ${post.usual.comparedWith} posts there usually had ${post.usual.usualViews.toLocaleString()}.`}>

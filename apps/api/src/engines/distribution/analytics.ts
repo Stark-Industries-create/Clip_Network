@@ -266,11 +266,13 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
 
   // The newest counted posts, each against the account's usual at the same age.
   const newest = [...counted].filter((row) => row.publishedAt).sort((a, b) => b.publishedAt!.localeCompare(a.publishedAt!)).slice(0, RECENT_POSTS);
-  const usual = await usualFor(prisma, workspaceId, newest.map((row) => row.postId));
+  // A private post has no viewers to compare: "100% below your usual" would blame the clip for it.
+  const isPrivate = new Set(published.filter((post) => post.metricsError !== null && PRIVATE_NOTICES.includes(post.metricsError)).map((post) => post.id));
+  const usual = await usualFor(prisma, workspaceId, newest.map((row) => row.postId).filter((id) => !isPrivate.has(id)));
   const recentPosts = newest.map((row) => ({
     postId: row.postId, clipId: row.clipId, title: row.title, platform: row.platform, accountHandle: row.accountHandle,
     publishedAt: row.publishedAt, views: row.views, thumbnailUrl: signedThumbnail(thumbnails.get(row.postId) ?? null),
-    usual: usual.get(row.postId) ?? null,
+    usual: usual.get(row.postId) ?? null, private: isPrivate.has(row.postId),
   }));
 
   const insights: { title: string; detail: string; category: string }[] = [];
@@ -336,7 +338,7 @@ export async function buildAnalytics(prisma: PrismaClient, workspaceId: string, 
       samplePostsCount: sampleCount,
       waitingForNumbersCount: waitingCount,
       /** Posts nobody can watch: private on the platform when their numbers were last read. */
-      privateCount: published.filter((p) => p.metricsError !== null && PRIVATE_NOTICES.includes(p.metricsError)).length,
+      privateCount: isPrivate.size,
       totalViews: sum(counted.map((r) => r.views)),
       totalLikes: sum(counted.map((r) => r.likes)),
       totalComments: sum(counted.map((r) => r.comments)),

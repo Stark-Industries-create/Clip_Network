@@ -12,12 +12,23 @@ export interface RunPlan {
   verdict: 'OK' | 'UNKNOWN_LENGTH' | 'TOO_LONG' | 'NOT_ENOUGH_HOURS' | 'NO_CLIPS_LEFT';
   message: string;
   clipsLeft: number;
+  /** Hours of video the plan checks in a month. */
+  monthlyHours?: number;
   /** Seconds of video that can still be checked this month. */
   secondsLeft?: number;
   /** This month already counted the video: clipping it takes nothing more off. */
   alreadyCharged?: boolean;
   /** Clips one run of a recording makes at most on this plan; null when only its length limits it. */
   clipsPerRun?: number | null;
+}
+
+/** Shortest part that can be clipped (MIN_SEGMENT_SEC on the server). */
+export const MIN_PART_SEC = 60;
+
+/** Which of the month's limits has nothing left for this video, however short a part is picked; null when it can run. */
+export function limitSpent(plan: Pick<RunPlan, 'clipsLeft' | 'maxSegmentSec'>): 'clips' | 'time' | null {
+  if (plan.clipsLeft <= 0) return 'clips';
+  return plan.maxSegmentSec < MIN_PART_SEC ? 'time' : null;
 }
 
 /** What the API says about a pasted replay (`POST /api/v1/replays/preview`). Asking spends nothing. */

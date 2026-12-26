@@ -68,7 +68,7 @@ describe('Next-stream retention: reading a pasted replay', () => {
 });
 
 describe('Next-stream retention: long replays on a small plan', () => {
-  const plan = { monthlyAnalysisHours: 5, maxRecordingHours: 2 };
+  const plan = { monthlyAnalysisHours: 5, maxRecordingHours: 2, maxRunHours: null };
   const base = { plan, analysisSecondsUsed: 0, clipsUsed: 0, clipLimit: 10, alreadyCharged: false };
 
   it('offers the first allowed stretch of a four-hour replay on Free', () => {
@@ -294,16 +294,16 @@ describe('Next-stream retention: first run through the API', () => {
     const url = 'https://www.twitch.tv/videos/1111111111';
     const preview = await app.inject({ method: 'POST', url: '/api/v1/replays/preview', headers: owner, payload: { url } });
     expect(preview.statusCode).toBe(200);
-    expect(preview.json().data).toMatchObject({ durationSec: 14400, maxSegmentSec: 7200, suggestedSegment: { startSec: 0, endSec: 7200 } });
+    expect(preview.json().data).toMatchObject({ durationSec: 14400, maxSegmentSec: 3600, suggestedSegment: { startSec: 0, endSec: 3600 } });
     // Free makes at most its clips per recording in one run, so the preview can say how many clips it uses.
     expect(preview.json().data.clipsPerRun).toBe(3);
 
     // A language that is not a whisper code is refused before anything is made.
-    const badLanguage = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, spokenLanguage: 'English', segment: { startSec: 1800, endSec: 9000 } } });
+    const badLanguage = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, spokenLanguage: 'English', segment: { startSec: 1800, endSec: 5400 } } });
     expect(badLanguage.statusCode).toBe(400);
 
     // An explicit refusal of the rights statement stops the start; the answer is kept in the audit log.
-    const refused = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: false, segment: { startSec: 1800, endSec: 9000 } } });
+    const refused = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: false, segment: { startSec: 1800, endSec: 5400 } } });
     expect(refused.statusCode).toBe(400);
     expect(refused.json().errorCode).toBe('RIGHTS_REQUIRED');
 
@@ -311,7 +311,7 @@ describe('Next-stream retention: first run through the API', () => {
     expect(whole.statusCode).toBe(422);
     expect(whole.json().errorCode).toBe('NEEDS_SEGMENT');
 
-    const part = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, spokenLanguage: 'hi', segment: { startSec: 1800, endSec: 9000 } } });
+    const part = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner, payload: { url, rightsConfirmed: true, spokenLanguage: 'hi', segment: { startSec: 1800, endSec: 5400 } } });
     expect(part.statusCode).toBe(202);
     const { videoId, creatorId, newCreator } = part.json().data;
     // The language picked for this run is kept on the video; the creator's setting is not changed.
@@ -320,7 +320,7 @@ describe('Next-stream retention: first run through the API', () => {
     expect(JSON.parse(String(confirmed?.details))).toMatchObject({ version: 1, answer: 'CONFIRMED', url });
     expect(newCreator).toBe(true);
     const video = await prisma.channelVideo.findUniqueOrThrow({ where: { id: videoId } });
-    expect(video).toMatchObject({ detectionStatus: 'DETECTED', detectionSource: 'PASTED_REPLAY', segmentStartSec: 1800, segmentEndSec: 9000 });
+    expect(video).toMatchObject({ detectionStatus: 'DETECTED', detectionSource: 'PASTED_REPLAY', segmentStartSec: 1800, segmentEndSec: 5400 });
     // The channel is tagged but not watched for new broadcasts until the creator asks.
     expect(await prisma.creatorAccount.findUniqueOrThrow({ where: { id: creatorId } })).toMatchObject({ watchNewRecordings: false, autoMonitorEnabled: true });
     // The preview's lookup was reused.
@@ -328,7 +328,7 @@ describe('Next-stream retention: first run through the API', () => {
 
     await prisma.channelVideo.update({ where: { id: videoId }, data: { draftMomentsJson: JSON.stringify([{ startSec: 2000, endSec: 2030, transcript: 'a moment' }]) } });
     const status = await app.inject({ method: 'GET', url: `/api/v1/replays/${videoId}`, headers: owner });
-    expect(status.json().data).toMatchObject({ video: { segment: { startSec: 1800, endSec: 9000 } }, creator: { watchNewRecordings: false }, clips: [], firstReadyClipId: null });
+    expect(status.json().data).toMatchObject({ video: { segment: { startSec: 1800, endSec: 5400 } }, creator: { watchNewRecordings: false }, clips: [], firstReadyClipId: null });
     // Until clips exist, the moments picked from captions are shown, with no embed for a Twitch id this test made up.
     expect(status.json().data.draftMoments).toEqual([{ startSec: 2000, endSec: 2030, transcript: 'a moment' }]);
     expect(status.json().data.embed).toEqual({ kind: 'TWITCH', id: '1111111111' });

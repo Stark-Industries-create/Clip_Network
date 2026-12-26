@@ -125,6 +125,11 @@ export function splitDestinations(dest: ClipDestinations) {
   return { canPost, scheduled, blocked, warnings };
 }
 
+/** What the approve button says: it promises a post only while some account can still get the clip. */
+export function approveLabel(dest: ClipDestinations | undefined) {
+  return dest && dest.destinations.length > 0 && dest.destinations.every((d) => d.state === 'POSTED') ? 'Approve' : 'Approve & post';
+}
+
 /** The words on the plate over the still frame when there is nothing to play. */
 export function plateText(clip: ClipListItem, urlState: 'loading' | 'ready' | 'none'): string | null {
   if (clip.executionStatus !== 'COMPLETED') return 'Still being made';

@@ -82,10 +82,11 @@ export async function clipEstimate(prisma: PrismaClient, workspaceId: string, vi
   const plan = planFor(workspace);
   const estimate = estimateClipping({
     videoId: video.id, title: video.title,
-    // A pasted replay with a chosen part uses that part's length.
-    durationSec: video.segmentEndSec != null && video.segmentStartSec != null ? video.segmentEndSec - video.segmentStartSec : video.durationSec,
+    // A pasted replay with a chosen part uses that part's length; a plan that checks one stretch per run, that stretch.
+    durationSec: video.segmentEndSec != null && video.segmentStartSec != null ? video.segmentEndSec - video.segmentStartSec
+      : Math.min(video.durationSec, (plan.maxRunHours ?? Infinity) * 3600),
     alreadyCharged: video.analysisCostJson !== '{}',
     plan, analysisSecondsUsed: workspace.analysisSecondsUsed, clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit,
   });
-  return { ...estimate, clipMode: workspace.clipMode === 'AUTOPILOT' ? 'AUTOPILOT' : 'MOMENTS' };
+  return { ...estimate, durationSec: video.durationSec > 0 ? video.durationSec : null, clipMode: workspace.clipMode === 'AUTOPILOT' ? 'AUTOPILOT' : 'MOMENTS' };
 }

@@ -1,6 +1,6 @@
 /**
  * Every refusal because of the plan (HTTP 402) ends in one place: apiRequest reports it here and the app shell opens the
- * upgrade question (components/UpgradePrompt.tsx), whatever button was pressed.
+ * plans (components/PlanPicker.tsx), whatever button was pressed.
  */
 let listener: ((message: string) => void) | null = null;
 let last: { message: string; at: number } | null = null;

@@ -215,17 +215,17 @@ function Replay() {
     setApproving(new Set(approvingNow.current));
   }
 
-  async function take(offer: 'more' | 'watch') {
+  async function take(offer: 'more' | 'next' | 'watch') {
     if (!token || !status || offerBusy) return;
     setOfferBusy(offer);
-    const res = await (offer === 'more'
-      ? apiRequest(`/api/v1/replays/${encodeURIComponent(status.video.id)}/more`, { method: 'POST', token })
+    const res = await (offer !== 'watch'
+      ? apiRequest(`/api/v1/replays/${encodeURIComponent(status.video.id)}/${offer}`, { method: 'POST', token })
       : apiRequest(`/api/v1/creators/${encodeURIComponent(status.creator.id)}/watch`, { method: 'POST', token, body: { enabled: true } })).catch(() => null);
     if (res?.ok) {
-      notify(offer === 'more' ? 'Making more clips.'
+      notify(offer === 'more' ? 'Making more clips.' : offer === 'next' ? 'Checking the next part.'
         : `Auto-clip is on for ${status.creator.displayName}. You get one alert when the next stream's clips are ready.`, 'success');
     } else {
-      notify(errorText(res?.json.error, offer === 'more' ? 'Could not start more clips. Try again.' : 'Could not turn on auto-clip. Try again.'), 'error',
+      notify(errorText(res?.json.error, offer !== 'watch' ? 'Could not start more clips. Try again.' : 'Could not turn on auto-clip. Try again.'), 'error',
         res?.status === 402 ? { label: 'Upgrade', href: upgradeHref(workspace?.planTier) } : undefined);
     }
     await load();
@@ -286,7 +286,7 @@ function Replay() {
       ) : status && wait && !clip ? (
         <FirstClipWait status={status} wait={wait} loadedAt={loadedAt} canMake={canMake} planTier={workspace?.planTier} alerts={alerts}
           onAskForAlerts={() => { void Notification.requestPermission().then(setAlerts); }} onStarted={load}
-          onMore={() => void take('more')} moreBusy={offerBusy !== null} />
+          onMore={() => void take('more')} onNext={() => void take('next')} moreBusy={offerBusy !== null} />
       ) : status && clip && (
         <div className="grid grid-cols-1 gap-x-6 gap-y-8 lg:grid-cols-12 lg:grid-rows-[auto_1fr]">
           <div className="min-w-0 space-y-3 lg:col-span-8">
@@ -342,7 +342,7 @@ function Replay() {
               </Section>
               <ReplayOffers status={status} offers={offersOf(status, canMake)} lead={lead} busy={offerBusy} planTier={workspace?.planTier}
                 clipsLeft={workspace ? Math.max(0, workspace.monthlyClipLimit - workspace.clipsUsedThisPeriod) : null}
-                onMore={() => void take('more')} onWatch={() => void take('watch')} />
+                onMore={() => void take('more')} onNext={() => void take('next')} onWatch={() => void take('watch')} />
               {canMake && (
                 <AskForClips busy={asking} onAsk={(wanted) => void askFor(wanted)}
                   ready={['CLIPPED', 'MOMENTS_READY'].includes(status.video.detectionStatus) || (status.video.detectionStatus === 'SKIPPED' && ['MORE_MOMENTS', 'CLIP_QUOTA'].includes(status.video.planHold ?? ''))} />

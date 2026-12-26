@@ -2126,7 +2126,7 @@ export function registerEditingRoutes(app: FastifyInstance, prisma: PrismaClient
     }
     const workspace = await prisma.workspace.findUnique({ where: { id: ctx.workspaceId }, select: { id: true, planTier: true, subscriptionStatus: true, createdAt: true } });
     const { plan } = await effectivePlan(prisma, workspace);
-    const maxSec = plan.maxRecordingHours * 3600;
+    const maxSec = Math.min(plan.maxRecordingHours, plan.maxRunHours ?? Infinity) * 3600;
     const durationSec = video.durationSec ?? 0;
     if (durationSec <= maxSec) {
       return reply.status(400).send({ success: false, error: 'This recording fits the plan: use "Find moments" to clip all of it.' });

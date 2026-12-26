@@ -1,7 +1,8 @@
 /**
- * Links that take someone from a plan limit (or a pricing button) straight to the checkout:
+ * Links that take someone from a plan limit (or a pricing button) to paying. Inside the app they open the plan picker over
+ * the page (components/PlanPicker.tsx). Opened as a page of its own,
  * `/settings/billing?checkout=<plan>` starts that plan's checkout as the page loads, or shows the plans to someone on
- * Free who has no finished clip yet (BillingView).
+ * Free who has no finished clip yet and to someone who already pays (BillingView).
  */
 
 export type PaidPlan = 'STARTER' | 'PRO' | 'ENTERPRISE';
@@ -16,6 +17,9 @@ export function parsePlanParam(raw: string | null | undefined): PaidPlan | null 
   const plan = raw?.trim().toUpperCase();
   return plan && (PAID as readonly string[]).includes(plan) ? plan as PaidPlan : null;
 }
+
+/** The plans, opened over the current page (components/PlanPicker.tsx). */
+export const PLANS_HREF = '/settings/billing#plans';
 
 /** The billing page with that plan's checkout opening at once. */
 export function checkoutHref(plan: PaidPlan) {
@@ -53,7 +57,33 @@ export function safeReturnPath(raw: string | null | undefined) {
   return raw === '/dashboard' || /^\/(?:clips|replays)\/[A-Za-z0-9_-]+(?:#[a-z-]+)?$/.test(raw) ? raw : null;
 }
 
-/** What the header shows: clips and recorded hours left this month (never below zero). */
+/** The day the month's clips and hours come back (billing-period.ts resets them on the first, UTC): "1 January". */
+export function resetDay(now = new Date()) {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1))
+    .toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+}
+
+const VIDEO_KEY = 'cn.videoAfterUpgrade';
+
+/** Keeps the video someone wanted when their limit stopped them, for the page they come back to after paying. */
+export function rememberVideo(path: string) {
+  try { window.sessionStorage.setItem(VIDEO_KEY, path); } catch { /* storage blocked: they find it in Recordings */ }
+}
+
+export function rememberedVideo(): string | null {
+  try {
+    const path = window.sessionStorage.getItem(VIDEO_KEY);
+    return path && /^\/replays\/[A-Za-z0-9_-]+(?:\?url=[^&#\s]+)?$/.test(path) ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+export function forgetVideo() {
+  try { window.sessionStorage.removeItem(VIDEO_KEY); } catch { /* nothing kept */ }
+}
+
+/** What the header shows: clips and recorded hours left this month (never below zero), low from the last fifth of either. */
 export function quotaLeft(input: {
   monthlyClipLimit: number; clipsUsedThisPeriod: number;
   monthlyAnalysisHours?: number | null; analysisHoursUsed?: number | null;
@@ -62,8 +92,11 @@ export function quotaLeft(input: {
   const hours = input.monthlyAnalysisHours == null
     ? null
     : Math.max(0, Math.round((input.monthlyAnalysisHours - (input.analysisHoursUsed ?? 0)) * 10) / 10);
-  const low = input.monthlyClipLimit > 0 && clips / input.monthlyClipLimit <= 0.2;
-  return { clips, hours, low };
+  const clipShare = input.monthlyClipLimit > 0 ? clips / input.monthlyClipLimit : 1;
+  const hourShare = hours !== null && input.monthlyAnalysisHours ? hours / input.monthlyAnalysisHours : 1;
+  /** Whichever runs out first. */
+  const scarce: 'clips' | 'hours' = hourShare < clipShare ? 'hours' : 'clips';
+  return { clips, hours, low: Math.min(clipShare, hourShare) <= 0.2, scarce };
 }
 
 export type BillingInterval = 'month' | 'year';

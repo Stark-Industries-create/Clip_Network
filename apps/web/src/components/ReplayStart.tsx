@@ -12,13 +12,14 @@ import { apiRequest } from '@/lib/saas-types';
 import { linkEmbed, parseChannelLink } from '@/lib/channel-link';
 import type { RunStyle } from '@/lib/run-style';
 import { upgradeHref } from '@/lib/upgrade';
-import { forgetReplay, readReplay, useReadAhead, type ReplayPreview, type Segment } from '@/lib/replay-preview';
+import { limitSpent, forgetReplay, readReplay, useReadAhead, type ReplayPreview, type Segment } from '@/lib/replay-preview';
 import { rememberStarted } from '@/lib/just-started';
 import { importFromLink, isFileLink } from '@/lib/upload-recording';
 import { Skeleton, SkeletonRegion } from '@/components/ui/skeleton';
 import { pastedVideo } from '@/components/home/stream-links';
 import { originalSrc } from '@/lib/replay-page';
 import { cn } from '@/lib/utils';
+import { LimitReached } from './PlanLimit';
 import { RunCost } from './RunCost';
 import { PartField, WantedFields } from './RunOptions';
 import { clock, length } from './replay-length';
@@ -148,7 +149,7 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     setError(typeof res.json.error === 'string' ? res.json.error : 'Could not start clipping. Try again.');
   }
 
-  const blocked = preview && ['NO_CLIPS_LEFT', 'NOT_ENOUGH_HOURS'].includes(preview.verdict) && !segment;
+  const spent = preview && limitSpent(preview);
   const lengthSec = segment ? segment.endSec - segment.startSec : preview?.durationSec ?? 0;
   // A link that came from the paste box is being read: its video is on the way, so the box is not shown again.
   const arriving = Boolean(initialUrl) && link === initialUrl && !preview && !error && !isFileLink(initialUrl);
@@ -262,15 +263,17 @@ export function ReplayStart({ initialUrl = '', style, onSubmitted, onImported, o
     </div>
   );
 
-  const go = preview && (
+  const go = preview && (spent ? (
+    <LimitReached what={spent} videoPath={`/replays/new?url=${encodeURIComponent(link.trim())}`} />
+  ) : (
     <div className="space-y-3">
-      <RunCost plan={preview} lengthSec={lengthSec} blocked={Boolean(blocked)} upgradeTo={upgrade} />
-      <Button size="lg" className="w-full" onClick={() => void clip()} disabled={busy !== null || Boolean(blocked)}>
+      <RunCost plan={preview} lengthSec={lengthSec} />
+      <Button size="lg" className="w-full" onClick={() => void clip()} disabled={busy !== null}>
         {busy === 'clipping' ? <><Loader2 className="mr-1.5 h-4 w-4 animate-spin motion-reduce:animate-none" /> Starting…</> : submitLabel}
       </Button>
       <p className="text-xs text-muted-foreground">By continuing, you confirm you own this video or may clip and repost it.</p>
     </div>
-  );
+  ));
 
   const waiting = arriving && !preview && (
     <Button size="lg" className="w-full" disabled>{submitLabel}</Button>

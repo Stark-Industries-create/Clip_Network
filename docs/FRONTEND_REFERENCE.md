@@ -467,3 +467,12 @@ Cancel or leaving removes the file. A page opened by an action shows what is alr
 
 **Say the price before the button.** `RunCost` shows the time a run uses, what is left after it and the most clips it can
 make, and follows the part being dragged. It must never say time is used when this month already counted the video.
+
+**One way to upgrade.** Every link to the plans (`checkoutHref`, `upgradeHref`, `PLANS_HREF`) and every action the plan
+refuses opens `PlanPicker` over the page, with the reason as its line. Never send someone to another page to choose. A
+paying workspace is told the difference is charged before it changes plan. The plan reminder is one short centred line.
+
+**A limit says what, when and how to go on.** The header shows whichever of the month's clips or hours runs out first,
+amber from the last fifth (on phones only then). When one is used up, `LimitReached` takes the place of the button it blocks: what ran out, the day it
+comes back (`resetDay`), and one press to the next plan. Never a dead button with a small link. The video is kept
+(`rememberVideo`), so the page after paying leads back to it. Real numbers only: no countdowns, no invented urgency.

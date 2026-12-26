@@ -6,23 +6,26 @@ import React from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { friendlyError } from '@/lib/humanize';
-import type { Offer, ReplayStatus } from '@/lib/replay-page';
+import { nextLabel, type Offer, type ReplayStatus } from '@/lib/replay-page';
 import { upgradeHref } from '@/lib/upgrade';
+import { length } from '@/components/replay-length';
 import { once } from './NowPlaying';
 
 /**
  * What a recording still offers once its clips are there, in one ruled list under them. Only the first row may be the
  * page's main action, and only when the bar under the player has none (`lead`).
  */
-export function ReplayOffers({ status, offers, lead, busy, clipsLeft, planTier, onMore, onWatch }: {
+export function ReplayOffers({ status, offers, lead, busy, clipsLeft, planTier, onMore, onNext, onWatch }: {
   status: ReplayStatus; offers: Offer[]; lead: boolean; busy: Offer | null; clipsLeft: number | null; planTier: string | null | undefined;
-  onMore: () => void; onWatch: () => void;
+  onMore: () => void; onNext: () => void; onWatch: () => void;
 }) {
   const watching = useWatchingPlan();
   const starterHref = useAutomationHref();
   if (!offers.length) return null;
   const name = status.creator.displayName;
   const moments = status.momentsCount ?? 0;
+  const next = status.video.nextStretch;
+  const unchecked = next ? next.endSec - next.startSec : 0;
   return (
     <ul aria-label="More from this recording" className="divide-y divide-border rounded-lg border border-border surface">
       {offers.map((offer, index) => {
@@ -36,6 +39,11 @@ export function ReplayOffers({ status, offers, lead, busy, clipsLeft, planTier, 
           pick: [
             `${moments} ${moments === 1 ? 'moment' : 'moments'} left to pick`, null,
             <Button key="b" {...look} asChild><Link href={`/clips/new/video/${status.video.id}`}>Pick moments</Link></Button>,
+          ],
+          next: [
+            `${length(unchecked)} of this video not checked yet`,
+            `Checking ${next && unchecked > next.runSec ? length(next.runSec) : 'it'} uses that much of your month.${next && unchecked > next.runSec && planTier === 'FREE' ? ' Starter clips whole streams by itself.' : ''}`,
+            <Button key="b" {...look} disabled={busy !== null} onClick={once(onNext)}>{busy === 'next' ? 'Starting…' : next ? nextLabel(next) : ''}</Button>,
           ],
           upgrade: [
             friendlyError(status.video.automationError, 'More moments from this recording wait for room in your plan.'), null,

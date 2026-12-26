@@ -2,10 +2,10 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { Megaphone, X } from 'lucide-react';
+import { Crown, Megaphone, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { planNotice, type PlanNotice } from '@/lib/plan-notice';
+import { openPlans } from '@/lib/plan-picker';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { announcementPlacement, loadPlacements, trackPlacement, type Placements } from '@/lib/marketing';
 
@@ -15,7 +15,6 @@ import { announcementPlacement, loadPlacements, trackPlacement, type Placements 
  * click and close is recorded once, which is the message's funnel in admin.
  */
 export function AnnouncementBar() {
-  const pathname = usePathname();
   const { token, workspace, plans } = useAuth();
   const [planLine, closePlanLine] = useOpenPlanNotice(useMemo(() => planNotice(workspace, plans), [workspace, plans]));
   const [message, setMessage] = useState<Placements['announcement']>(null);
@@ -37,10 +36,7 @@ export function AnnouncementBar() {
   }, [message, planLine, token]);
 
   if (planLine && (!planLine.reminder || !message || closed)) {
-    return (
-      <NoticeBar message={planLine.message} onClose={closePlanLine} action={pathname === planLine.href.split('?')[0] ? null
-        : { label: planLine.actionLabel, href: planLine.href, ...(planLine.reminder ? { onClick: closePlanLine } : {}) }} />
-    );
+    return <PlanLine notice={planLine} onClose={closePlanLine} />;
   }
   if (!message || closed) return null;
   const placement = announcementPlacement(message.id);
@@ -69,6 +65,23 @@ function useOpenPlanNotice(notice: PlanNotice | null): [PlanNotice | null, () =>
     setOpenKey(null);
     try { if (key) window.localStorage.setItem(key, 'closed'); } catch { /* it shows again next time */ }
   }];
+}
+
+/** One small centred line about the plan. Its button opens the plans over the page. */
+function PlanLine({ notice, onClose }: { notice: PlanNotice; onClose: () => void }) {
+  return (
+    <div role="status" className="mx-auto mb-5 flex w-fit max-w-full items-center gap-2 text-sm">
+      <Crown aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <p className="min-w-0 text-pretty text-muted-foreground">
+        {notice.message}{' '}
+        <Link href={notice.href} className="whitespace-nowrap font-medium text-foreground underline underline-offset-4"
+          onClick={() => { if (notice.detail) openPlans({ reason: notice.detail }); if (notice.reminder) onClose(); }}>{notice.actionLabel}</Link>
+      </p>
+      <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close this message" className="h-8 w-8 shrink-0 text-muted-foreground">
+        <X aria-hidden className="h-4 w-4" />
+      </Button>
+    </div>
+  );
 }
 
 function NoticeBar({ message, action, onClose }: {

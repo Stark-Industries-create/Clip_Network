@@ -12,7 +12,7 @@ import { PipelineIndicator } from '@/components/PipelineStatus';
 import { NotificationBell } from '@/components/NotificationBell';
 import { HeaderQuota } from '@/components/layout/HeaderQuota';
 import { AnnouncementBar } from '@/components/layout/AnnouncementBar';
-import { UpgradePrompt } from '@/components/UpgradePrompt';
+import { PlanPicker } from '@/components/PlanPicker';
 import { DownloadQuality } from '@/components/clips/DownloadQuality';
 import { QuickJump } from '@/components/layout/QuickJump';
 import { SidebarDrawer, SidebarRail } from '@/components/layout/AppSidebar';
@@ -274,7 +274,7 @@ export function AppShell({
           {children}
         </main>
         <DownloadQuality />
-        <UpgradePrompt />
+        <PlanPicker />
       </div>
     </div>
   );

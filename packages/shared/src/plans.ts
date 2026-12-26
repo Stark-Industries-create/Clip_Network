@@ -19,6 +19,8 @@ export interface SaasPlanDefinition {
   monthlyAnalysisHours: number;
   /** Longest single recording analyzed, in hours. */
   maxRecordingHours: number;
+  /** Hours of one video that one run checks; the next run takes the next stretch. Null is all of it, part after part. */
+  maxRunHours: number | null;
   /** Jobs (analysis, render, publish) one workspace may run at the same time. */
   workerConcurrency: number;
   maxCreators: number;
@@ -62,6 +64,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     monthlyClipLimit: 10,
     monthlyAnalysisHours: 2,
     maxRecordingHours: 2,
+    maxRunHours: 1,
     workerConcurrency: 1,
     maxCreators: 5,
     maxSocialAccounts: 1,
@@ -73,7 +76,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     hdClips: 3,
     storageGb: 5,
     features: [
-      'Clip any video you paste or upload',
+      'Clip any video you paste or upload, an hour at a time',
       `${FREE_EDITING_STYLES.length} editing styles`,
       '3 clips a month in full HD, no watermark',
       'The rest in standard quality, with our watermark',
@@ -89,6 +92,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     monthlyClipLimit: 100,
     monthlyAnalysisHours: 40,
     maxRecordingHours: 6,
+    maxRunHours: null,
     workerConcurrency: 1,
     maxCreators: 10,
     maxSocialAccounts: 10,
@@ -102,7 +106,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     features: [
       'Every clip in full HD, no watermark',
       'Every editing style, and your own',
-      'New streams clipped automatically',
+      'Whole streams up to 6 hours, new ones clipped automatically',
       'Autopilot and scheduled posts',
       'Ahead of Free in the queue',
     ],
@@ -116,6 +120,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     monthlyClipLimit: 500,
     monthlyAnalysisHours: 200,
     maxRecordingHours: 12,
+    maxRunHours: null,
     workerConcurrency: 2,
     maxCreators: 50,
     maxSocialAccounts: 50,
@@ -142,6 +147,7 @@ export const SAAS_PLANS: Record<PlanTier, SaasPlanDefinition> = {
     monthlyClipLimit: 1500,
     monthlyAnalysisHours: 500,
     maxRecordingHours: 24,
+    maxRunHours: null,
     workerConcurrency: 4,
     maxCreators: 500,
     maxSocialAccounts: 500,
@@ -174,7 +180,7 @@ export const FREE_PLAN_CHANGE = {
  * filled the queue and kept videos people had pasted waiting for days. Autopilot and posting times stay until the change.
  */
 export const PREVIOUS_FREE_PLAN: SaasPlanDefinition = {
-  ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxCreators: 2, maxSocialAccounts: 2, automation: true, editingStyles: null, hdClips: null,
+  ...SAAS_PLANS.FREE, monthlyAnalysisHours: 5, maxRunHours: 2, maxCreators: 2, maxSocialAccounts: 2, automation: true, editingStyles: null, hdClips: null,
 };
 
 /** The plan a workspace has now, by its stored tier and when it signed up. An unknown tier gets Free. */

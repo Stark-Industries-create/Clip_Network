@@ -127,6 +127,8 @@ export interface AnalysisRequest {
    * keeps only the ones that fit its own lengths and fills the rest with its own rule scan (chooseForWorkspace).
    */
   lengths?: ClipLengths;
+  /** Most moments to refine with this server's own whisper: a part's share of MAX_LOCAL_REFINES. */
+  maxRefines?: number;
   /** Longest recording the workspace plan allows, in seconds. */
   maxRecordingSec: number;
   /**
@@ -1148,7 +1150,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       // coarse edges. Their precise transcripts are made in parallel, several whisper processes at once (one
       // after another this took 369 s for 23 candidates on a 20-minute part); deciding the edges stays in order.
       const fullRefines = refinesNeeded(candidates.length, clipSlots(durationSec), request.planTier ? clipsAllowedThisRun(request.planTier, null, 0) : null,
-        hosted ? null : MAX_LOCAL_REFINES);
+        hosted ? null : request.maxRefines ?? MAX_LOCAL_REFINES);
       // A quick first pass where refining is most of the work: only the strongest moment now (first-pass.ts).
       const quickRefines = refines && !partialRuns ? captionFirstPassRefines(fullRefines, request.firstPass === true) : null;
       const refineCount = quickRefines ?? fullRefines;

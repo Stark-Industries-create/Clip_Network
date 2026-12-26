@@ -3,7 +3,7 @@ import type { ClipListItem } from '@/lib/saas-types';
 import type { ClipDestinations } from '@/components/clips/ReviewCard';
 import {
   ARM_GUARD_MS, KEY_ROWS, RULER_SLOTS, atHandle, brandOf, bulkLabels, hasProblem, plateText, primaryAction,
-  problemLines, rulerSlots, slotClass, splitDestinations,
+  approveLabel, problemLines, rulerSlots, slotClass, splitDestinations,
 } from './review-ui';
 
 const clip = (over: Partial<ClipListItem> = {}): ClipListItem => ({
@@ -82,6 +82,9 @@ describe('PostsTo helpers', () => {
     expect(split.canPost).toHaveLength(2);
     expect(split.scheduled).toHaveLength(1);
     expect(split.blocked.map((d) => d.reason)).toEqual(['Token expired', 'Upload failed']);
+    expect(approveLabel(dest([{ state: 'POSTED' }]))).toBe('Approve');
+    expect(approveLabel(dest([{ state: 'POSTED' }, { state: 'CAN_POST' }]))).toBe('Approve & post');
+    expect(approveLabel(undefined)).toBe('Approve & post');
     // A blocked account's warning is not said twice.
     expect(split.warnings.map((d) => d.warning)).toEqual(['Daily limit close']);
   });

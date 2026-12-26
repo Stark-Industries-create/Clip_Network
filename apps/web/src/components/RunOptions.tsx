@@ -2,15 +2,14 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { useNextPlan } from '@/components/PlanLimit';
 import { SPOKEN_LANGUAGE_CHOICES } from '@clip-network/shared';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import type { RunPlan, Segment } from '@/lib/replay-preview';
+import { MIN_PART_SEC, type RunPlan, type Segment } from '@/lib/replay-preview';
 import { PartTimeline } from './PartTimeline';
 import { length } from './replay-length';
 
-/** Shortest part that can be clipped (MIN_SEGMENT_SEC on the server). */
-export const MIN_PART_SEC = 60;
 /** Parts move in quarter minutes: fine enough to skip an intro, coarse enough to drag. */
 const PART_STEP_SEC = 15;
 
@@ -24,6 +23,7 @@ export function PartField({ plan, durationSec, segment, onChange, frames, upgrad
 }) {
   // The plan picked a part because the whole video does not fit; otherwise a part is the person's own choice.
   const planLimited = Boolean(plan.suggestedSegment);
+  const next = useNextPlan();
   if (durationSec <= 0 || !(planLimited || (plan.verdict === 'OK' && durationSec >= 2 * MIN_PART_SEC))) return null;
   // The whole video is sent without a part, so the server clips it to its very end.
   const choose = (part: Segment) => onChange(!planLimited && part.startSec === 0 && part.endSec >= durationSec ? null : part);
@@ -32,8 +32,9 @@ export function PartField({ plan, durationSec, segment, onChange, frames, upgrad
       <PartTimeline part={segment ?? { startSec: 0, endSec: durationSec }} duration={durationSec} min={MIN_PART_SEC}
         max={Math.min(plan.maxSegmentSec || durationSec, durationSec)} step={PART_STEP_SEC} onChange={choose} frames={frames} />
       <p className="text-xs text-muted-foreground">
-        {planLimited ? <>Your plan clips up to {length(plan.maxSegmentSec)} at a time.{' '}
-          <Link href={upgradeTo} className="whitespace-nowrap font-medium text-foreground underline underline-offset-2">Upgrade to clip all of it</Link></>
+        {planLimited ? <>You can clip {length(plan.maxSegmentSec)} of it {plan.secondsLeft !== undefined && plan.maxSegmentSec >= plan.secondsLeft ? 'with the time left this month' : 'at a time'}.{' '}
+          {next && <>{durationSec <= next.maxRecordingHours * 3600 ? `${next.name} clips all ${length(durationSec)} in one go.` : `${next.name} clips up to ${next.maxRecordingHours} hours in one go.`}{' '}</>}
+          <Link href={upgradeTo} className="whitespace-nowrap font-medium text-foreground underline underline-offset-2">{next ? `Get ${next.name}` : 'Open billing'}</Link></>
           : plan.alreadyCharged ? 'Drag the ends to clip only a part.' : 'Drag the ends to clip only a part. A shorter part uses less of your month.'}
       </p>
     </div>

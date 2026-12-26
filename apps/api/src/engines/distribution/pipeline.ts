@@ -1,3 +1,4 @@
+import { LONGEST_PART_SEC } from '../editing/run-parts.js';
 import { hostname } from 'node:os';
 import { postingPaused } from '../../services/posting-pause.js';
 import type { PrismaClient } from '@prisma/client';
@@ -28,7 +29,7 @@ export async function resumePlanHolds(prisma: PrismaClient, workspaceId: string)
   const fits = (hold: string | null, durationSec: number) => {
     if (clipsLeft <= 0) return false;
     if (hold === 'CLIP_QUOTA') return true;
-    if (hold === 'ANALYSIS_HOURS') return remainingSec > 0 && (durationSec <= 0 || durationSec <= remainingSec);
+    if (hold === 'ANALYSIS_HOURS') return remainingSec > 0 && (durationSec <= 0 || Math.min(durationSec, LONGEST_PART_SEC) <= remainingSec);
     return durationSec <= plan.maxRecordingHours * 3600 && durationSec <= remainingSec;
   };
   // A broadcast held while it was being clipped live stays live: only its hold is lifted, so live windows continue.

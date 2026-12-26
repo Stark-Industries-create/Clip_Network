@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { approvedAhead, barHasMain, belongsOnVideoPage, clipArrived, forYou, moreComing, offersOf, originalSrc, over, waitFor, type ReplayClip, type ReplayStatus } from './replay-page';
+import { approvedAhead, barHasMain, belongsOnVideoPage, clipArrived, forYou, moreComing, nextLabel, offersOf, originalSrc, over, waitFor, type ReplayClip, type ReplayStatus } from './replay-page';
 import { flowState, queueOf, type VideoPost } from './video-flow';
 
 const post = (status: string, scheduledFor: string | null = null): VideoPost =>
@@ -104,6 +104,21 @@ describe('a recording with clips', () => {
     expect(offersOf(status({ planHold: 'CLIP_QUOTA' }, { momentsCount: 2 }), true)).toEqual(['pick', 'upgrade', 'watch']);
     expect(offersOf(status({}, UPLOAD), true)).toEqual(['another']);
     expect(offersOf(status(), false)).toEqual([]);
+  });
+
+  it('offers the next hour of a long video, also when the first had no moment', () => {
+    const nextStretch = { startSec: 3600, endSec: 18000, runSec: 3600 };
+    expect(offersOf(status({ detectionStatus: 'CLIPPED', nextStretch }), true)).toEqual(['next', 'watch']);
+    expect(waitFor(status({ detectionStatus: 'SKIPPED', automationError: 'No moment strong enough to clip was found in this video.', nextStretch })))
+      .toMatchObject({ stuck: true, way: 'next' });
+    expect(nextLabel(nextStretch)).toBe('Clip the next hour');
+    expect(nextLabel({ ...nextStretch, startSec: 14400 })).toBe('Clip the rest');
+  });
+
+  it('counts the parts of a long stream', () => {
+    const parts = { done: 1, total: 5 };
+    expect(waitFor(status({ analysisProgress: 0.2, parts })).label).toContain('part 2 of 5');
+    expect(moreComing(status({ parts }))).toContain('part 2 of 5');
   });
 
   it('says when more clips still come', () => {

@@ -75,7 +75,7 @@ export function UploadSetup({ file, upload, initial, progress, styleId, onStyle,
             </p>
           )}
           <div className="min-w-0 grow basis-64 sm:mr-6">
-            {plan ? <RunCost plan={plan} lengthSec={lengthSec} blocked={false} upgradeTo={upgradeTo} /> : <Skeleton className="h-14 w-full rounded-md" />}
+            {plan ? <RunCost plan={plan} lengthSec={lengthSec} /> : <Skeleton className="h-14 w-full rounded-md" />}
           </div>
           <Button variant="ghost" onClick={onCancel} disabled={busy}>Cancel</Button>
           <Button onClick={() => onStart({ segment, wanted, language, styleId }, frames[0] ?? null)} disabled={!plan} pending={busy}>

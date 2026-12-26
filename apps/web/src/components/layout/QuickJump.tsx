@@ -53,8 +53,9 @@ export function QuickJump() {
         <Search aria-hidden className="h-3.5 w-3.5" /> Go to
         <kbd className="rounded border border-border px-1 font-mono text-[10px]">Ctrl K</kbd>
       </button>
+      {/* A phone has the menu for this, and no room beside the plan, progress and notification buttons. */}
       <button type="button" onClick={() => setOpen(true)} aria-label="Go to a page or action"
-        className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11 md:hidden">
+        className="hidden h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 pointer-coarse:w-11 sm:inline-flex md:hidden">
         <Search aria-hidden className="h-4 w-4" />
       </button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Go to" className="max-w-lg">

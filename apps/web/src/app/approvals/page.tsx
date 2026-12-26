@@ -1094,6 +1094,7 @@ function ApprovalsQueue() {
       {mobileBar && current && (
         <MobileDecisionBar
           clip={current}
+          dest={currentDest}
           canEdit={canEdit}
           primaryLime={!approveArmed}
           busy={bulkBusy}

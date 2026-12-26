@@ -50,7 +50,7 @@ describe('Review surface: where a clip can post', () => {
 });
 
 describe('Review surface: what clipping a recording uses', () => {
-  const plan = { monthlyAnalysisHours: 5, maxRecordingHours: 2 };
+  const plan = { monthlyAnalysisHours: 5, maxRecordingHours: 2, maxRunHours: null };
   const base = { videoId: 'v1', title: 'Stream', alreadyCharged: false, plan, analysisSecondsUsed: 3600, clipsUsed: 3, clipLimit: 30 };
 
   it('shows the hours it uses and what is left', () => {

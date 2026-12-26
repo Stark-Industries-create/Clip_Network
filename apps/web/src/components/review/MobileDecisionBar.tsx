@@ -6,13 +6,15 @@ import { Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { warmEditor } from '@/components/clips/ClipPreviewActions';
 import { useAuth } from '@/components/providers/AuthProvider';
-import { primaryAction } from '@/components/review/review-ui';
+import { approveLabel, primaryAction } from '@/components/review/review-ui';
 import { RAIL_EDIT_ID } from '@/components/review/DecisionRail';
+import type { ClipDestinations } from '@/components/clips/ReviewCard';
 import type { ClipListItem } from '@/lib/saas-types';
 import { cn } from '@/lib/utils';
 
 export interface MobileDecisionBarProps {
   clip: ClipListItem;
+  dest: ClipDestinations | undefined;
   canEdit: boolean;
   /** False while an approve confirm is armed in select mode, so only one lime button shows. */
   primaryLime: boolean;
@@ -34,7 +36,7 @@ export interface MobileDecisionBarProps {
  * The page content needs `pb-24` below md so nothing sits under it.
  */
 export function MobileDecisionBar({
-  clip, canEdit, primaryLime, busy, fixing, editHref, onApprove, onReject, onFix, onBeforeNavigate, className,
+  clip, dest, canEdit, primaryLime, busy, fixing, editHref, onApprove, onReject, onFix, onBeforeNavigate, className,
 }: MobileDecisionBarProps) {
   const { token } = useAuth();
   const primary = primaryAction(clip, canEdit);
@@ -53,7 +55,7 @@ export function MobileDecisionBar({
         )}
         {primary === 'approve' && (
           <Button className="h-12 flex-1" variant={primaryLime ? 'default' : 'outline'} disabled={busy} aria-keyshortcuts="A" onClick={onApprove}>
-            Approve &amp; post
+            {approveLabel(dest)}
           </Button>
         )}
         {primary === 'fix' && (

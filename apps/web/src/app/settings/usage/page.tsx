@@ -9,6 +9,7 @@ import { PageStack, Section, StatStrip, type Stat } from '@/components/ui/sectio
 import { useAuth } from '@/components/providers/AuthProvider';
 import { apiRequest } from '@/lib/saas-types';
 import { Progress } from '@/components/ui/progress';
+import { PLANS_HREF } from '@/lib/upgrade';
 
 export default function SettingsUsagePage() {
   const { token, workspace, plans } = useAuth();
@@ -86,7 +87,7 @@ export default function SettingsUsagePage() {
       subtitle="What you have used this month against your plan."
       actions={
         <Button size="sm" variant={nearLimit ? 'default' : 'outline'} asChild>
-          <Link href="/settings/billing">Compare plans</Link>
+          <Link href={PLANS_HREF}>Compare plans</Link>
         </Button>
       }
     >

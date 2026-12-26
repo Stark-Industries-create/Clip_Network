@@ -76,10 +76,8 @@ export default function NewClipPage() {
       await refreshSession();
       notify('Clip created.', 'success');
       router.push(`/clips/${res.json.data.clip.id}`);
-    } else if (res.status === 402) {
-      notify('No clips left this month. Upgrade to make more.', 'error');
-      router.push('/settings/billing');
-    } else {
+    } else if (res.status !== 402) {
+      // A plan limit opens the plans over this page (components/PlanPicker.tsx), so what was filled in stays.
       notify(typeof res.json.error === 'string' ? res.json.error : 'Could not create the clip. Try again.', 'error');
     }
   }

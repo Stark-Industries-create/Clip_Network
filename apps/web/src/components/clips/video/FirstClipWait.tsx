@@ -12,7 +12,7 @@ import { clock } from '@/components/ReplayStart';
 import { timeLeftLabel, WAIT_STEPS, waitState } from '@/lib/wait-estimate';
 import { upgradeHref } from '@/lib/upgrade';
 import { cn } from '@/lib/utils';
-import type { ReplayStatus, Wait } from '@/lib/replay-page';
+import { nextLabel, type ReplayStatus, type Wait } from '@/lib/replay-page';
 import { beingMade } from '@/lib/video-flow';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -23,9 +23,11 @@ import { Thumbnail } from '@/components/ui/profile-photo';
  * left, and the moments found so far, playable from the original. A recording that waits for a person says what for,
  * with the one button that moves it on.
  */
-export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, alerts, onAskForAlerts, onStarted, onMore, moreBusy }: {
+export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, alerts, onAskForAlerts, onStarted, onMore, onNext, moreBusy }: {
   /** Makes the clips a plan's per-recording cap held back. */
   onMore: () => void;
+  /** Checks the next stretch of a long video. */
+  onNext: () => void;
   moreBusy: boolean;
   status: ReplayStatus;
   wait: Wait;
@@ -52,7 +54,7 @@ export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, 
     detectionStatus: video.detectionStatus,
     analysisProgress: video.analysisProgress,
     analysisElapsedSec: video.analysisElapsedSec == null ? null : video.analysisElapsedSec + Math.max(0, (Date.now() - loadedAt) / 1000),
-    durationSec: video.segment ? video.segment.endSec - video.segment.startSec : video.durationSec,
+    durationSec: (video.segment ? video.segment.endSec - video.segment.startSec : video.durationSec) / (video.parts?.total ?? 1),
     clips: status.clips,
   });
   // The estimate eases towards each new reading instead of jumping, and counts down a second at a time.
@@ -119,6 +121,9 @@ export function FirstClipWait({ status, wait: now, loadedAt, canMake, planTier, 
           ? <ClipRecordingConfirm videoId={video.id} creatorId={status.creator.id} onCancel={() => setConfirming(false)}
               onDone={async () => { await onStarted(); setConfirming(false); }} />
           : <Button size="lg" onClick={() => setConfirming(true)}>Find moments</Button>)}
+        {now.way === 'next' && canMake && video.nextStretch && (
+          <Button size="lg" pending={moreBusy} onClick={onNext}>{nextLabel(video.nextStretch)}</Button>
+        )}
         {now.way === 'new-video' && canMake && (
           <Button size="lg" asChild>
             {status.creator.platform === 'UPLOAD' ? <Link href="/sources?upload=1">Upload a video</Link> : <Link href="/clips/new">Clip another video</Link>}

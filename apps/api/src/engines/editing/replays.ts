@@ -36,6 +36,7 @@ import { buildSourceBundlePrefix, createPresignedS3Url, deleteObject, getS3Stora
 import { storageRefusal } from '../../services/storage-limit.js';
 import { MAX_UPLOAD_BYTES } from './render-clip.js';
 import { clipsAllowedThisRun, MORE_MOMENTS_HOLD, MORE_REQUESTED_HOLD, readTranscript, UPLOAD_PLATFORM, waitsForRequest } from './source-automation.js';
+import { checkedSpans, coveredSec, MIN_REST_SEC, parseRunParts, partsOf, uncheckedStretches } from './run-parts.js';
 import { chapterList } from '../discovery/topic-segments.js';
 
 /** Longest uploaded file accepted, in seconds (the size limit usually comes first). */
@@ -142,11 +143,11 @@ export function formatLength(sec: number) {
  */
 export function planForReplay(input: {
   durationSec: number; segment: Segment | null;
-  plan: { monthlyAnalysisHours: number; maxRecordingHours: number };
+  plan: { monthlyAnalysisHours: number; maxRecordingHours: number; maxRunHours: number | null };
   analysisSecondsUsed: number; clipsUsed: number; clipLimit: number; alreadyCharged: boolean;
 }): { estimate: ClipEstimate; maxSegmentSec: number; segment: Segment | null; suggestedSegment: Segment | null; error: string | null; secondsLeft: number } {
   const remainingSec = Math.max(0, input.plan.monthlyAnalysisHours * 3600 - input.analysisSecondsUsed);
-  const maxSegmentSec = Math.floor(Math.min(input.plan.maxRecordingHours * 3600, input.alreadyCharged ? Infinity : remainingSec));
+  const maxSegmentSec = Math.floor(Math.min(input.plan.maxRecordingHours * 3600, (input.plan.maxRunHours ?? Infinity) * 3600, input.alreadyCharged ? Infinity : remainingSec));
   const known = input.durationSec > 0;
   let error: string | null = null;
   let segment: Segment | null = null;
@@ -176,6 +177,7 @@ function runPlanView(planned: ReturnType<typeof planForReplay>, planTier: string
   return {
     maxSegmentSec: planned.maxSegmentSec, suggestedSegment: planned.suggestedSegment, verdict: planned.estimate.verdict,
     message: planned.estimate.message, clipsLeft: planned.estimate.clipsLeft,
+    monthlyHours: planned.estimate.monthlyHours,
     // The length of the chosen part comes off this, unless this month already counted the recording.
     secondsLeft: planned.secondsLeft, alreadyCharged: planned.estimate.alreadyCharged,
     // A pasted replay makes its clips straight away (no moments-first step), each counting toward the month.
@@ -204,6 +206,24 @@ export function parseDraftMoments(json: string | null): { startSec: number; endS
   } catch {
     return [];
   }
+}
+
+/** The first stretch of a finished recording that nobody checked yet; null while it is being checked, or when there is none. */
+export function nextStretch(video: Parameters<typeof checkedSpans>[0] & { detectionStatus: string; planHold: string | null; liveClipping?: boolean }) {
+  // Held back by a limit: it goes on by itself once there is room.
+  const over = ['PROCESSING', 'CLIPPED', 'MOMENTS_READY', 'SKIPPED'].includes(video.detectionStatus) && (!video.planHold || video.planHold === MORE_MOMENTS_HOLD);
+  const done = checkedSpans(video);
+  return over && done.length && !video.liveClipping ? uncheckedStretches(video.durationSec, done)[0] ?? null : null;
+}
+
+/** Which part of a long recording is being checked, for its page: null when it is checked in one go. */
+export function partProgress(video: { partsJson: string | null; durationSec: number; segmentStartSec: number | null; segmentEndSec: number | null }) {
+  if (!video.partsJson) return null;
+  const range = video.segmentStartSec != null && video.segmentEndSec != null
+    ? { startSec: video.segmentStartSec, endSec: video.segmentEndSec } : { startSec: 0, endSec: video.durationSec };
+  const parts = partsOf(range);
+  const { done } = parseRunParts(video.partsJson);
+  return parts.length > 1 ? { done: parts.filter((part) => coveredSec(part, done) * 2 >= part.endSec - part.startSec).length, total: parts.length } : null;
 }
 
 const LINK_HELP = 'Paste a link to one replay, for example twitch.tv/videos/123456789, youtube.com/watch?v=… or kick.com/name/videos/….';
@@ -692,6 +712,42 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
   });
 
   /**
+   * Checks the next stretch nobody checked yet: on Free the next hour, on other plans the rest of it. It uses hours like
+   * any video; the clips already made stay.
+   */
+  app.post('/api/v1/replays/:videoId/next', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'MEMBER');
+    if (!ctx) return;
+    const { videoId } = request.params as { videoId: string };
+    const workspace = await ensureCurrentBillingPeriod(prisma, ctx.workspaceId);
+    const video = await prisma.channelVideo.findFirst({ where: { id: videoId, workspaceId: ctx.workspaceId } });
+    if (!video || !workspace) return reply.status(404).send({ success: false, error: 'That recording no longer exists.' });
+    const done = checkedSpans(video);
+    const next = nextStretch(video);
+    if (!next) return reply.status(409).send({ success: false, error: 'Every part of this recording is checked already, or it is still being checked.' });
+    const planned = planForReplay({
+      durationSec: next.endSec - next.startSec, segment: null, plan: planFor(workspace), analysisSecondsUsed: workspace.analysisSecondsUsed,
+      clipsUsed: workspace.clipsUsedThisPeriod, clipLimit: workspace.monthlyClipLimit, alreadyCharged: false,
+    });
+    if (planned.maxSegmentSec < Math.min(MIN_REST_SEC, next.endSec - next.startSec) || planned.estimate.clipsLeft <= 0) {
+      return reply.status(402).send({ success: false, errorCode: 'PLAN_LIMIT_REACHED',
+        error: planned.estimate.clipsLeft <= 0 ? `This month's ${workspace.monthlyClipLimit} clips are used up.` : 'This month\'s video time is used up.' });
+    }
+    const segment = { startSec: next.startSec, endSec: Math.min(next.endSec, next.startSec + planned.maxSegmentSec) };
+    const queued = await prisma.channelVideo.updateMany({
+      where: { id: video.id, detectionStatus: video.detectionStatus, partsJson: video.partsJson },
+      data: {
+        partsJson: JSON.stringify(video.partsJson ? parseRunParts(video.partsJson) : { paid: done, done }), segmentStartSec: segment.startSec, segmentEndSec: segment.endSec,
+        clipJobId: null, detectionStatus: 'DETECTED', planHold: null, automationError: null, nextAutomationAttemptAt: null,
+        requestedAt: new Date(), readyAt: new Date(), analysisStartedAt: null, analysisProgress: null, automationFailures: 0,
+      },
+    });
+    if (!queued.count) return reply.status(409).send({ success: false, error: 'This recording changed just now. Try again.' });
+    await logAudit('NEXT_PART_REQUESTED', 'ChannelVideo', videoId, { segment }, ctx.workspaceId, ctx.userId);
+    return reply.status(202).send({ success: true, data: { videoId, segment } });
+  });
+
+  /**
    * "Ask for more": new clips from a recording whose clips are ready, picked for what the creator asks now ("find the
    * ten funniest moments", or a kind of moment). The transcript is kept, so this costs no new analysis hours; moments
    * already clipped are skipped, and each new clip counts against the month's clips as usual.
@@ -748,6 +804,13 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
     }
   });
 
+  async function nextForPage(video: Parameters<typeof nextStretch>[0] & { workspaceId: string }) {
+    const next = nextStretch(video);
+    if (!next) return null;
+    const plan = planFor(await prisma.workspace.findUnique({ where: { id: video.workspaceId }, select: { planTier: true, subscriptionStatus: true, createdAt: true } }));
+    return { ...next, runSec: Math.min(plan.maxRecordingHours, plan.maxRunHours ?? Infinity) * 3600 };
+  }
+
   app.get('/api/v1/replays/:videoId', async (request, reply) => {
     const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
     if (!ctx) return;
@@ -787,6 +850,7 @@ export function registerReplayRoutes(app: FastifyInstance, prisma: PrismaClient,
             ? Math.max(0, Math.round((Date.now() - video.analysisStartedAt.getTime()) / 1000)) : null,
           waitsForRequest: waitsForRequest(video),
           planHold: video.planHold, detectedAt: video.detectedAt, firstClipReadyAt: video.firstClipReadyAt,
+          parts: partProgress(video), nextStretch: await nextForPage(video),
           // Clipped while live: how far into the stream the live windows have looked, in seconds.
           liveClipping: video.liveClipping, liveCoveredSec: video.liveCoveredSec,
           segment: video.segmentStartSec != null && video.segmentEndSec != null ? { startSec: video.segmentStartSec, endSec: video.segmentEndSec } : null,

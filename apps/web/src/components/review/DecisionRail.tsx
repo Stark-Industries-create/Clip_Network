@@ -16,7 +16,7 @@ import { apiRequest, type ClipListItem } from '@/lib/saas-types';
 import { clock, grade, headlines, scoreTone } from '@/lib/clip-scores';
 import { ratioLabel } from '@/lib/formats';
 import { cn } from '@/lib/utils';
-import { primaryAction, problemLines } from './review-ui';
+import { approveLabel, primaryAction, problemLines } from './review-ui';
 
 export { primaryAction, problemLines } from './review-ui';
 
@@ -279,7 +279,7 @@ export function DecisionRail({
           {primary === 'approve' && (
             <Button className="h-14 w-full justify-between text-base" variant={primaryLime ? 'default' : 'outline'} disabled={busy}
               aria-keyshortcuts="A" onClick={onApprove}>
-              Approve &amp; post <Kbd>A</Kbd>
+              {approveLabel(dest)} <Kbd>A</Kbd>
             </Button>
           )}
           {primary === 'fix' && (

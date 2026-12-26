@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const apiRequest = vi.fn();
 vi.mock('./saas-types', () => ({ apiRequest: (...args: unknown[]) => apiRequest(...args) }));
-const { forgetReplay, readReplay } = await import('./replay-preview');
+const { forgetReplay, limitSpent, readReplay } = await import('./replay-preview');
 
 describe('Reading a pasted video ahead of time', () => {
   beforeEach(() => { forgetReplay(); apiRequest.mockReset(); });
@@ -24,5 +24,13 @@ describe('Reading a pasted video ahead of time', () => {
     forgetReplay();
     await readReplay('https://youtu.be/bbbbbbbbbbb', 't');
     expect(apiRequest).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('limitSpent', () => {
+  it('stops a run only when nothing of it fits, whatever the length of the video', () => {
+    expect(limitSpent({ clipsLeft: 4, maxSegmentSec: 0 })).toBe('time');
+    expect(limitSpent({ clipsLeft: 0, maxSegmentSec: 3600 })).toBe('clips');
+    expect(limitSpent({ clipsLeft: 1, maxSegmentSec: 600 })).toBeNull();
   });
 });

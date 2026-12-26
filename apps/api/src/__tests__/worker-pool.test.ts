@@ -10,6 +10,7 @@ import { prismaClientFor } from '../db.js';
 import type { S3StorageConfig } from '../integrations/storage.js';
 import type { AnalysisOutcome } from '../engines/editing/recording-analysis.js';
 import { analyzeSource, releaseRunningAnalyses, sharedAnalysis } from '../engines/editing/source-automation.js';
+import { LONGEST_PART_SEC } from '../engines/editing/run-parts.js';
 import { resumePlanHolds } from '../engines/distribution/pipeline.js';
 import { ASKED_IN_A_ROW, nextTask, parseWorkerQueues, releaseTask, resetAskedTurns, startWorkerPool, WORKER_QUEUES } from '../services/worker-pool.js';
 import { SAAS_PLANS } from '@clip-network/shared';
@@ -204,7 +205,7 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     const analyzer = vi.fn(async (): Promise<AnalysisOutcome> => { stored = true; return { status: 'READY', cost: cost as never }; });
 
     expect(await analyzeSource(prisma, source.id, storage, analyzer)).toBe(true);
-    expect(analyzer).toHaveBeenCalledWith(expect.objectContaining({ platform: 'YOUTUBE', maxRecordingSec: 12 * 3600 }), storage, expect.any(String));
+    expect(analyzer).toHaveBeenCalledWith(expect.objectContaining({ platform: 'YOUTUBE', maxRecordingSec: LONGEST_PART_SEC }), storage, expect.any(String));
     const clips = await prisma.clipJob.findMany({ where: { sourceVideoId: source.id } });
     expect(clips).toHaveLength(1);
     expect(clips[0]).toMatchObject({ sourceSectionUrl: source.videoUrl, sourceOffsetSec: 95, startSec: 96.15, executionStatus: 'QUEUED' });
@@ -375,6 +376,8 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     await analyzeSource(prisma, source.id, storage, analyzer);
     expect(await prisma.clipJob.count({ where: { sourceVideoId: source.id } })).toBe(2);
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({ detectionStatus: 'PROCESSING', planHold: null });
+    // Its length was charged by the first run only.
+    expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).analysisSecondsUsed).toBe(1300);
     expect((await prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } })).clipsUsedThisPeriod).toBe(11);
   });
 
@@ -383,10 +386,10 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     const long = await youtubeSource('FREE');
     const tooLong = vi.fn(async (): Promise<AnalysisOutcome> => ({ status: 'TOO_LONG', durationSec: 3 * 3600 }));
     await analyzeSource(prisma, long.source.id, storage, tooLong);
-    // No chat was captured, so the first 2 hours (the Free plan's limit) are clipped on the next pass.
+    // No chat was captured, so the first hour (what Free clips at a time) is clipped on the next pass.
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: long.source.id } })).toMatchObject({
-      planHold: null, segmentStartSec: 0, segmentEndSec: 2 * 3600,
-      automationError: 'This 3.0-hour recording is longer than the plan allows (2 hours), so its busiest 2.0 hours are clipped. Upgrade to clip longer recordings.',
+      planHold: null, segmentStartSec: 0, segmentEndSec: 3600,
+      automationError: 'This recording is 3.0 hours long. Your plan clips an hour at a time, so its busiest part comes first.',
     });
 
     const spent = await youtubeSource('FREE');

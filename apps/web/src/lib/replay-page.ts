@@ -19,6 +19,10 @@ export interface ReplayStatus {
     /** Nothing happens until someone asks: the creator's automatic clipping is off. */
     waitsForRequest?: boolean;
     segment: { startSec: number; endSec: number } | null;
+    /** A long recording is checked about an hour at a time: how many of its parts are done. */
+    parts?: { done: number; total: number } | null;
+    /** The next stretch nobody checked yet, when it is up to a person to go on; `runSec` is how much one press checks. */
+    nextStretch?: { startSec: number; endSec: number; runSec: number } | null;
     /** Clipped while the broadcast is live, and how far into the stream that has looked (seconds). */
     liveClipping?: boolean; liveCoveredSec?: number;
   };
@@ -69,7 +73,7 @@ export interface Wait {
   /** Nothing happens until a person does something. */
   stuck: boolean;
   /** What that something is. */
-  way: 'upgrade' | 'find' | 'more' | 'new-video' | null;
+  way: 'upgrade' | 'find' | 'more' | 'next' | 'new-video' | null;
   /** Follows the three steps; a live broadcast, an import or a retry is told in its own sentence instead. */
   steps: boolean;
 }
@@ -98,6 +102,7 @@ export function waitFor(status: ReplayStatus): Wait {
     if (stillUploading(status)) return stuck('The upload has not finished. If you closed the page that was sending it, upload the video again.', 'new-video');
     if (!video.automationError) return stuck('Nobody has asked for clips from this recording yet.', 'find');
     const skipped = video.automationError.startsWith('Skipped.');
+    if (!skipped && video.nextStretch) return stuck('No moment strong enough to clip was found in the part that was checked.', 'next');
     // Without its file an upload cannot be searched again; a recording on a platform can.
     return skipped ? stuck('You skipped this recording.', 'find')
       : stuck(friendlyError(video.automationError, 'This recording is on hold.'), uploaded ? 'new-video' : 'find');
@@ -117,7 +122,7 @@ export function waitFor(status: ReplayStatus): Wait {
       : friendlyError(video.automationError, 'No clips could be made from this recording.'), 'new-video');
   }
   if (status.draftMoments.length) return going(`${count(status.draftMoments.length, 'moment')} found. Checking their exact edges, then making the clips`, true);
-  if (video.analysisProgress != null) return going('Finding the best moments', true);
+  if (video.analysisProgress != null) return going(video.parts ? `Finding the best moments, part ${video.parts.done + 1} of ${video.parts.total}` : 'Finding the best moments', true);
   if (video.automationError) return going(friendlyError(video.automationError, 'Hit a problem. Trying again automatically.'));
   return going('Your video is next in line', true);
 }
@@ -130,6 +135,9 @@ export function moreComing(status: ReplayStatus): string | null {
     return video.liveCoveredSec ? `Clipping live. Watched up to ${streamTime(video.liveCoveredSec)}.` : 'Clipping live. More clips arrive as the stream goes on.';
   }
   if (video.detectionStatus === 'FINALIZING') return 'The broadcast ended. The last clips come once its replay is up.';
+  if (video.parts && video.detectionStatus === 'DETECTED' && video.planHold !== 'MORE_REQUESTED') {
+    return `Checking part ${Math.min(video.parts.done + 1, video.parts.total)} of ${video.parts.total}. More clips arrive as it goes.`;
+  }
   if (video.planHold === 'MORE_REQUESTED' || video.detectionStatus === 'DETECTED') return 'Finding more clips in this recording.';
   return null;
 }
@@ -161,7 +169,13 @@ export function barHasMain(clip: VideoClip, at: { canReview: boolean; canSchedul
   }
 }
 
-export type Offer = 'more' | 'pick' | 'upgrade' | 'watch' | 'another';
+/** The button that checks the next stretch: "Clip the next hour", or "Clip the rest" when one press finishes it. */
+export function nextLabel(next: { startSec: number; endSec: number; runSec: number }) {
+  if (next.endSec - next.startSec <= next.runSec) return 'Clip the rest';
+  return next.runSec === 3600 ? 'Clip the next hour' : `Clip the next ${Math.round(next.runSec / 3600)} hours`;
+}
+
+export type Offer = 'more' | 'pick' | 'next' | 'upgrade' | 'watch' | 'another';
 
 /**
  * What this recording still offers besides its clips, the most useful first. The first one is the main action of the
@@ -171,6 +185,7 @@ export function offersOf(status: ReplayStatus, canMake: boolean): Offer[] {
   const offers: Offer[] = [];
   if (canMake && status.video.planHold === 'MORE_MOMENTS') offers.push('more');
   if (canMake && status.momentsCount) offers.push('pick');
+  if (canMake && status.video.nextStretch) offers.push('next');
   if (limitHold(status.video.planHold)) offers.push('upgrade');
   if (canMake && !status.creator.watchNewRecordings && status.creator.platform !== 'UPLOAD') offers.push('watch');
   return offers.length || !canMake ? offers : ['another'];

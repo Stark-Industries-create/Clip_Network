@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { friendlyError } from '@/lib/humanize';
 import { Button } from '@/components/ui/button';
 import { recordingHref } from '@/lib/recording-link';
+import { PLANS_HREF } from '@/lib/upgrade';
 
 type Stage = 'WAITING_FOR_STREAM' | 'CLIPPING_LIVE' | 'QUEUED' | 'FINDING_MOMENTS' | 'RETRYING' | 'RENDERING' | 'HELD_BY_PLAN' | 'PAUSED';
 export type PipelineItem = {
@@ -237,7 +238,7 @@ function ItemRow({ item, workerOnline, reviewLink, shared }: {
         </div>
         <p className={cn('mt-1 text-xs', item.stage === 'HELD_BY_PLAN' ? 'text-warning' : 'text-muted-foreground')}>
           {says === shared ? 'Waiting to try again.' : says}
-          {item.stage === 'HELD_BY_PLAN' && <> <Link href="/settings/billing" className="underline">Upgrade</Link></>}
+          {item.stage === 'HELD_BY_PLAN' && <> <Link href={PLANS_HREF} className="underline">Upgrade</Link></>}
         </p>
         {/* The steps show only while something moves along them. */}
         {item.stage !== 'HELD_BY_PLAN' && item.stage !== 'PAUSED' && item.stage !== 'RETRYING' && <Steps stage={item.stage} moving={workerOnline} />}
@@ -360,7 +361,7 @@ export function PipelineList({ className, reviewLinks, hideHint }: {
         <div className="flex flex-wrap items-center gap-1">
           {!hideHint && working.length > 0 && <NotifyOptIn />}
           {(working.length > 0 || status.paused) && <QueueControls paused={Boolean(status.paused)} canClear={working.length > 0 || pausedItems.length > 0} />}
-          {!working.length && <Button variant="outline" asChild><Link href="/settings/billing">Upgrade</Link></Button>}
+          {!working.length && <Button variant="outline" asChild><Link href={PLANS_HREF}>Upgrade</Link></Button>}
         </div>
       </div>
       {!status.workerOnline && working.length > 0 && (
