@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
+import { SAAS_PLANS } from '@clip-network/shared';
 import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
 
@@ -136,14 +137,15 @@ describe('Queue controls and plan limits', () => {
   });
 
   it('lets only one of several parallel adds take the plan\'s last creator place', async () => {
-    // Free allows 2 creators; one is already there.
+    // One creator is already there: the adds that fit get a place, the four beyond them do not.
+    const free = SAAS_PLANS.FREE.maxCreators - 1;
     await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'FREE' } });
-    const adds = await Promise.all(Array.from({ length: 5 }, (_, i) => app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
+    const adds = await Promise.all(Array.from({ length: free + 4 }, (_, i) => app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
       handle: `racer${i}`, displayName: `Racer ${i}`, platform: 'TWITCH', channelUrl: `https://www.twitch.tv/racer${i}`,
     } })));
-    expect(adds.filter(res => res.statusCode === 201 || res.statusCode === 200)).toHaveLength(1);
+    expect(adds.filter(res => res.statusCode === 201 || res.statusCode === 200)).toHaveLength(free);
     expect(adds.filter(res => res.statusCode === 402)).toHaveLength(4);
-    expect(await prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' } } })).toBe(2);
+    expect(await prisma.creatorAccount.count({ where: { workspaceId, platform: { not: 'UPLOAD' } } })).toBe(free + 1);
   });
 
   it('clips the plan\'s longest stretch of a recording that is too long, instead of holding it', async () => {

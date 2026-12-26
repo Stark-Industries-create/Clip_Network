@@ -41,6 +41,8 @@ describe('Clip editor data and drafts', () => {
     } });
     owner = { authorization: `Bearer ${reg.json().data.token}` };
     workspaceId = reg.json().data.workspace.id;
+    // Every style, not only the Free ones.
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'STARTER' } });
     const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
       handle: 'editme', displayName: 'Edit Me', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/editme',
     } });

@@ -284,7 +284,7 @@ describe('Plan-tier queue priority and per-kind job caps', () => {
       const creator = await prisma.creatorAccount.create({ data: { workspaceId: ws.id, handle: `h-${planTier}-${Math.random()}`, displayName: 'NASA',
         platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@NASA' } });
       const source = await prisma.channelVideo.create({ data: { workspaceId: ws.id, creatorId: creator.id, externalVideoId: `v-${planTier}`,
-        title: 'Live', videoUrl: `https://www.youtube.com/watch?v=v-${planTier}`, durationSec: 0, detectionStatus: 'DETECTED' } });
+        title: 'Live', videoUrl: `https://www.youtube.com/watch?v=v-${planTier}`, durationSec: 0, detectionStatus: 'DETECTED', detectionSource: 'PASTED_REPLAY' } });
       const cues = [{ startSec: 10, endSec: 30, text: 'Well, this matters because the whole result depends on it.' }];
       const highlight = { startSec: 10, endSec: 30, transcript: cues[0]!.text, rank: 30, contentType: 'CONVERSATION',
         cues: cues.map((c) => ({ ...c, startSec: c.startSec - 10, endSec: c.endSec - 10 })) };

@@ -213,6 +213,8 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
   });
 
   it('6. Core Engine: tags creator, links accounts, ingests clip with lifecycle logs, enforces compliance & approval gate', async () => {
+    // Two connected accounts and posting by itself start with Starter; test 8 goes back to Free.
+    await prisma.workspace.update({ where: { id: tenantAWorkspaceId }, data: { planTier: 'STARTER' } });
     const creator = await app.inject({
       method: 'POST',
       url: '/api/v1/creators',
@@ -403,6 +405,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
   });
 
   it('8. Enforces server-side monthly clip quota (402) and upgrades via HMAC-signed billing webhook', async () => {
+    await prisma.workspace.update({ where: { id: tenantAWorkspaceId }, data: { planTier: 'FREE' } });
     // Set Tenant A usage to limit (10/10)
     await prisma.workspace.update({
       where: { id: tenantAWorkspaceId },
@@ -613,7 +616,9 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       S3_ENDPOINT: 'https://storage.example', S3_BUCKET: 'media', S3_ACCESS_KEY_ID: 'fixture',
       S3_SECRET_ACCESS_KEY: 'fixture',
     })) vi.stubEnv(key, value);
-    // Auto-publish is a per-workspace opt-in, changed by an admin through the API.
+    // Auto-publish is a per-workspace opt-in, changed by an admin through the API. It starts with Starter.
+    const { planTier, subscriptionStatus } = await prisma.workspace.findUniqueOrThrow({ where: { id: tenantAWorkspaceId } });
+    await prisma.workspace.update({ where: { id: tenantAWorkspaceId }, data: { planTier: 'STARTER', subscriptionStatus: 'ACTIVE' } });
     const optIn = await app.inject({ method: 'PATCH', url: '/api/v1/workspace/automation',
       headers: { authorization: `Bearer ${tenantAToken}` }, payload: { autoPublishEnabled: true, autoApproveAfterHours: 0 } });
     expect(optIn.statusCode).toBe(200);
@@ -700,7 +705,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
       fetchFixture.mockRestore();
       vi.unstubAllEnvs();
       await prisma.workspace.update({
-        where: { id: tenantAWorkspaceId }, data: { monthlyClipLimit: initialWorkspace.monthlyClipLimit, autoPublishEnabled: false },
+        where: { id: tenantAWorkspaceId }, data: { monthlyClipLimit: initialWorkspace.monthlyClipLimit, autoPublishEnabled: false, planTier, subscriptionStatus },
       });
       for (const account of accounts) {
         const { autoPublishApproved, encryptedToken, integrationMode, platform } = account;
@@ -1433,6 +1438,7 @@ describe('Clip Network Commercial SaaS — End-to-End Integration Suite', () => 
     } });
     const headers = { authorization: `Bearer ${reg.json().data.token}` };
     const workspaceId = reg.json().data.workspace.id as string;
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'STARTER' } });
     const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers, payload: {
       handle: 'avi', displayName: 'Avi', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/avi',
     } });

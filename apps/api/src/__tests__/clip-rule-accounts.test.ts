@@ -35,6 +35,8 @@ describe('Where an approval sends a clip, told before it is approved', () => {
       name: 'Ruler', email: 'owner@rule-accounts.test', password: 'Password123', workspaceName: 'Rule Studio', termsAccepted: true,
     } });
     owner = { authorization: `Bearer ${reg.json().data.token}`, 'x-workspace-id': reg.json().data.workspace.id };
+    // Two connected accounts: more than Free has.
+    await prisma.workspace.update({ where: { id: reg.json().data.workspace.id }, data: { planTier: 'STARTER' } });
     creatorId = (await app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
       handle: 'ruler', displayName: 'Ruler', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/ruler',
     } })).json().data.id;

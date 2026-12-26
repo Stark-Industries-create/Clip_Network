@@ -226,6 +226,8 @@ describe('Editing styles API', () => {
     } });
     owner = { authorization: `Bearer ${reg.json().data.token}` };
     workspaceId = reg.json().data.workspace.id;
+    // Own styles and every built-in one: more than Free has.
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'STARTER' } });
     const creator = await app.inject({ method: 'POST', url: '/api/v1/creators', headers: owner, payload: {
       handle: 'launcher', displayName: 'Launcher', platform: 'TWITCH', channelUrl: 'https://www.twitch.tv/launcher',
     } });

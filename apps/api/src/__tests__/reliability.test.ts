@@ -311,7 +311,7 @@ describe('Publishing recovery, render attempts and clip quota refunds', () => {
 
   it('measures autopilot review windows from when the render completed, not the last edit', async () => {
     const { ws, creator } = await workspace();
-    await prisma.workspace.update({ where: { id: ws.id }, data: { autoApproveAfterHours: 2 } });
+    await prisma.workspace.update({ where: { id: ws.id }, data: { autoApproveAfterHours: 2, planTier: 'STARTER' } });
     const ready = { workspaceId: ws.id, creatorId: creator.id, executionStatus: 'COMPLETED', outputMp4Path: 'clip.mp4', ...clipFields };
     const doneLongAgo = await prisma.clipJob.create({ data: { ...ready, completedAt: new Date(Date.now() - 3 * 3_600_000) } });
     const justDone = await prisma.clipJob.create({ data: { ...ready, completedAt: new Date() } });

@@ -345,6 +345,8 @@ describe('Worker pool, plan limits and caption-first clips', () => {
 
   it('holds the rest of a recording when the clip limit runs out partway, and clips it after an upgrade', async () => {
     const { workspace, source } = await youtubeSource('FREE');
+    // Pasted by hand: Free makes the clips of such a video itself, and leaves those found on a channel as moments.
+    await prisma.channelVideo.update({ where: { id: source.id }, data: { detectionSource: 'PASTED_REPLAY' } });
     await prisma.workspace.update({ where: { id: workspace.id }, data: { monthlyClipLimit: 10, clipsUsedThisPeriod: 9 } });
     const cues = [
       { startSec: 10, endSec: 30, text: 'Well, this matters because the whole result depends on it.' },
@@ -388,17 +390,17 @@ describe('Worker pool, plan limits and caption-first clips', () => {
     });
 
     const spent = await youtubeSource('FREE');
-    await prisma.workspace.update({ where: { id: spent.workspace.id }, data: { analysisSecondsUsed: 5 * 3600 } });
+    await prisma.workspace.update({ where: { id: spent.workspace.id }, data: { analysisSecondsUsed: 2 * 3600 } });
     const never = vi.fn();
     await analyzeSource(prisma, spent.source.id, storage, never);
     expect(never).not.toHaveBeenCalled();
     expect(await prisma.channelVideo.findUniqueOrThrow({ where: { id: spent.source.id } })).toMatchObject({
       detectionStatus: 'SKIPPED', planHold: 'ANALYSIS_HOURS',
-      automationError: "This plan's 5 hours of recording analysis are used up for this month. Upgrade to continue.",
+      automationError: "This plan's 2 hours of recording analysis are used up for this month. Upgrade to continue.",
     });
 
     // With the month's clips used up, nothing is analyzed (and no analysis hours are charged) until there is room.
-    const full = await youtubeSource('FREE');
+    const full = await youtubeSource('STARTER');
     await prisma.workspace.update({ where: { id: full.workspace.id }, data: { clipsUsedThisPeriod: 10, monthlyClipLimit: 10 } });
     const notCalled = vi.fn();
     await analyzeSource(prisma, full.source.id, storage, notCalled);

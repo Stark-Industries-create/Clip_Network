@@ -341,6 +341,8 @@ describe('Next-stream retention: first run through the API', () => {
   });
 
   it('keeps the style picked for one run on that recording, and refuses styles it does not offer', async () => {
+    // A style Free does not have.
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'STARTER' } });
     const url = 'https://www.twitch.tv/videos/1111111111';
     const missing = await app.inject({ method: 'POST', url: '/api/v1/replays', headers: owner,
       payload: { url, rightsConfirmed: true, style: { editingStyleId: 'missing-style' } } });
@@ -354,6 +356,7 @@ describe('Next-stream retention: first run through the API', () => {
     expect(res.statusCode).toBe(202);
     const video = await prisma.channelVideo.findUniqueOrThrow({ where: { id: res.json().data.videoId } });
     expect(JSON.parse(video.runStyleJson!)).toEqual({ editingStyleId: 'builtin:studio-context', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL', enableSfx: false });
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { planTier: 'FREE' } });
   });
 
   it('offers read-only sample projects from the demo workspace, and nothing else', async () => {
