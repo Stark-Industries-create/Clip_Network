@@ -89,7 +89,7 @@ export function isTemporaryRenderFailure(error: unknown) {
   return error instanceof Error && (error.message === 'fetch failed' || error.name === 'TimeoutError' || error.name === 'AbortError');
 }
 
-const TELLING = /error|fail|denied|forbidden|invalid|unable|cannot|no space|not found|unavailable|refused|timed out/i;
+const TELLING = /error|fail|denied|forbidden|invalid|unable|cannot|no space|not found|unavailable|refused|timed out|matches no streams/i;
 /** Printed by healthy renders too, so never the reason. */
 const NOISE = /^Fontconfig error/i;
 const MAX_SUMMARY = 160;

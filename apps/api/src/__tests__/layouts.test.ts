@@ -155,5 +155,18 @@ describe('Layouts', () => {
       const [notRed, , blue] = colourAt(2.1);
       expect(blue).toBeGreaterThan(notRed!);
     }, 120_000);
+
+    it('keeps the length of a source whose picture changes once a second', async () => {
+      // A still picture or a slow screen share: FFmpeg 5.1 held the last picture until the source's next one.
+      const slow = join(directory, 'slow.mp4');
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=1:duration=12',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12', '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', slow]);
+      const render = (name: string, segments: { startSec: number; endSec: number }[]) => renderVerticalShortWithSfx({
+        sourceVideoPath: slow, outputMp4Path: join(directory, name), segments,
+        cues: [], layout: 'CENTER_CROP_9_16', captionStyle: 'HIGH_ENERGY', enableSfx: false,
+      });
+      expect(Math.abs((await render('slow-one.mp4', [{ startSec: 1, endSec: 4.09 }])).durationSec - 3.09)).toBeLessThan(0.1);
+      expect(Math.abs((await render('slow-two.mp4', [{ startSec: 1, endSec: 3.09 }, { startSec: 6, endSec: 8.09 }])).durationSec - 4.18)).toBeLessThan(0.1);
+    }, 120_000);
   });
 });

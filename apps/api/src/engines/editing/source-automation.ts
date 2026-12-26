@@ -856,9 +856,10 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
   if (!claimed.count) return false;
   const current = { id: source.id, clipJobId: null, detectionStatus: 'DETECTED', analysisStartedAt: claimedAt };
   const priorFailures = source.automationFailures ?? 0;
-  if (priorFailures >= analysisMaxFailures()) {
-    // Only an attempt that never finished leaves the counter this high (a normal failure stops the recording
-    // itself at the limit), so the last tries crashed or were killed. Stop instead of taking the worker down again.
+  if (priorFailures >= analysisMaxFailures() && source.analysisStartedAt) {
+    // Every normal ending clears analysisStartedAt, so one still set here means the last attempt never finished: it
+    // crashed or was killed. Stop instead of taking the worker down again. The counter alone does not say that: a
+    // recording the platform did not return counts there too, and gets UNREACHABLE_MAX_TRIES tries and its own reason.
     await prisma.channelVideo.updateMany({ where: current, data: {
       analysisStartedAt: null, detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationFailures: priorFailures,
       automationError: `Analysis stopped responding. Stopped after ${priorFailures} tries. Use "Find moments" to try again.`,
@@ -976,14 +977,15 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
           return true;
         }
         if (outcome.unreachable) {
-          // The platform keeps returning no recording: stop after about an hour instead of checking forever.
+          // The platform keeps returning no recording: stop after a few tries instead of checking forever. Each wait is
+          // twice the last, about five hours in all, so an hour of trouble at the platform does not end the recording.
           const misses = priorFailures + 1;
           if (misses >= UNREACHABLE_MAX_TRIES) {
             await release({ detectionStatus: 'SKIPPED', nextAutomationAttemptAt: null, automationFailures: misses,
               automationError: 'The platform did not return this recording to our server (removed, private, or access refused). Use "Find moments" to try again.' });
             return true;
           }
-          await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationFailures: misses, automationError: outcome.reason });
+          await release({ nextAutomationAttemptAt: new Date(Date.now() + analysisRetryDelayMs(misses)), automationFailures: misses, automationError: outcome.reason });
           return true;
         }
         await release({ nextAutomationAttemptAt: new Date(Date.now() + 10 * 60_000), automationError: outcome.reason });
@@ -1712,7 +1714,7 @@ export async function cancelClip(prisma: PrismaClient, clip: ClipJob, actor: str
   });
 }
 
-/** Tries (10 minutes apart) before a recording the platform never returns is given up on. */
+/** Tries (analysisRetryDelayMs apart) before a recording the platform never returns is given up on. */
 export const UNREACHABLE_MAX_TRIES = 6;
 
 /**

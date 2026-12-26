@@ -166,8 +166,10 @@ describe('Admin job dashboard', () => {
     expect(await find(finalizing.id)).toMatchObject({ state: 'HELD', canCancel: false });
     expect((await find(checkedLive.id)).state).toBe('RETRYING');
 
+    // Given up after five tries: trying again starts the count afresh, or the worker would stop it at once.
+    await prisma.channelVideo.update({ where: { id: failed.id }, data: { automationFailures: 5 } });
     expect((await act('ANALYSIS', failed.id, 'retry')).statusCode).toBe(200);
-    expect(await prisma.channelVideo.findUnique({ where: { id: failed.id } })).toMatchObject({ detectionStatus: 'DETECTED', automationError: null });
+    expect(await prisma.channelVideo.findUnique({ where: { id: failed.id } })).toMatchObject({ detectionStatus: 'DETECTED', automationError: null, automationFailures: 0 });
     expect((await act('ANALYSIS', waiting.id, 'cancel')).statusCode).toBe(200);
     expect(await prisma.channelVideo.findUnique({ where: { id: waiting.id } })).toMatchObject({ detectionStatus: 'SKIPPED', automationError: 'Stopped by support.' });
     expect((await act('ANALYSIS', running.id, 'cancel')).statusCode).toBe(409);

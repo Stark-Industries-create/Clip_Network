@@ -505,8 +505,10 @@ export async function renderVerticalShortWithSfx(
       '-hide_banner', '-loglevel', 'error',
       ...sourceInputs,
       ...(soundFile ? ['-i', soundFile] : []),
-      '-filter_complex', filterParts.join(';'),
-      '-map', '[vout]',
+      // Cut to length once more at the very end: FFmpeg 5.1 (the production image) holds the last picture until the
+      // source's next one, so a recording whose picture changes about once a second came out up to a second too long.
+      '-filter_complex', `${filterParts.join(';')};[vout]trim=duration=${outputSec.toFixed(3)}[vcut]`,
+      '-map', '[vcut]',
       '-map', soundFile ? `${runs.length}:a` : `[${sfxGraph.outputLabel}]`,
       ...encoder,
       // Constant 30 fps (the filter graph already makes 30), stereo AAC-LC at 48 kHz.

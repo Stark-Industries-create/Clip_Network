@@ -312,6 +312,34 @@ describe('moments first: analysis keeps moments, a click renders one', () => {
     expect(after.nextAutomationAttemptAt!.getTime()).toBeGreaterThanOrEqual(before + 29 * 60_000);
   });
 
+  it('gives a recording the platform does not return all its tries, further apart each time, and says so at the end', async () => {
+    counter += 1;
+    const stamp = `${Date.now()}${counter}`;
+    const workspace = await prisma.workspace.create({ data: { name: 'u', slug: `u-${stamp}`, clipMode: 'MOMENTS' } });
+    const creator = await prisma.creatorAccount.create({
+      data: { workspaceId: workspace.id, handle: `u${stamp}`, displayName: 'Streamer', platform: 'YOUTUBE', channelUrl: 'https://www.youtube.com/@u' },
+    });
+    const source = await prisma.channelVideo.create({
+      data: { workspaceId: workspace.id, creatorId: creator.id, externalVideoId: `u${stamp}`, title: 'Not returned',
+        videoUrl: `https://www.youtube.com/watch?v=u${stamp}`, detectionStatus: 'DETECTED', automationFailures: 4 },
+    });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 404 }));
+    const analyzer = vi.fn(async (): Promise<AnalysisOutcome> =>
+      ({ status: 'NOT_READY', reason: 'The recording is not available yet.', unreachable: true }));
+    const before = Date.now();
+    await analyzeSource(prisma, source.id, storage, analyzer);
+    const fifth = await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } });
+    expect(fifth).toMatchObject({ detectionStatus: 'DETECTED', automationFailures: 5 });
+    expect(fifth.nextAutomationAttemptAt!.getTime()).toBeGreaterThanOrEqual(before + 159 * 60_000);
+    // Five answers are not five crashes: the last try runs, and the reason is the platform's.
+    await prisma.channelVideo.update({ where: { id: source.id }, data: { nextAutomationAttemptAt: new Date(Date.now() - 1000) } });
+    await analyzeSource(prisma, source.id, storage, analyzer);
+    expect(analyzer).toHaveBeenCalledTimes(2);
+    const last = await prisma.channelVideo.findUniqueOrThrow({ where: { id: source.id } });
+    expect(last).toMatchObject({ detectionStatus: 'SKIPPED', automationFailures: 6 });
+    expect(last.automationError).toMatch(/^The platform did not return this recording/);
+  });
+
   it('analyses a video asked for by hand ahead of the ones the channel check queued', async () => {
     counter += 1;
     const stamp = `${Date.now()}${counter}`;

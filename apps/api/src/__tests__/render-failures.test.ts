@@ -22,6 +22,11 @@ describe('render failures', () => {
     ].join('\n')))).toMatch(/^ffmpeg: \[Parsed_aresample_19 @ 0x5a\] Cannot select channel layout/);
   });
 
+  it('names the track a download lacks, not the hint ffmpeg prints after it', () => {
+    expect(failureSummary(failed(LONG, "Stream map '0:v:0' matches no streams.\nTo ignore this, add a trailing '?' to the map.\n")))
+      .toBe("ffmpeg: Stream map '0:v:0' matches no streams.");
+  });
+
   it('never shows a proxy address or its password', () => {
     const summary = failureSummary(failed('python3 -m yt_dlp --proxy http://user:secret@host:80 x', 'ERROR: Unable to connect to proxy http://user:secret@host:80'));
     expect(summary).toBe('yt-dlp: ERROR: Unable to connect to proxy <address>');

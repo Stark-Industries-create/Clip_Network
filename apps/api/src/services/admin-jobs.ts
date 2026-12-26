@@ -73,7 +73,9 @@ export async function runJobAction(
           { detectionStatus: 'SKIPPED' },
           { detectionStatus: 'DETECTED', analysisStartedAt: null },
         ] },
-        data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: now, analysisStartedAt: null },
+        // Fresh tries too: with the old count at its limit the worker would stop the recording again at once.
+        data: { detectionStatus: 'DETECTED', automationError: null, nextAutomationAttemptAt: null, requestedAt: now, analysisStartedAt: null,
+          automationFailures: 0 },
       });
       return done.count ? { ok: true, workspaceId: video.workspaceId, detail: 'Queued again' } : conflict(moved);
     }
