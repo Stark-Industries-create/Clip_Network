@@ -661,8 +661,9 @@ input[type='range'].cn-scrub::-moz-range-thumb {
 
 /*
  * Glass (docs/FRONTEND_REFERENCE.md, "Glass and motion"): only for parts that float over moving content, never for
- * cards in the page and never one on another. `glass-panel` is for menus, popovers, dialogs, sheets and toasts;
- * `glass-bar` for sticky bars. The backdrop is dimmed (dark) or lightened (light) as well as blurred, so text keeps
+ * cards in the page and never one on another. `glass-panel` is for menus, popovers and toasts; `glass-bar` for sticky
+ * bars. A dialog or drawer over a dimmed page is `modal-panel`, solid: glass there shows the dimming, a dirty grey on
+ * the light theme. The backdrop is dimmed (dark) or lightened (light) as well as blurred, so text keeps
  * its contrast over a bright thumbnail. People who ask for less transparency or more contrast get a solid surface.
  */
 :root {
@@ -691,6 +692,10 @@ input[type='range'].cn-scrub::-moz-range-thumb {
     --glass-panel: hsl(var(--card));
     --glass-bar: hsl(var(--background));
   }
+}
+@utility modal-panel {
+  background-color: hsl(var(--card));
+  box-shadow: inset 0 1px 0 var(--glass-edge), var(--glass-shadow);
 }
 @utility glass-panel {
   background-color: var(--glass-panel);

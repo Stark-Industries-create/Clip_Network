@@ -545,7 +545,7 @@ export function SidebarDrawer({ open, onClose }: { open: boolean; onClose: () =>
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex lg:hidden">
-      <aside ref={panel} role="dialog" aria-modal="true" aria-label="Navigation" className="h-full w-[264px] max-w-[85vw] border-r border-border glass-panel animate-drawer">
+      <aside ref={panel} role="dialog" aria-modal="true" aria-label="Navigation" className="h-full w-[264px] max-w-[85vw] border-r border-border modal-panel animate-drawer">
         <SidebarBody expanded onNavigate={onClose} />
       </aside>
       <button type="button" tabIndex={-1} className="cn-appear flex-1 bg-black/50" onClick={onClose} aria-label="Close navigation" />

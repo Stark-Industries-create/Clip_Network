@@ -444,8 +444,8 @@ No layout package was added: the kit already covers these.
 
 ## 18. Glass, motion and instant response (2026-12-26)
 
-**Glass is for what floats.** Bars that content scrolls under use `glass-bar`; menus, panels, dialogs and toasts use
-`glass-panel`. Page sections, cards and small tooltips stay solid, and glass never sits on glass. Both turn solid with
+**Glass is for what floats.** Bars that content scrolls under use `glass-bar`; menus, popovers and toasts use
+`glass-panel`. Dialogs and drawers sit over a dimmed page, so they are solid (`modal-panel`). Page sections, cards and small tooltips stay solid, and glass never sits on glass. Both turn solid with
 `prefers-reduced-transparency`, `prefers-contrast: more` and in browsers without `backdrop-filter`. The blur of a bar is on
 its `::before`, because an element with `backdrop-filter` becomes the backdrop of everything inside it.
 

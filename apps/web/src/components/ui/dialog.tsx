@@ -56,7 +56,7 @@ export function Dialog({
       onClick={(e) => { if (e.target === ref.current && pressedBackdrop.current) onClose(); }}
       className={cn(
         // m-auto centres it: the global reset sets every margin to 0, which would pin it to the top left.
-        'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-border p-0 text-card-foreground glass-panel cn-dialog backdrop:bg-black/60',
+        'm-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-xl border border-border p-0 text-card-foreground modal-panel cn-dialog backdrop:bg-black/40 dark:backdrop:bg-black/60',
         className,
       )}
     >

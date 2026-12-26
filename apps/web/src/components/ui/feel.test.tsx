@@ -10,7 +10,7 @@ describe('Glass and loading', () => {
   });
   it('keeps the dialog button in view while a long dialog scrolls', () => {
     const html = renderToStaticMarkup(<Dialog open onClose={() => undefined} title="T" footer={<button>Go</button>}>x</Dialog>);
-    expect(html).toContain('glass-panel');
+    expect(html).toContain('modal-panel');
     expect(html).toContain('sticky bottom-0');
   });
 });

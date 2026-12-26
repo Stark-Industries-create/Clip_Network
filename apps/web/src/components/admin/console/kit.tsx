@@ -436,7 +436,7 @@ export function DetailDrawer({
       onClose={onClose}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-xl overflow-hidden border-l border-border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/55 admin-drawer"
+      className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-full max-w-xl overflow-hidden border-l border-border bg-background p-0 text-foreground shadow-2xl backdrop:bg-black/40 dark:backdrop:bg-black/60 admin-drawer"
     >
       {open && (
         <div className="flex h-full flex-col">
