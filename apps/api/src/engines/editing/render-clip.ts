@@ -1,4 +1,5 @@
 import { BUNDLED_CAPTION_FONTS, recordingLanguage } from '@clip-network/shared';
+import type { SourceTranscript } from './source-automation.js';
 import { ORIGINAL_REMOVED_MESSAGE } from './media-errors.js';
 import { depthPictures, depthWordsModel } from './depth-words.js';
 import { motionInsert } from './motion.js';
@@ -821,6 +822,28 @@ export function clipWordsFromCaptions(captions: readonly TimedSpeechCue[], heard
   return cues?.length ? cues : null;
 }
 
+/**
+ * The clip's words from the recording's analysis, counted from the clip's start: a refined moment that covers the cut
+ * and was heard by the model the render would use. Null when there is none or nobody speaks in it; the render then
+ * hears the clip itself. Words of the quick scan never count: against this model they differed in 10-41 % of the
+ * words on four real clips. Pure.
+ */
+export function savedClipWords(moments: readonly SpokenMoment[], startSec: number, endSec: number, model: string): TimedSpeechCue[] | null {
+  const holds = (from: number, to: number) => from <= startSec + 0.05 && to >= endSec - 0.05;
+  for (const moment of moments) {
+    if (!moment.speech?.length || moment.speechModel !== basename(model)) continue;
+    const { speechSpan } = moment;
+    if (!holds(moment.startSec, moment.endSec) && !(speechSpan && holds(speechSpan.startSec, speechSpan.endSec))) continue;
+    const cues = clipSpeechCues(moment.speech, startSec, endSec);
+    if (cues.length) return cues;
+  }
+  return null;
+}
+
+interface SpokenMoment {
+  startSec: number; endSec: number; speech?: TimedSpeechCue[]; speechModel?: string; speechSpan?: { startSec: number; endSec: number };
+}
+
 /** Stores a clip's caption words where the render looks first, so it does not transcribe the clip again. */
 export async function seedClipCaptions(storage: S3StorageConfig, key: string, cues: readonly TimedSpeechCue[]) {
   try {
@@ -1518,21 +1541,38 @@ export async function produceClipMedia(
     // Captions are timed from the clip's own audio before the video is made, so the clip is encoded once.
     // The audio goes through the same resample and trim as the render, so the clocks match.
     stage.message = 'Could not generate timed subtitles from the clip audio.';
-    await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-i', 'source.mp4',
-      '-vn', '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS`,
-      '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'clip-audio.wav'],
-    { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
+    const hearClip = async () => {
+      await promisify(execFile)('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-protocol_whitelist', 'file', '-i', 'source.mp4',
+        '-vn', '-af', `aresample=async=1:first_pts=0,atrim=start=${segment.startSec}:end=${segment.endSec},asetpts=PTS-STARTPTS`,
+        '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', 'clip-audio.wav'],
+      { cwd: directory, timeout: cpuStepMs(120_000), maxBuffer: 256 * 1024 });
+      return transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, language);
+    };
     // The same cut of the same recording gives the same words: a version that changes only the look reuses them.
     // Analysis seeds this with the words it already timed precisely when it refined the moment (source-automation.ts).
     const captionKey = clip.sourceSectionUrl
       ? clipCaptionCacheKey(clip.sourceSectionUrl, clip.startSec, clip.endSec, captionModel, language) : null;
     const { value: cues, cached } = await cachedResult(storage, captionKey, async () => {
-      const heard = await transcribeSpeech(directory, 'clip-audio.wav', captionModel, clip.durationSec, undefined, language);
-      if (!clip.sourceVideoId || clip.liveWindowIndex != null) return heard;
+      // A clip made while live has no transcript of its own yet.
+      if (!clip.sourceVideoId || clip.liveWindowIndex != null) return hearClip();
+      let manifest: SourceTranscript | null = null;
+      let sameLanguage = false;
       try {
-        const row = await prisma.transcript.findFirst({ where: { workspaceId: clip.workspaceId, channelVideoId: clip.sourceVideoId }, select: { objectKey: true } });
+        const row = await prisma.transcript.findFirst({ where: { workspaceId: clip.workspaceId, channelVideoId: clip.sourceVideoId }, select: { objectKey: true, language: true } });
         const { readTranscript } = await import('./source-automation.js');
-        const manifest = row ? await readTranscript(storage, row.objectKey) : null;
+        manifest = row ? await readTranscript(storage, row.objectKey) : null;
+        // Someone who corrects the video's language wants it heard again.
+        sameLanguage = clipLanguage(row?.language, manifest?.cost) === language;
+      } catch (error) {
+        warnOnce('Recording transcript', error);
+      }
+      const saved = sameLanguage ? savedClipWords(manifest?.highlights ?? [], clip.startSec, clip.endSec, captionModel) : null;
+      if (saved) {
+        reused.push('analysis-words');
+        return saved;
+      }
+      const heard = await hearClip();
+      try {
         return (manifest?.source === 'CAPTIONS' ? clipWordsFromCaptions(manifest.cues, heard, clip.startSec, clip.endSec) : null) ?? heard;
       } catch (error) {
         warnOnce('Platform caption words', error);

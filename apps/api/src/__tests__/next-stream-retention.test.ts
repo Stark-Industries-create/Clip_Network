@@ -10,13 +10,13 @@ import { prismaClientFor } from '../db.js';
 import { buildServer } from '../server.js';
 import { parseRecordingInfo, parseRecordingLink, parseWatchPageRecording, type RecordingInfo, type RecordingLink } from '../engines/editing/recording-sources.js';
 import { parseDraftMoments, planForReplay } from '../engines/editing/replays.js';
-import { audioDownloadTimeoutMs, clampSegment, draftMoments, shiftManifestToRecording } from '../engines/editing/recording-analysis.js';
+import { audioDownloadTimeoutMs, clampSegment, draftMoments, shiftManifestToRecording, wholeWordsSpan } from '../engines/editing/recording-analysis.js';
 import { clipBudget, sharedAnalysisId, sourceSegment } from '../engines/editing/source-automation.js';
 import { isShortForm, publishedBeforeWatching, scanWorkspaceChannels } from '../engines/editing/channel-monitor.js';
 import { listJobs } from '../services/admin-jobs.js';
 import { cohortWeek, computeRetention, onboardingVariant, percentile } from '../services/retention-metrics.js';
 import { collectEvents, recordEvents, short } from '../services/notifications.js';
-import { clipCaptionCacheKey, clipSpeechCues } from '../engines/editing/render-clip.js';
+import { clipCaptionCacheKey, clipSpeechCues, savedClipWords } from '../engines/editing/render-clip.js';
 
 describe('Next-stream retention: reading a pasted replay', () => {
   it('accepts replay links on each platform and rejects channels', () => {
@@ -174,6 +174,32 @@ describe('Speed: captions reuse the words timed during analysis', () => {
     expect(cues.map((cue) => cue.text)).toEqual(['And then', 'it exploded!']);
     expect(cues[0]).toMatchObject({ startSec: 0.2, endSec: 1, words: [{ startSec: 0.2 }, { endSec: 1 }] });
     expect(cues[1]).toMatchObject({ startSec: 1.5, endSec: 3 });
+  });
+
+  it('reuses the words of the moment a clip is cut from, also after its edges moved a little', () => {
+    const moment = { startSec: 100, endSec: 130, speech, speechModel: 'base.bin', speechSpan: { startSec: 81, endSec: 149 } };
+    const model = '/opt/clip-models/base.bin';
+    expect(savedClipWords([moment], 100, 130, model)!.map((cue) => cue.text)).toEqual(['And then', 'it exploded!']);
+    expect(savedClipWords([moment], 97, 145, model)!.map((cue) => cue.text)).toEqual(['before it. And then', 'it exploded!', 'later']);
+    // Outside what was heard, by another model, or with nobody speaking: the render hears the clip itself.
+    expect(savedClipWords([moment], 75, 130, model)).toBeNull();
+    expect(savedClipWords([moment], 100, 160, model)).toBeNull();
+    expect(savedClipWords([{ ...moment, speechModel: 'hosted' }], 100, 130, model)).toBeNull();
+    expect(savedClipWords([moment], 110, 130, model)).toBeNull();
+    expect(savedClipWords([{ startSec: 100, endSec: 130 }], 100, 130, model)).toBeNull();
+    // Analyses stored before the span was kept hold the words of the moment itself only.
+    const { speechSpan: _span, ...older } = moment;
+    expect(savedClipWords([older], 100, 130, model)).toHaveLength(2);
+    expect(savedClipWords([older], 97, 130, model)).toBeNull();
+  });
+
+  it('counts only words the audio held whole, and moves that stretch with the recording', () => {
+    expect(wholeWordsSpan(0, 60, 600)).toEqual({ startSec: 0, endSec: 59 });
+    expect(wholeWordsSpan(80, 600, 600)).toEqual({ startSec: 81, endSec: 600 });
+    const empty = { durationSec: 600, cues: [], beats: [], peaks: [], scenes: [], pauses: [] };
+    const { highlights } = shiftManifestToRecording(empty, [{ startSec: 100, endSec: 130, speech, speechSpan: { startSec: 81, endSec: 149 } }], 3600, 7200);
+    expect(highlights[0]).toMatchObject({ startSec: 3700, speechSpan: { startSec: 3681, endSec: 3749 } });
+    expect(savedClipWords([{ ...highlights[0]!, speechModel: 'base.bin' }], 3700, 3730, 'base.bin')!.map((cue) => cue.text)).toEqual(['And then', 'it exploded!']);
   });
 
   it('uses the same cache key the render reads', () => {

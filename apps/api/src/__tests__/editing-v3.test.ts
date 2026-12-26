@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -253,6 +253,47 @@ describe('Editing engine v3: jump cuts, transitions, media, templates, crop', ()
         expect(result.qualityIssue).toBe(NO_SPEECH_ISSUE);
         expect(result.captionUpdate?.transcript).toBe('Words from the platform.');
         expect(result.captionUpdate?.assScript).not.toContain('Dialogue:');
+      } finally {
+        vi.stubEnv('CLIP_FINAL_CAPTION_MODEL', '');
+        rmSync(own, { recursive: true, force: true });
+      }
+    }, 120_000);
+
+    it("captions a clip of an uploaded file with the words analysis saved, without hearing it again", async () => {
+      vi.stubEnv('CLIP_FINAL_CAPTION_MODEL', '/nowhere/ggml-base.bin');
+      const words = ['Saved', 'words', 'only.'].map((text, i) => ({ text, startSec: 1 + i * 0.5, endSec: 1.4 + i * 0.5 }));
+      const manifest = (language: string) => ({ durationSec: 8, cues: [{ startSec: 1, endSec: 3, text: 'Rough scan.' }], cost: { detectedLanguage: language },
+        highlights: [{ startSec: 0, endSec: 6, transcript: 'Rough scan.', cues: [], contentType: 'CONVERSATION', rank: 1, speechModel: 'ggml-base.bin',
+          speech: [{ startSec: 1, endSec: 2.4, text: 'Saved words only.', words }], speechSpan: { startSec: 0, endSec: 8 } }] });
+      vi.stubGlobal('fetch', vi.fn(async (input: string | URL, init?: RequestInit) => {
+        if (init?.method === 'PUT') return new Response(null, { status: 200 });
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith('/transcript.json')) return new Response(JSON.stringify(manifest('en')));
+        return path.endsWith('.mp4') ? new Response(readFileSync(join(media, 'source.mp4'))) : new Response(null, { status: 404 });
+      }));
+      const own = mkdtempSync(join(tmpdir(), 'clip-network-v3-saved-'));
+      try {
+        const workspace = await prisma.workspace.findFirstOrThrow();
+        const creator = await prisma.creatorAccount.findFirstOrThrow();
+        const video = await prisma.channelVideo.create({ data: {
+          workspaceId: workspace.id, creatorId: creator.id, externalVideoId: 'saved-words', videoUrl: 'u', title: 'Upload', detectionSource: 'UPLOAD',
+          analysisCostJson: JSON.stringify({ detectedLanguage: 'en' }),
+        } });
+        await prisma.transcript.create({ data: { workspaceId: workspace.id, channelVideoId: video.id, objectKey: 'x/transcript.json', source: 'WHISPER', cueCount: 1, durationSec: 8 } });
+        const clip = await prisma.clipJob.create({ data: {
+          workspaceId: workspace.id, creatorId: creator.id, sourceUrl: 'u', automationSourceKey: 'x/source.mp4', sourceVideoId: video.id,
+          title: 'Saved', startSec: 0, endSec: 6, durationSec: 6, transcript: 'Rough scan.', layout: 'CENTER_CROP_9_16', captionStyle: 'CLEAN_MINIMAL',
+          assScript: '', compliancePassed: true, complianceScore: 90, complianceReportJson: '{}', editingStyleId: 'custom', styleJson: JSON.stringify(DEFAULT_EDITING_STYLE_SPEC),
+          contentType: 'CONVERSATION', executionStatus: 'RUNNING',
+        } });
+        // The model file does not exist: hearing the clip would fail.
+        const result = await produceClipMedia(prisma, clip, getS3StorageConfig()!, own, { message: '' });
+        expect(result.captionUpdate?.transcript).toBe('Saved words only.');
+        expect(existsSync(join(own, 'clip-audio.wav'))).toBe(false);
+        // The language was corrected since: the clip is heard again (and fails here, without a model).
+        await prisma.channelVideo.update({ where: { id: video.id }, data: { spokenLanguage: 'hi' } });
+        await expect(produceClipMedia(prisma, clip, getS3StorageConfig()!, own, { message: '' })).rejects.toThrow();
+        expect(existsSync(join(own, 'clip-audio.wav'))).toBe(true);
       } finally {
         vi.stubEnv('CLIP_FINAL_CAPTION_MODEL', '');
         rmSync(own, { recursive: true, force: true });

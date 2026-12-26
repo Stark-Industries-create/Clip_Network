@@ -41,6 +41,21 @@ const HOSTED_WINDOW_SEC = 600;
 const SIGNAL_WINDOW_SEC = 600;
 /** Audio context kept around each candidate when it is re-transcribed for exact sentence edges. */
 const REFINE_CONTEXT_SEC = 20;
+/** Names words a hosted service heard. The render does not reuse them yet: their timing is still to be compared with whisper's. */
+const HOSTED_SPEECH = 'hosted';
+
+/** A moment's precise transcript in the analysis's seconds: which model heard it, and the stretch it has every word of. */
+interface RefinedSpeech {
+  absolute: TimedSpeechCue[];
+  localPauses: { startSec: number; endSec: number }[];
+  model: string;
+  span: { startSec: number; endSec: number };
+}
+
+/** What a transcript of [from, to] holds whole: a word may be cut in half where the audio was, except at the recording's own ends. Pure. */
+export function wholeWordsSpan(from: number, to: number, durationSec: number) {
+  return { startSec: from <= 0 ? 0 : from + 1, endSec: to >= durationSec ? durationSec : to - 1 };
+}
 
 export interface AnalysisCost {
   /** CAPTIONS: the platform's own transcript. WHISPER: the full recording was transcribed here. */
@@ -236,13 +251,14 @@ export function shiftManifestToRecording<M extends {
     },
     // A highlight's own cues count from the highlight's start, so only its edges move; its precise words (absolute) move too.
     highlights: highlights.map((highlight) => {
-      const speech = (highlight as { speech?: TimedSpeechCue[] }).speech;
+      const { speech, speechSpan } = highlight as { speech?: TimedSpeechCue[]; speechSpan?: { startSec: number; endSec: number } };
       return {
         ...highlight, startSec: at(highlight.startSec), endSec: at(highlight.endSec),
         ...(speech ? { speech: speech.map((cue) => ({
           ...cue, startSec: at(cue.startSec), endSec: at(cue.endSec),
           ...(cue.words ? { words: cue.words.map((word) => ({ ...word, startSec: at(word.startSec), endSec: at(word.endSec) })) } : {}),
         })) } : {}),
+        ...(speechSpan ? { speechSpan: { startSec: at(speechSpan.startSec), endSec: at(speechSpan.endSec) } } : {}),
       };
     }),
   };
@@ -768,7 +784,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
     // Counted when a piece is sent, not when it returns: several go at once.
     let hostedSentSec = 0;
     const transcribe = async (file: string, length: number, precise = true,
-      extra: { dir?: string; threads?: number; silences?: { startSec: number; endSec: number }[] } = {}): Promise<TimedSpeechCue[]> => {
+      extra: { dir?: string; threads?: number; silences?: { startSec: number; endSec: number }[]; heardBy?: (model: string) => void } = {}): Promise<TimedSpeechCue[]> => {
       const dir = extra.dir ?? directory;
       const overBudget = request.hostedBudgetSec !== undefined && hostedSentSec + length > request.hostedBudgetSec;
       if (hosted && !(modelPath && (overBudget || hostedTranscriptionPaused()))) {
@@ -777,6 +793,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           const words = await transcribeWithApi(hosted, join(dir, file), length, spokenLanguage, signal);
           cost.hostedAsrSec += length;
           request.onHostedAudio?.(length);
+          extra.heardBy?.(HOSTED_SPEECH);
           return groupWordsIntoCues(words);
         } catch (error) {
           if (!modelPath || signal.aborted) throw error;
@@ -787,6 +804,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       cost.whisperAudioSec += length;
       // The quick scan may use a faster model; precise clip edges keep the main one.
       const model = !precise && scanModel ? scanModel : modelPath!;
+      extra.heardBy?.(basename(model));
       return transcribeSpeech(dir, file, model, length, signal, spokenLanguage, precise,
         { ...(extra.threads ? { threads: extra.threads } : {}), ...(extra.silences ? { silences: extra.silences } : {}) });
     };
@@ -1156,7 +1174,7 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
       const refineCount = quickRefines ?? fullRefines;
       if (quickRefines) cost.firstPassRefined = quickRefines;
       const toRefine = new Set([...candidates.keys()].sort((a, b) => candidates[b]!.rank - candidates[a]!.rank).slice(0, refineCount));
-      const preciseSpeech = new Map<number, { absolute: TimedSpeechCue[]; localPauses: { startSec: number; endSec: number }[] }>();
+      const preciseSpeech = new Map<number, RefinedSpeech>();
       if (refines) {
         let refinedCount = 0;
         const refineDone = () => { refinedCount += 1; progress(0.3 + 0.65 * refinedCount / Math.max(1, toRefine.size)); };
@@ -1164,10 +1182,11 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           const candidate = candidates[index]!;
           const from = Math.max(0, candidate.startSec - REFINE_CONTEXT_SEC);
           const to = Math.min(durationSec, candidate.endSec + REFINE_CONTEXT_SEC);
+          const span = wholeWordsSpan(from, to, durationSec);
           // Refined by an earlier pass of this recording (same span, same model): reuse it.
           const cacheName = refinedCacheName(from, to, hosted ? 'hosted' : basename(modelPath ?? 'whisper'));
           // A failed read only costs the refine again, but say so: a storage fault otherwise hides as slowness.
-          const cached = await getJson<{ absolute: TimedSpeechCue[]; localPauses: { startSec: number; endSec: number }[] }>(cacheName)
+          const cached = await getJson<Partial<RefinedSpeech> & Pick<RefinedSpeech, 'absolute' | 'localPauses'>>(cacheName)
             .catch((error: unknown) => {
               if (signal.aborted) throw error;
               console.warn('Refined-words cache read failed; refining again', cacheName, String(error));
@@ -1177,7 +1196,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
             // Caches written before caption-alignment.ts hold the recognizer's own words: time the captions now.
             const captionTimed = cost.transcriptSource === 'CAPTIONS' ? timeCaptionWords(labelled, cached.absolute, from, to) : null;
             if (captionTimed) cost.captionWordsKept = (cost.captionWordsKept ?? 0) + 1;
-            preciseSpeech.set(index, { ...cached, absolute: captionTimed ?? cached.absolute });
+            // Written before the model was noted: a hosted run may have fallen back to the local one, so its words stay unnamed.
+            preciseSpeech.set(index, { model: hosted || !modelPath ? HOSTED_SPEECH : basename(modelPath), ...cached, span, absolute: captionTimed ?? cached.absolute });
             refineDone();
             return;
           }
@@ -1189,7 +1209,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           const { stderr: refineLog } = await run('ffmpeg', ['-hide_banner', '-i', 'refine.m4a', '-vn',
             '-af', 'silencedetect=n=-35dB:d=0.1', '-f', 'null', '-'], { cwd: dir, timeout: cpuStepMs(120_000), maxBuffer: 4 * 1024 * 1024, signal });
           const localPauses = readSilences(refineLog, to - from).map(p => ({ startSec: p.startSec + from, endSec: p.endSec + from }));
-          const precise = await transcribe('refine.m4a', to - from, true, { dir, threads });
+          let model = HOSTED_SPEECH;
+          const precise = await transcribe('refine.m4a', to - from, true, { dir, threads, heardBy: (name) => { model = name; } });
           cost.candidatesRefined++;
           const diarized = await diarizeCues(dir, 'refine.m4a', precise.map(({ words: _w, ...cue }) => cue), `r${index}`, signal);
           // Word times travel with the moment, so the clip's captions can reuse them instead of transcribing again.
@@ -1205,9 +1226,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
             captionLines: labelled.filter((cue) => cue.endSec > from && cue.startSec < to).length, heardLines: heard.length }));
           const absolute = captionTimed ?? heard;
           await rm(dir, { recursive: true, force: true });
-          preciseSpeech.set(index, { absolute, localPauses });
+          preciseSpeech.set(index, { absolute, localPauses, model, span });
           if (quickRefines) {
-            await put(cacheName, JSON.stringify({ absolute, localPauses })).catch((error: unknown) => {
+            await put(cacheName, JSON.stringify({ absolute, localPauses, model })).catch((error: unknown) => {
               if (signal.aborted) throw error;
               // The second pass then refines this moment again instead of reusing it.
               console.warn('Refined-words cache write failed', cacheName, String(error));
@@ -1216,11 +1237,9 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
           refineDone();
         });
       }
-      // The precise words of a refined moment, with the model that heard them (only a local whisper model, so the
-      // render can tell it would hear the same thing).
-      const speechOf = (absolute: TimedSpeechCue[], startSec: number, endSec: number) => asr || !modelPath ? {} : {
-        speech: absolute.filter(cue => cue.endSec > startSec && cue.startSec < endSec), speechModel: basename(modelPath),
-      };
+      // The precise words around a refined moment and the model that heard them, so the clip's captions reuse them
+      // instead of hearing the clip again (savedClipWords), also after someone moves its edges a little.
+      const speechOf = ({ absolute, model, span }: RefinedSpeech) => ({ speech: absolute, speechModel: model, speechSpan: span });
       const highlights: SelectedHighlight[] = [];
       for (const [index, candidate] of candidates.entries()) {
         // Model picks arrive as bare line ranges: they reach back to their setup and on to their payoff
@@ -1268,10 +1287,10 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         highlights.push(refined && !collides && request.score(refined.transcript)
           // Refining moves only the edges: the moment keeps its rank (the rule pass scores on another scale, and refined
           // moments then lost to unrefined ones when a workspace picked its clips).
-          ? { ...refined, rank: candidate.rank, ...speechOf(absolute, refined.startSec, refined.endSec) }
+          ? { ...refined, rank: candidate.rank, ...speechOf(precise) }
           // Rough edges, but the words around them are timed all the same: without them the render hears the clip again.
           : { ...coarse, ...(coarse.startSec >= candidate.startSec - REFINE_CONTEXT_SEC && coarse.endSec <= candidate.endSec + REFINE_CONTEXT_SEC
-            ? speechOf(absolute, coarse.startSec, coarse.endSec) : {}) });
+            ? speechOf(precise) : {}) });
       }
       // Every moment's "makes sense alone" grade and its reason, from its final edges.
       highlights.splice(0, highlights.length, ...highlights.map((highlight) => withFlow(highlight, labelled)));

@@ -421,6 +421,8 @@ export interface SelectedHighlight {
   /** Precise speech around a refined moment, in recording seconds with word times, and the whisper model that heard it. */
   speech?: TimedSpeechCue[];
   speechModel?: string;
+  /** The stretch `speech` holds every word of, in recording seconds: wider than the moment. Older analyses: the moment itself. */
+  speechSpan?: { startSec: number; endSec: number };
 }
 
 export interface HighlightReasons {
@@ -1248,7 +1250,7 @@ export async function analyzeSource(prisma: PrismaClient, sourceId: string, stor
         source: manifest.source ?? 'UPLOAD',
         language: creator.spokenLanguage, cueCount: manifest.cues.length, durationSec: manifest.durationSec,
       },
-      update: { objectKey: manifestKey, source: manifest.source ?? 'UPLOAD', cueCount: manifest.cues.length, durationSec: manifest.durationSec },
+      update: { objectKey: manifestKey, source: manifest.source ?? 'UPLOAD', language: creator.spokenLanguage, cueCount: manifest.cues.length, durationSec: manifest.durationSec },
     });
     const { ordered, stableIds, momentClips, decisionFor, highlightRow } = await prepareMoments(prisma, storage, {
       source, creator, manifest, highlights, evaluate, requiredTopics, choice, sectionUrl, prefix, sourceKey,
