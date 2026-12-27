@@ -204,7 +204,7 @@ describe('Speed: captions reuse the words timed during analysis', () => {
 
   it('uses the same cache key the render reads', () => {
     expect(clipCaptionCacheKey('https://www.youtube.com/watch?v=x', 100.25, 130.5, '/opt/clip-models/base.bin', null))
-      .toMatch(/captions\/v1-100250-130500-base\.bin-auto\.json$/);
+      .toMatch(/captions\/v1-100250-130500-base\.bin-auto-v2\.json$/);
   });
 });
 

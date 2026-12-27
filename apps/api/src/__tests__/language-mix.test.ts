@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SPOKEN_LANGUAGE_CHOICES, SpokenLanguageSchema, spokenLanguageList } from '@clip-network/shared';
 import { groupWordsIntoCues } from '@clip-network/clip-engine';
-import { planIntervalLanguages, resolveWhisperLanguage, SHORT_INTERVAL_SEC, transcribeSpeech } from '../engines/editing/speech-timing.js';
+import { planIntervalLanguages, resolveWhisperLanguage, settleIntervalLanguages, SHORT_INTERVAL_SEC, transcribeSpeech } from '../engines/editing/speech-timing.js';
 import { captionLanguages } from '../engines/editing/recording-analysis.js';
+import { heardInWrongScript } from '../engines/editing/render-clip.js';
 import { transcribeWithApi } from '../integrations/hosted-transcription.js';
 
 // Code-switched speech (Nepali with English, Portuguese with English): a recording set to a mix is recognised
@@ -86,6 +87,26 @@ describe('whisper language for a mix', () => {
   });
 });
 
+describe('a recording whose language nobody set', () => {
+  it('follows most of the speech, and keeps a long stretch in its own language', () => {
+    expect(settleIntervalLanguages(['en', 'zh', 'en'], [3, 2, 1.5])).toEqual(['en', 'en', 'en']);
+    expect(settleIntervalLanguages(['es', 'en', 'pt'], [20, 12, 1])).toEqual(['es', 'en', 'es']);
+    expect(settleIntervalLanguages([null, undefined], [2, 2])).toEqual([null, null]);
+  });
+
+  it('spots saved caption lines in the wrong script, and nothing else', () => {
+    const english = { text: 'was doing at home.' };
+    const chinese = { text: '再来一支再来一支再来' };
+    expect(heardInWrongScript([english, chinese], 'auto')).toBe(true);
+    expect(heardInWrongScript([chinese], 'en')).toBe(true);
+    expect(heardInWrongScript([english, { text: '100% ¡Olé!' }], 'en')).toBe(false);
+    // A Chinese or Hindi recording with an English word, and a mix a person chose, are as they should be.
+    expect(heardInWrongScript([chinese, { text: 'OK' }], 'zh')).toBe(false);
+    expect(heardInWrongScript([chinese, { text: 'OK' }], 'auto')).toBe(false);
+    expect(heardInWrongScript([english, { text: 'मैले भने' }], 'ne+en')).toBe(false);
+  });
+});
+
 describe('caption lines for mixed speech', () => {
   it('starts a new line where the language changes and labels lines with one language', () => {
     const cues = groupWordsIntoCues([
@@ -131,6 +152,14 @@ describe('transcribing a mix, at the process boundary', () => {
     expect(all.slice(2)).toEqual([{ language: 'ne', files: ['speech-1.wav'] }]);
     expect(cues.map(c => [c.text, c.language, c.startSec])).toEqual([
       ['speech-0.wav:ne', 'ne', 0], ['speech-1.wav:ne', 'ne', 3], ['speech-2.wav:en', 'en', 6]]);
+  });
+
+  it('settles one language when none is known, so a short shout is not decoded in another', async () => {
+    whisper.autoDetects.splice(0, 3, 'en', 'zh', 'en');
+    const cues = await transcribeSpeech(dir, 'clip.wav', '/models/base.bin', 9, undefined, 'auto', true, { silences: [] });
+    whisper.autoDetects.splice(0, 3, 'ne', 'hi', 'en');
+    expect(decodes().slice(2)).toEqual([{ language: 'en', files: ['speech-1.wav'] }]);
+    expect(cues.map(c => c.text)).toEqual(['speech-0.wav:en', 'speech-1.wav:en', 'speech-2.wav:en']);
   });
 
   it('decodes a single language exactly as before: one pass, forced language, no labels', async () => {

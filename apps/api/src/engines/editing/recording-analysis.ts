@@ -1005,7 +1005,8 @@ export function createRecordingAnalyzer(options: AnalyzerOptions) {
         }
 
         // One language for the whole recording, detected on the window with the most speech.
-        if (!hosted && modelPath && spokenLanguage === 'auto' && plan.first.length) {
+        // Also with hosted transcription: clip captions are still timed here, and need to know it.
+        if (modelPath && spokenLanguage === 'auto' && plan.first.length) {
           const sample = [...plan.first].sort((a, b) => plan.speech[b]! - plan.speech[a]!)[0]!;
           const dir = await cutSpan('language', sample * windowSec, Math.min(30, durationSec - sample * windowSec));
           cost.detectedLanguage = await detectSpokenLanguage(dir, 'span.wav', modelPath, signal);

@@ -785,9 +785,27 @@ export function clipLanguage(spokenLanguage: string | null | undefined, analysis
   return typeof detected === 'string' && /^[a-z]{2,3}$/.test(detected) ? detected : 'auto';
 }
 
+/** Languages written in Latin letters: a caption line in another script was not heard in them. */
+const LATIN_LANGUAGES = new Set(['en', 'es', 'pt', 'fr', 'de', 'it', 'nl', 'pl', 'tr', 'id', 'ms', 'tl', 'vi', 'sv', 'da', 'no', 'fi', 'ro', 'cs', 'hu']);
+
+/**
+ * Whether saved caption words hold a line in the wrong script, such as Chinese in an English clip. Clips made before
+ * a recording's language was settled can have one; those words are heard again instead of reused. A language mix is
+ * left alone. Without a known language, the script most letters are in decides.
+ */
+export function heardInWrongScript(cues: readonly { text: string }[], language: string) {
+  const count = (text: string) => {
+    const letters = text.match(/\p{L}/gu)?.length ?? 0;
+    return { letters, latin: text.match(/\p{Script=Latin}/gu)?.length ?? 0 };
+  };
+  const all = count(cues.map((cue) => cue.text).join(' '));
+  if (language === 'auto' ? all.latin * 2 <= all.letters : !LATIN_LANGUAGES.has(language)) return false;
+  return cues.some((cue) => { const { letters, latin } = count(cue.text); return letters >= 2 && latin * 2 < letters; });
+}
+
 /** Where a clip's timed caption words are cached: the same cut, model and language always gives the same words. */
 export function clipCaptionCacheKey(sectionUrl: string, startSec: number, endSec: number, model: string, language: string | null | undefined) {
-  return `${sectionCacheFolder(sectionUrl)}captions/v1-${Math.round(startSec * 1000)}-${Math.round(endSec * 1000)}-${basename(model)}-${language ?? 'auto'}.json`;
+  return `${sectionCacheFolder(sectionUrl)}captions/v1-${Math.round(startSec * 1000)}-${Math.round(endSec * 1000)}-${basename(model)}-${!language || language === 'auto' ? 'auto-v2' : language}.json`;
 }
 
 /**
@@ -1491,6 +1509,7 @@ export async function produceClipMedia(
   const previous = prior ? readVersionSpec(prior) : null;
   const timing = previous?.startSec === clip.startSec && previous.endSec === clip.endSec ? previous.timing : undefined;
   let sourceCues = timing?.speech ?? null;
+  if (sourceCues && !overrides.userCaptions && heardInWrongScript(sourceCues, language)) sourceCues = null;
   const model = clip.automationSourceKey && finalCaptionModel();
   // Before snapshots existed, the source words were stored only in the recording cache.
   if (!sourceCues && overrides.userCaptions && model && clip.sourceSectionUrl) {
@@ -1567,7 +1586,7 @@ export async function produceClipMedia(
         warnOnce('Recording transcript', error);
       }
       const saved = sameLanguage ? savedClipWords(manifest?.highlights ?? [], clip.startSec, clip.endSec, captionModel) : null;
-      if (saved) {
+      if (saved && !heardInWrongScript(saved, language)) {
         reused.push('analysis-words');
         return saved;
       }

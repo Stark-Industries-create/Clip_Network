@@ -299,6 +299,21 @@ export function splitEvenly<T>(items: readonly T[], count: number): T[][] {
   return out.filter((group) => group.length);
 }
 
+/** A stretch of speech this long is heard surely enough to keep a language of its own when none was set. */
+export const SURE_LANGUAGE_SEC = 8;
+
+/**
+ * The language to decode each speech interval in when nobody knows the recording's language: the one most of the
+ * speech is in, by time. Only a long stretch keeps another one. On a second or two of shouting whisper's guess
+ * wanders ("Jaiyo!" from a crowd in an English clip came back as looping Chinese text). Pure.
+ */
+export function settleIntervalLanguages(detected: readonly (string | null | undefined)[], lengthsSec: readonly number[]): (string | null)[] {
+  const time = new Map<string, number>();
+  detected.forEach((code, index) => { if (code) time.set(code, (time.get(code) ?? 0) + (lengthsSec[index] ?? 0)); });
+  const main = [...time].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  return detected.map((code, index) => (code && (lengthsSec[index] ?? 0) >= SURE_LANGUAGE_SEC ? code : main));
+}
+
 /**
  * The spoken language of an audio file as whisper detects it (`en`, `de`, ...), or null when it cannot tell.
  * Detecting once per recording and passing the code to every window is faster and steadier than `-l auto`
@@ -417,6 +432,14 @@ export async function transcribeSpeech(directory: string, filename: string, mode
         for (const code of mix) {
           const again = inputs.filter((_, index) => planned[index] === code && detected[index] !== code);
           if (again.length) await decode(again, code);
+        }
+      }
+      if (!mixed && language === 'auto' && inputs.length > 1) {
+        const detected = await Promise.all(inputs.map(async (input) => (await readResult(input)).result?.language));
+        const settled = settleIntervalLanguages(detected, inputs.map((_, index) => intervals[index]!.end - intervals[index]!.start));
+        for (const code of new Set(settled)) {
+          const again = inputs.filter((_, index) => code && settled[index] === code && detected[index] !== code);
+          if (again.length) await decode(again, code!);
         }
       }
       for (const [index, input] of inputs.entries()) {
