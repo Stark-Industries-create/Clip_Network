@@ -9,7 +9,7 @@ import { journeyReport } from './admin-console-routes.js';
 import { renderBrandedEmail, sendTransactionalEmail, SUPPORT_EMAIL, type EmailClip, type EmailTemplateKind } from './integrations/email.js';
 import { settingPreview, settingSource } from './platform-settings.js';
 import { SharedRateLimiter } from './services/rate-limit.js';
-import { NEAR_LIMIT_EMAIL, NUDGES, TIPS_FOOTER, digestEmail, digestMessage, digestStats, wantsTips, winbackEmail } from './services/lifecycle-emails.js';
+import { NEAR_LIMIT_EMAIL, NUDGES, TIPS_FOOTER, digestEmail, digestMessage, digestStats, unfinishedCheckoutEmail, wantsTips, winbackEmail } from './services/lifecycle-emails.js';
 import { emailClips, unsubscribeUrl } from './services/email-links.js';
 import { loadUpgradeReady } from './services/saas-kpis.js';
 import { APPROVAL_REMINDER_EMAIL } from './services/approval-reminder.js';
@@ -103,6 +103,17 @@ export const EMAIL_TEMPLATES: TemplateSample[] = [
       actionLabel: NEAR_LIMIT_EMAIL.label, actionUrl: `${appUrl}${NEAR_LIMIT_EMAIL.path}`, footnote: TIPS_FOOTER, note: NEAR_LIMIT_EMAIL.note, replyTo: SUPPORT_EMAIL,
       offer: { ...SAMPLE_USAGE, ...NEAR_LIMIT_EMAIL.offer }, clips: sampleClips(appUrl, siteUrl),
     }),
+  },
+  {
+    id: 'checkout-unfinished', name: 'Unfinished checkout', group: 'Billing', kind: 'ACTIVITY',
+    trigger: 'Once ever, about an hour after someone on Free opened checkout and no plan started.',
+    params: ({ appUrl, name }) => {
+      const copy = unfinishedCheckoutEmail('STARTER');
+      return {
+        recipientName: name, headline: copy.headline, message: copy.message, actionLabel: copy.label, actionUrl: `${appUrl}${copy.path}`,
+        footnote: TIPS_FOOTER, note: copy.note, replyTo: SUPPORT_EMAIL,
+      };
+    },
   },
   {
     id: 'payment-failed', name: 'Payment failed', group: 'Billing', kind: 'PAYMENT_FAILED',

@@ -174,7 +174,8 @@ export function BillingView({
   // Pricing buttons and upgrade links send people here with ?checkout=pro (older links: ?upgrade=PRO):
   // that checkout opens once, as soon as the plans are known. Someone on Free with no finished clip yet sees the plans
   // instead: they have nothing to judge the price by, and a plan's own button still opens its checkout. Someone who pays
-  // already is asked first, because a change is charged at once.
+  // already is asked first, because a change is charged at once. `again` comes with the email about an unfinished
+  // checkout: that person has chosen already.
   const checkoutStarted = useRef(false);
   useEffect(() => {
     if (checkoutStarted.current || !plans.length || (workspace.planTier === 'FREE' && finishedClip === undefined)) return;
@@ -182,12 +183,14 @@ export function BillingView({
     const wanted = parsePlanParam(url.searchParams.get('checkout') ?? url.searchParams.get('upgrade'));
     if (!url.searchParams.has('checkout') && !url.searchParams.has('upgrade')) return;
     checkoutStarted.current = true;
+    const again = url.searchParams.has('again');
+    url.searchParams.delete('again');
     url.searchParams.delete('checkout');
     url.searchParams.delete('upgrade');
     window.history.replaceState(null, '', url);
     if (!wanted || !plans.some((plan) => plan.id === wanted) || wanted === workspace.planTier || workspace.limitsRestricted) return;
     if (subscribed) { openPlans({ plan: wanted }); return; }
-    if (workspace.planTier === 'FREE' && finishedClip === false) setClipFirst(true);
+    if (workspace.planTier === 'FREE' && finishedClip === false && !again) setClipFirst(true);
     else void initiateCheckout(wanted);
     // Runs when the plans and the clip fact arrive; the ref keeps it to one checkout.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -146,14 +146,14 @@ const reminderTimer = setInterval(() => {
     .catch((error) => { console.error('Approval reminder pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'approval-reminders' }); })
     .finally(() => { reminderPass = undefined; });
 }, 30 * 60_000);
-// Onboarding nudges, the Monday summary and win-back emails (services/lifecycle-emails.ts), and referral rewards
+// Onboarding nudges, the Monday summary, unfinished checkouts and win-back emails (services/lifecycle-emails.ts), and referral rewards
 // (services/referrals.ts): every 30 minutes, each email and reward at most once.
 let lifecyclePass: Promise<unknown> | undefined;
 const lifecycleTimer = setInterval(() => {
   if (!upkeep || lifecyclePass || shuttingDown) return;
   lifecyclePass = Promise.all([runLifecycleEmails(prisma), runReferralRewards(prisma)])
     .then(([emails, referrals]) => {
-      if (emails.nudges || emails.digests || emails.winbacks) log({ event: 'LIFECYCLE_EMAILS', ...emails });
+      if (emails.nudges || emails.digests || emails.winbacks || emails.checkouts) log({ event: 'LIFECYCLE_EMAILS', ...emails });
       if (referrals.rewarded) log({ event: 'REFERRAL_REWARDS', ...referrals });
     })
     .catch((error) => { console.error('Lifecycle pass failed', logSafeError(error)); void reportError(error, 'worker', { where: 'lifecycle' }); })

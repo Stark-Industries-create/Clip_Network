@@ -79,7 +79,7 @@ export default function NotificationsSettingsPage() {
               { key: 'failures' as const, label: 'Failed clips and posts', desc: 'When a clip or post fails.' },
               { key: 'billing' as const, label: 'Billing & usage', desc: 'Paid invoices, failed payments, and 80% of your plan used.' },
               { key: 'security' as const, label: 'Security events', desc: 'Password, team, API key and deletion changes.' },
-              { key: 'tips' as const, label: 'Tips and weekly summary', desc: 'Early tips, a Monday summary, and one reminder if you stop using Clip Network.' },
+              { key: 'tips' as const, label: 'Tips and weekly summary', desc: 'Early tips, a Monday summary, one note if a checkout is left unfinished, and one reminder if you stop using Clip Network.' },
             ].map((item) => (
               <li key={item.key} className="flex items-center justify-between gap-4 py-3.5 text-xs first:pt-0">
                 <div>

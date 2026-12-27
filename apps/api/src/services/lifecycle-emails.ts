@@ -9,6 +9,7 @@ import { emailClips, unsubscribeUrl } from './email-links.js';
  * - Onboarding nudges, only while the step is still not done: no recording an hour after sign-up; a clip but no
  *   watched channel on days 2-7; a watched channel but Autopilot off on days 5-12.
  * - A Monday summary of the past week for workspaces that had activity.
+ * - One email about an hour after someone on Free opened checkout and no plan started. Once ever.
  * - One win-back email after 14 days with no sign-in and no clips made, never repeated.
  *
  * Only to workspace owners with a verified address who left "Tips and weekly summary" on (settings).
@@ -86,6 +87,25 @@ export const NEAR_LIMIT_EMAIL = {
   },
   label: 'Get Starter', path: '/settings/billing?checkout=starter',
 };
+
+/**
+ * After a checkout that did not end in a plan. We only know that no plan started, not why: the bank's own confirmation
+ * may have failed, or the person closed the page. So it says what is true and how to go on. The link goes straight back
+ * to checkout (`again`), also for someone without a finished clip.
+ */
+export function unfinishedCheckoutEmail(plan: 'STARTER' | 'PRO' | 'ENTERPRISE') {
+  const name = SAAS_PLANS[plan].name;
+  return {
+    headline: `Your ${name} plan has not started yet`,
+    message: [
+      `You opened checkout for ${name}, but we have not received a payment, so your workspace is still on Free.`,
+      'Many banks ask you to approve the payment in their app or with a code. If that step failed or timed out, try again and approve it, or use another card.',
+      'If the plan is not for you, ask within 14 days of paying and you get all your money back.',
+    ].join('\n\n'),
+    note: `Did you pay already, or is something not working? Reply to this email or write to ${SUPPORT_EMAIL}. This is the only reminder we send about it.`,
+    label: `Finish getting ${name}`, path: `/settings/billing?checkout=${plan.toLowerCase()}&again=1`,
+  };
+}
 
 /** The line under the Monday summary for someone on Free, so active people hear about Starter once a week. */
 export const DIGEST_PLAN_NOTE = `On Starter you get ${SAAS_PLANS.STARTER.monthlyClipLimit} clips a month, all in full HD with no watermark, and new streams on your channel are clipped for you. It is $${SAAS_PLANS.STARTER.priceMonthlyUsd} a month, under Billing in your settings.`;
@@ -185,6 +205,16 @@ async function owners(prisma: PrismaClient, where: Prisma.UserWhereInput, take: 
   });
 }
 
+/** The paid plan a CHECKOUT_STARTED event was for, or null. */
+function checkoutPlan(metadataJson: string) {
+  try {
+    const { planTier } = JSON.parse(metadataJson) as { planTier?: unknown };
+    return planTier === 'STARTER' || planTier === 'PRO' || planTier === 'ENTERPRISE' ? planTier : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Claims the key for this person; false when it was already sent (or another worker took it). */
 async function claim(prisma: PrismaClient, userId: string, key: string) {
   try {
@@ -198,9 +228,9 @@ async function claim(prisma: PrismaClient, userId: string, key: string) {
 
 export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(), send: Send = sendTransactionalEmail) {
   const appUrl = (process.env['PUBLIC_APP_URL'] ?? '').replace(/\/$/, '');
-  if (!appUrl || (send === sendTransactionalEmail && !isLiveEmailConfigured())) return { nudges: 0, digests: 0, winbacks: 0 };
-  const result = { nudges: 0, digests: 0, winbacks: 0 };
-  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string, extra: { progress?: { step: number; label: string }; image?: EmailImage | undefined; stats?: EmailStat[]; statsIntro?: string; showWaiting?: boolean; note?: string } = {}) => {
+  if (!appUrl || (send === sendTransactionalEmail && !isLiveEmailConfigured())) return { nudges: 0, digests: 0, winbacks: 0, checkouts: 0 };
+  const result = { nudges: 0, digests: 0, winbacks: 0, checkouts: 0 };
+  const deliver = async (owner: Owner, key: string, headline: string, message: string, label: string, path: string, extra: { progress?: { step: number; label: string }; image?: EmailImage | undefined; stats?: EmailStat[]; statsIntro?: string; showWaiting?: boolean; replyTo?: string; note?: string } = {}) => {
     if (!(await claim(prisma, owner.userId, key))) return false;
     // Their own waiting clips when they have some; a failure here must not stop the email.
     const clips: EmailClip[] = extra.showWaiting ? await emailClips(prisma, owner.workspaceId, { waiting: true }).catch(() => []) : [];
@@ -214,6 +244,7 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
       ...(extra.statsIntro ? { statsIntro: extra.statsIntro } : {}),
       ...(clips.length ? { clips } : {}),
       ...(extra.note ? { note: extra.note } : {}),
+      ...(extra.replyTo ? { replyTo: extra.replyTo } : {}),
       ...(stop ? { unsubscribeUrl: stop } : {}),
     }).catch(() => ({ delivered: false }));
     return sent.delivered;
@@ -231,6 +262,27 @@ export async function runLifecycleEmails(prisma: PrismaClient, now = new Date(),
     if (!key) continue;
     const nudge = NUDGES[key];
     if (await deliver(owner, key, nudge.headline, nudge.message, nudge.label, nudge.path, { progress: { step: nudge.step, label: nudge.stepLabel }, image: nudge.image })) result.nudges += 1;
+  }
+
+  // Checkout opened over an hour ago, and still no plan. Older than a day is left alone: the moment has passed.
+  const opened = await prisma.conversionEvent.findMany({
+    where: { eventName: 'CHECKOUT_STARTED', workspaceId: { not: null }, createdAt: { gte: new Date(now.getTime() - DAY) },
+      workspace: { planTier: 'FREE' } },
+    orderBy: { createdAt: 'desc' }, take: 500, select: { workspaceId: true, metadataJson: true, createdAt: true },
+  });
+  const lastCheckout = new Map<string, (typeof opened)[number]>();
+  for (const event of opened) if (!lastCheckout.has(event.workspaceId!)) lastCheckout.set(event.workspaceId!, event);
+  for (const [workspaceId, event] of lastCheckout) if (now.getTime() - event.createdAt.getTime() < HOUR) lastCheckout.delete(workspaceId);
+  const buyers = lastCheckout.size
+    ? await owners(prisma, { memberships: { some: { role: 'OWNER', workspaceId: { in: [...lastCheckout.keys()] } } } }, 500, now) : [];
+  for (const owner of buyers) {
+    const event = lastCheckout.get(owner.workspaceId);
+    const plan = event && checkoutPlan(event.metadataJson);
+    if (!plan) continue;
+    // Paid and back on Free within the day (a refund): that checkout was finished.
+    if (await prisma.conversionEvent.count({ where: { workspaceId: owner.workspaceId, eventName: 'SUBSCRIPTION_ACTIVATED', createdAt: { gte: event.createdAt } } })) continue;
+    const copy = unfinishedCheckoutEmail(plan);
+    if (await deliver(owner, 'checkout-unfinished', copy.headline, copy.message, copy.label, copy.path, { note: copy.note, replyTo: SUPPORT_EMAIL })) result.checkouts += 1;
   }
 
   // Monday summary, from 09:00 UTC, for the week that just ended.

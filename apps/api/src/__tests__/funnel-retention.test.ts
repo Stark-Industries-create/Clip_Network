@@ -151,4 +151,38 @@ describe('referrals and lifecycle emails', () => {
     await runLifecycleEmails(prisma, now, send as never);
     expect(to('notips@funnel.test')).toHaveLength(0);
   });
+
+  it('writes once to someone whose checkout ended without a plan, and to nobody else', async () => {
+    const send = vi.fn(async (..._args: SendArgs) => ({ delivered: true }));
+    const sent = (email: string) => send.mock.calls.map((call) => call[0] as unknown as { to: string; headline: string; actionUrl: string; replyTo?: string })
+      .filter((mail) => mail.to === email && mail.headline.includes('has not started yet'));
+    const buyer = async (email: string, hoursAgo: number, planTier = 'STARTER') => {
+      const { user, workspace } = (await register(email)).json().data;
+      await prisma.user.update({ where: { id: user.id }, data: { emailVerifiedAt: new Date() } });
+      await prisma.conversionEvent.create({ data: { workspaceId: workspace.id, eventName: 'CHECKOUT_STARTED',
+        metadataJson: JSON.stringify({ planTier }), createdAt: new Date(Date.now() - hoursAgo * HOUR) } });
+      return { userId: user.id as string, workspaceId: workspace.id as string };
+    };
+    const started = await buyer('started@funnel.test', 3, 'PRO');
+    await buyer('justnow@funnel.test', 0.5);
+    await buyer('lastweek@funnel.test', 30);
+    // Opened it again a few minutes ago: still at it.
+    const trying = await buyer('trying@funnel.test', 3);
+    await prisma.conversionEvent.create({ data: { workspaceId: trying.workspaceId, eventName: 'CHECKOUT_STARTED', metadataJson: '{"planTier":"STARTER"}' } });
+    const paid = await buyer('paid@funnel.test', 3);
+    await prisma.workspace.update({ where: { id: paid.workspaceId }, data: { planTier: 'STARTER' } });
+    const refunded = await buyer('refunded@funnel.test', 3);
+    await prisma.conversionEvent.create({ data: { workspaceId: refunded.workspaceId, eventName: 'SUBSCRIPTION_ACTIVATED', createdAt: new Date(Date.now() - 2 * HOUR) } });
+    const quiet = await buyer('checkout-notips@funnel.test', 3);
+    await prisma.user.update({ where: { id: quiet.userId }, data: { notificationPrefsJson: JSON.stringify({ tips: false }) } });
+
+    expect((await runLifecycleEmails(prisma, new Date(), send as never)).checkouts).toBe(1);
+    expect(sent('started@funnel.test')).toMatchObject([{ headline: 'Your Pro plan has not started yet', replyTo: 'support@clipnetwork.io' }]);
+    expect(sent('started@funnel.test')[0]!.actionUrl).toContain('/settings/billing?checkout=pro&again=1');
+    for (const email of ['justnow', 'lastweek', 'trying', 'paid', 'refunded', 'checkout-notips']) expect(sent(`${email}@funnel.test`), email).toHaveLength(0);
+
+    // Another try the same day does not bring a second email.
+    await prisma.conversionEvent.create({ data: { workspaceId: started.workspaceId, eventName: 'CHECKOUT_STARTED', metadataJson: '{"planTier":"PRO"}', createdAt: new Date(Date.now() - 2 * HOUR) } });
+    expect((await runLifecycleEmails(prisma, new Date(), send as never)).checkouts).toBe(0);
+  });
 });
