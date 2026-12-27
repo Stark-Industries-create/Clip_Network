@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { destinationFor, medianMinutes, type DestinationInput } from '../engines/distribution/destinations.js';
+import { destinationFor, medianMinutes, warnRepeats, type DestinationInput } from '../engines/distribution/destinations.js';
+import { sameMoment } from '../engines/distribution/repeat-posts.js';
 import { estimateClipping } from '../engines/editing/clip-estimate.js';
 
 const input = (over: Partial<DestinationInput> = {}): DestinationInput => ({
@@ -67,5 +68,28 @@ describe('Review surface: what clipping a recording uses', () => {
     // Already paid for: no more hours, even when the month's hours are gone.
     expect(estimateClipping({ ...base, durationSec: 5400, alreadyCharged: true, analysisSecondsUsed: 5 * 3600 }))
       .toMatchObject({ verdict: 'OK', hoursNeeded: 0 });
+  });
+});
+
+describe('The same clip on several accounts of one platform', () => {
+  const youtube = (id: string) => destinationFor(input({ account: { id, platform: 'YOUTUBE_SHORTS', accountHandle: `@${id}`, status: 'CONNECTED' } }));
+
+  it('warns on every account after the first, and never across platforms', () => {
+    const [first, second, tiktok] = warnRepeats([youtube('a'), youtube('b'), destinationFor(input())], []);
+    expect(first!.warning ?? '').not.toContain('same clip');
+    expect(second!.warning).toContain('The same clip also goes to @a.');
+    expect(tiktok!.warning).toBeNull();
+  });
+
+  it('warns when another account already has it', () => {
+    const [only] = warnRepeats([youtube('a')], [{ socialAccountId: 'z', platform: 'YOUTUBE_SHORTS', handle: '@z', live: true }]);
+    expect(only!.warning).toContain('already on @z');
+    const [own] = warnRepeats([youtube('a')], [{ socialAccountId: 'a', platform: 'YOUTUBE_SHORTS', handle: '@a', live: true }]);
+    expect(own!.warning ?? '').not.toContain('same clip');
+  });
+
+  it('knows the same moment cut twice', () => {
+    expect(sameMoment({ startSec: 10, endSec: 40 }, { startSec: 12, endSec: 45 })).toBe(true);
+    expect(sameMoment({ startSec: 10, endSec: 40 }, { startSec: 35, endSec: 65 })).toBe(false);
   });
 });

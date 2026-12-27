@@ -4,7 +4,9 @@ import type { PrismaClient } from '@prisma/client';
  * Posting rules made for the user when there is only one sensible answer, so a new workspace does not have
  * to find the Posting rules page before anything posts:
  * - an account connected while the workspace has exactly one creator posts that creator's clips;
- * - a creator added while no creator has any posting rule yet (first-time setup) posts to every account.
+ * - a creator added while no creator has any posting rule yet (first-time setup) posts to one account of each platform.
+ * A second account of the same platform gets no rule: every clip would go out twice there, and only a person can say
+ * that is wanted.
  * Anything else (an agency with several creators and accounts) is left for the person to choose, because
  * guessing would post one creator's clips to another creator's pages. Rules made here use the same
  * defaults as the Posting rules page and never post clips that already exist.
@@ -23,7 +25,7 @@ export async function linkNewAccount(prisma: PrismaClient, workspaceId: string, 
 export async function linkNewCreator(prisma: PrismaClient, workspaceId: string, creatorId: string) {
   const otherRules = await prisma.creatorRouteRule.count({ where: { workspaceId, creatorId: { not: creatorId } } });
   if (otherRules > 0) return 0;
-  const accounts = await prisma.socialAccount.findMany({ where: { workspaceId }, select: { id: true } });
+  const accounts = await prisma.socialAccount.findMany({ where: { workspaceId }, select: { id: true }, orderBy: { createdAt: 'asc' } });
   return createMissing(prisma, workspaceId, accounts.map((account) => [creatorId, account.id] as [string, string]));
 }
 
@@ -32,6 +34,8 @@ async function createMissing(prisma: PrismaClient, workspaceId: string, pairs: r
   for (const [creatorId, socialAccountId] of pairs) {
     const exists = await prisma.creatorRouteRule.findUnique({ where: { creatorId_socialAccountId: { creatorId, socialAccountId } }, select: { id: true } });
     if (exists) continue;
+    const account = await prisma.socialAccount.findFirst({ where: { id: socialAccountId, workspaceId }, select: { platform: true } });
+    if (!account || await prisma.creatorRouteRule.count({ where: { workspaceId, creatorId, socialAccount: { platform: account.platform } } })) continue;
     try {
       await prisma.creatorRouteRule.create({
         data: {

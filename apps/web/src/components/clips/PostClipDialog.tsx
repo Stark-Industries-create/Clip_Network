@@ -14,8 +14,10 @@ import { fromLocalInput, timeZoneName, toLocalInput } from '@/components/publish
 import { humanize } from '@/lib/humanize';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 import { futureDefault, rememberAccounts, rememberedAccounts, rememberFuture, startingAccounts } from '@/lib/post-memory';
+import { onePerPlatform, repeatsOn, type RepeatPost } from '@/lib/repeat-posts';
 import { cn } from '@/lib/utils';
 import { AWAITING, postButtonLabel, repeatedTitles } from './post-label';
+import { RepeatNotice } from './RepeatNotice';
 import { Skeleton } from '@/components/ui/skeleton';
 
 export type PostableClip = { id: string; title: string; approvalStatus: string; executionStatus: string; creatorId?: string | null };
@@ -45,6 +47,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
   const canReview = permissions.includes('clip.review');
   const [accounts, setAccounts] = useState<SocialAccount[] | null>(null);
   const [already, setAlready] = useState<Set<string>>(new Set());
+  const [repeats, setRepeats] = useState<RepeatPost[]>([]);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // One caption for every account, or a caption each: suggested ones until a person changes them.
   const [same, setSame] = useState(false);
@@ -75,7 +78,9 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
     void Promise.all([
       apiRequest<SocialAccount[]>('/api/v1/social-accounts', { token }),
       apiRequest<{ publishPosts?: { socialAccountId: string; status: string; externalPostId?: string | null; errorMessage?: string | null }[] }>(`/api/v1/clips/${clip.id}`, { token }),
-    ]).then(([list, detail]) => {
+      // Only for the warning about repeats, so the window works without it.
+      apiRequest<Record<string, RepeatPost[]>>(`/api/v1/clips/repeats?ids=${clip.id}`, { token }).catch(() => null),
+    ]).then(([list, detail, elsewhere]) => {
       if (!live) return;
       if (!list.ok || !detail.ok) { setLoadFailed(true); return; }
       const connected = list.json.data ?? [];
@@ -83,10 +88,11 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
       const posting = new Set((detail.json.data?.publishPosts ?? []).filter((post) => post.status !== 'CANCELLED' || post.externalPostId || post.errorMessage).map((post) => post.socialAccountId));
       setAccounts(connected);
       setAlready(posting);
-      // Start with the accounts last used for this creator's clips; with none, every account that can take it
-      // (except ones already set): most people post everywhere.
-      const open = connected.filter((a) => (a.status ?? 'CONNECTED') === 'CONNECTED' && !posting.has(a.id)).map((a) => a.id);
-      setPicked(new Set(startingAccounts(open, rememberedAccounts(clip.creatorId))));
+      const known = (elsewhere?.ok && elsewhere.json.data?.[clip.id]) || [];
+      setRepeats(known);
+      // Start with the accounts last used for this creator's clips; with none, one account per platform.
+      const open = connected.filter((a) => (a.status ?? 'CONNECTED') === 'CONNECTED' && !posting.has(a.id));
+      setPicked(new Set(startingAccounts(open, rememberedAccounts(clip.creatorId), known)));
     }).catch(() => { if (live) setLoadFailed(true); });
     return () => { live = false; };
   }, [open, token, clip.id, clip.title, clip.creatorId, attempt]);
@@ -94,6 +100,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
   // Picked accounts in the order shown, so the first one keeps the strongest title.
   const pickedIds = (accounts ?? []).filter((account) => picked.has(account.id)).map((account) => account.id);
   const pickedKey = pickedIds.join(',');
+  const pickedAccounts = (accounts ?? []).filter((account) => picked.has(account.id));
 
   // Titles depend on which accounts are picked together, so ask again when that changes. Written ones stay.
   useEffect(() => {
@@ -257,6 +264,7 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
                           <span className="truncate">{humanize(account.platform)} · {account.accountHandle}</span>
                         </span>
                       </span>
+                      {!set && !signedOut && repeatsOn(account, repeats).some((r) => r.live) && <span className="shrink-0 text-xs text-warning">Repeat</span>}
                       {set && <span className="shrink-0 text-xs text-muted-foreground">Already set</span>}
                       {signedOut && !set && <span className="shrink-0 text-xs text-destructive">Sign in again</span>}
                     </label>
@@ -284,6 +292,11 @@ export function PostClipDialog({ clip, open, onClose, onDone, note }: {
                 );
               })}
             </ul>
+            {/* Under the list, so ticking an account never moves the next one away from the pointer. */}
+            <div className="mt-2 empty:hidden">
+              <RepeatNotice picked={pickedAccounts} repeatsByClip={[repeats]} disabled={busy}
+                onKeepOne={() => setPicked(new Set(onePerPlatform(pickedAccounts, repeats).map((account) => account.id)))} />
+            </div>
             <Link href="/social-accounts" onClick={rememberReturn} className="mt-2 inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline pointer-coarse:min-h-11">
               + Connect another account
             </Link>

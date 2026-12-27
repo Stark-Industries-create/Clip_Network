@@ -2,6 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { frameSizeOf } from '@clip-network/shared';
 import { PLATFORM_PUBLISHING_LIMITS, SOCIAL_PLATFORM_NAMES, validatePostForPlatform } from '../../integrations/publishing.js';
 import { allowedPlatforms } from './campaign-limits.js';
+import { repeatPosts, repeatWarning, type RepeatPost } from './repeat-posts.js';
 
 /**
  * Where a clip can go, before anyone approves it: for every account its creator posts to (posting rules),
@@ -75,6 +76,22 @@ export function destinationFor(input: DestinationInput): Destination {
     : { ...base, state: 'CAN_POST', reason: null, warning };
 }
 
+/**
+ * Adds a line to every account that would repeat the clip on a platform where another account has it or comes first
+ * in this list. The first account of a platform stays clean: that is where the clip belongs.
+ */
+export function warnRepeats(destinations: readonly Destination[], repeats: readonly RepeatPost[]): Destination[] {
+  const going = (d: Destination) => d.state === 'CAN_POST' || d.state === 'SCHEDULED';
+  return destinations.map((d, index) => {
+    if (!going(d)) return d;
+    const others = repeats.filter((r) => r.platform === d.platform && r.socialAccountId !== d.socialAccountId);
+    const live = others.filter((r) => r.live).map((r) => r.handle);
+    const before = destinations.slice(0, index).filter((o) => going(o) && o.platform === d.platform).map((o) => o.handle);
+    const line = live.length ? repeatWarning(d.platform, live, true) : repeatWarning(d.platform, before, false);
+    return line ? { ...d, warning: [d.warning, line].filter(Boolean).join(' ') } : d;
+  });
+}
+
 /** Destinations of up to 50 clips of one workspace; clips of other workspaces are left out. */
 export async function clipDestinations(prisma: PrismaClient, workspaceId: string, clipIds: readonly string[]): Promise<ClipDestinations[]> {
   const clips = await prisma.clipJob.findMany({
@@ -93,15 +110,16 @@ export async function clipDestinations(prisma: PrismaClient, workspaceId: string
       },
     },
   });
+  const repeats = await repeatPosts(prisma, workspaceId, clips.map((clip) => clip.id));
   const allowedByCreator = new Map<string, ReadonlySet<string> | null>();
   const results: ClipDestinations[] = [];
   for (const clip of clips) {
     if (!allowedByCreator.has(clip.creatorId)) allowedByCreator.set(clip.creatorId, await allowedPlatforms(prisma, workspaceId, clip.creatorId));
     const allowed = allowedByCreator.get(clip.creatorId) ?? null;
-    const destinations = clip.creator.routes.map((route) => destinationFor({
+    const destinations = warnRepeats(clip.creator.routes.map((route) => destinationFor({
       clip, route, account: route.socialAccount, allowed,
       post: clip.publishPosts.find((post) => post.socialAccountId === route.socialAccount.id) ?? null,
-    }));
+    })), repeats.get(clip.id) ?? []);
     const posted = clip.publishPosts.map((post) => post.publishedAt).filter((at): at is Date => at !== null).sort((a, b) => a.getTime() - b.getTime());
     results.push({
       clipId: clip.id, destinations,

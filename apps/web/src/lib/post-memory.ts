@@ -1,3 +1,5 @@
+import { onePerPlatform, type RepeatPost } from './repeat-posts';
+
 /**
  * What the post dialogs remember on this device, so posting again is one press:
  * - the accounts last posted to for each creator, picked again next time for that creator's clips;
@@ -31,12 +33,13 @@ export function rememberAccounts(creatorId: string | null | undefined, ids: read
 }
 
 /**
- * The accounts to start with: the remembered ones that can take the clip; when none of those can, every account
- * that can (most people post everywhere).
+ * The accounts to start with: the remembered ones that can take the clip; when none of those can, one account per
+ * platform. Never every account: the same clip on several channels of one platform is a repeat.
  */
-export function startingAccounts(available: readonly string[], remembered: readonly string[] | null): string[] {
-  const kept = remembered ? available.filter((id) => remembered.includes(id)) : [];
-  return kept.length ? kept : [...available];
+export function startingAccounts(available: readonly { id: string; platform: string }[], remembered: readonly string[] | null,
+  repeats: readonly RepeatPost[] = []): string[] {
+  const kept = remembered ? available.filter((account) => remembered.includes(account.id)) : [];
+  return (kept.length ? kept : onePerPlatform(available, repeats)).map((account) => account.id);
 }
 
 /** Whether "future clips here too" starts on: on unless it was last turned off. */

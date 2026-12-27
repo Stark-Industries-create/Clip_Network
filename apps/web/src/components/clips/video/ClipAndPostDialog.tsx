@@ -12,13 +12,15 @@ import { fromLocalInput, timeZoneName, toLocalInput } from '@/components/publish
 import { humanize } from '@/lib/humanize';
 import type { SocialAccount } from '@/lib/saas-types';
 import { accountsWord, type Moment } from '@/lib/video-flow';
+import { onePerPlatform } from '@/lib/repeat-posts';
 import { cn } from '@/lib/utils';
+import { RepeatNotice } from '../RepeatNotice';
 import { Skeleton } from '@/components/ui/skeleton';
 
 const canPost = (account: SocialAccount) => (account.status ?? 'CONNECTED') === 'CONNECTED';
 const storageKey = (workspaceId: string) => `clipnetwork.postTo.${workspaceId}`;
 
-/** The accounts picked last time in this workspace that can still post, or every account that can. */
+/** The accounts picked last time in this workspace that can still post, or one account per platform. */
 function remembered(workspaceId: string, accounts: SocialAccount[]): string[] {
   const open = accounts.filter(canPost).map((account) => account.id);
   try {
@@ -26,7 +28,7 @@ function remembered(workspaceId: string, accounts: SocialAccount[]): string[] {
     const still = Array.isArray(saved) ? open.filter((id) => saved.includes(id)) : [];
     if (still.length) return still;
   } catch { /* optional */ }
-  return open;
+  return onePerPlatform(accounts.filter(canPost)).map((account) => account.id);
 }
 
 /**
@@ -133,6 +135,10 @@ export function ClipAndPostDialog({ moment, accounts, failed, workspaceId, onClo
                 );
               })}
             </ul>
+            <div className="mt-2 empty:hidden">
+              <RepeatNotice picked={accounts.filter((account) => picked.includes(account.id))} repeatsByClip={[[]]}
+                onKeepOne={() => setPicked(onePerPlatform(accounts.filter((account) => picked.includes(account.id))).map((account) => account.id))} />
+            </div>
           </fieldset>
           <fieldset className="min-w-0 space-y-2">
             <legend className="mb-2 text-xs font-medium text-muted-foreground">When</legend>

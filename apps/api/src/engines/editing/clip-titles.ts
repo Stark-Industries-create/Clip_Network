@@ -12,8 +12,8 @@ const MAX_TITLE = 100;
  * first, then sentences of a readable length), without leading filler, capped at 70 characters on a
  * word boundary. Null when the clip has no usable speech (gameplay, music, a few words).
  */
-/** One to three words said again right after themselves, any number of times. */
-const STUTTER = /(?<![\p{L}\p{N}'])((?:[\p{L}\p{N}']+ ){0,2}[\p{L}\p{N}']+)(?:,? \1)+(?![\p{L}\p{N}'])/giu;
+/** One to five words said again right after themselves, any number of times. */
+const STUTTER = /(?<![\p{L}\p{N}'])((?:[\p{L}\p{N}']+ ){0,4}[\p{L}\p{N}']+)(?:,? \1)+(?![\p{L}\p{N}'])/giu;
 
 /** "Like" said as a pause: between commas, before a number, or between the same word twice ("what like what"). */
 const withoutLike = (sentence: string) => sentence
@@ -50,7 +50,43 @@ const COARSE = /\b(?:(?:mother)?fuck\p{L}*|shit\p{L}*|bullshit|bitch\p{L}*|cunts
 /** A streamer thanking or reading out supporters: said in every stream, about nothing in the clip. */
 const SUPPORTER_LINE = /\b(?:thank(?:s| you)|appreciate|welcome)\b.*\b(?:months?|subs?|subscri\p{L}*|gift(?:ed|ing)?|prime|bits|raid|dono|donation|super ?chat|follow)\b|\b(?:gifted|subbed|resubbed)\b|\btier (?:one|two|three|\d)\b/iu;
 /** Lines that only finish something said before them ("Because he will...", "Or is it..."). */
-const LEANS_BACK = /^(?:because|['’]?cause|cuz|which|then|or|than)\b/i;
+const LEANS_BACK = /^(?:because|['’]?cause|cuz|which|then|or|than|['’]?till?|until)\b/i;
+
+/**
+ * Signs that a line was not said, or not heard, as one sentence. Such a line reads as nonsense out of the clip, so
+ * it is never the title; when nothing else was said the recording's title stands in. Kept to what is wrong in any
+ * English sentence, so an odd but whole line ("I don't know what I've turned this into") stays.
+ */
+const BROKEN = [
+  // Two sentences run together: a capital that starts a new one in the middle ("What does he What he wants").
+  /\p{Ll} (?:What|How|Why|Where|When|He|She|They|We|That|There|And|But|Oh|So|Is|Do|Come|Look|Let|Yeah|Okay|Alright|Hey|Yo|No|It['’]s)\b/u,
+  // A subject straight after another ("how you I'm going to", "that they that you ended up").
+  /\b(?:how|why|you|he|she|we|they) (?:i['’](?:m|ll|ve|d)|you['’]re|we['’]re|they['’]re)\b/i,
+  /\bthat (?:i|you|he|she|we|they|it) that (?:i|you|he|she|we|they|it)\b/i,
+  // Broken off and started again ("That's-- that was", "like I'm just, but").
+  /[\p{L}'’]\s?(?:--|—)\s?\p{L}/u,
+  /\b(?:the|an|my|your|our|their|i['’]m just|it['’]s just)\s*,/i,
+  // Stops before its point ("it's just like..", "and then I went to the").
+  /(?:\.{2,}|…)$/,
+  /\b(?:the|an|my|your|our|their|and|but|because|it['’]s just like|i['’]m just)[.?!]?$/i,
+  // "A three minutes".
+  /\ba (?:two|three|four|five|six|seven|eight|nine|ten) \p{L}+s[.?!]?$/iu,
+];
+/** Openings that lead nowhere: the speaker is still looking for the sentence. */
+const SEARCHING = /^(?:i don['’]t know(?:,| (?:is|are|like|if it)\b)|i think just\b)/i;
+
+/** Whether a line is a broken-off or misheard sentence. Title Case lines are left alone: their capitals mean nothing. */
+export function isBrokenLine(sentence: string) {
+  const words = sentence.split(' ').filter((word) => /^\p{L}/u.test(word));
+  const titleCase = words.length > 0 && words.filter((word) => /^\p{Lu}/u.test(word)).length > words.length / 2;
+  if (BROKEN.some((sign, index) => !(index === 0 && titleCase) && sign.test(sentence))) return true;
+  // A long read-out sentence may well name its subject three times.
+  if (sentence.length > 100) return false;
+  // The same telling word three times is someone looking for words ("that exact like not exact same board but that exact").
+  const counts = new Map<string, number>();
+  for (const word of sentence.toLowerCase().match(/[\p{L}]{4,}/gu) ?? []) if (!VAGUE.has(word)) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return [...counts.values()].some((count) => count > 2);
+}
 
 export function speechTitle(transcript: string): string | null {
   const sentences = transcript
@@ -66,8 +102,8 @@ export function speechTitle(transcript: string): string | null {
     .map((sentence) => calmCapitals(withoutLike(sentence).replace(STUTTER, '$1')))
     .filter((sentence) => sentence.replace(/[^\p{L}\p{N}]/gu, '').length >= 12 && !isFillerLine(sentence) && !isSloppyTitle(sentence));
   if (!sentences.length) return null;
-  // A coarse line is never the title: with nothing else said, the recording's own title stands in.
-  const clean = sentences.filter((sentence) => !COARSE.test(sentence));
+  // A coarse or broken line is never the title: with nothing else said, the recording's own title stands in.
+  const clean = sentences.filter((sentence) => !COARSE.test(sentence) && !isBrokenLine(sentence));
   if (!clean.length) return null;
   // Prefer a full, specific line; a question or exclamation only wins when it says something.
   const score = (sentence: string, index: number) => (/[!?]$/.test(sentence) && sentence.length >= 25 ? 2 : 0)
@@ -77,6 +113,9 @@ export function speechTitle(transcript: string): string | null {
     // What it is about matters more than how it is punctuated.
     + Math.min(4, tellingWords(sentence)) * 0.75 - (tellingWords(sentence) < 2 ? 2 : 0)
     - (LEANS_BACK.test(sentence) ? 1.5 : 0) - (SUPPORTER_LINE.test(sentence) ? 6 : 0)
+    - (SEARCHING.test(sentence) ? 3 : 0)
+    // Many short pieces between commas are calls to someone, not a sentence ("All right, come on, Bear, last for…").
+    - (sentence.split(',').length > 3 && sentence.length < 70 ? 1.5 : 0)
     - index * 0.1;
   const best = clean.map((sentence, index) => ({ sentence, value: score(sentence, index) }))
     .sort((a, b) => b.value - a.value)[0]!.sentence;

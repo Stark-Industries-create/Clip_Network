@@ -14,10 +14,15 @@ describe('post memory', () => {
     expect(rememberedAccounts('c1', s)).toEqual(['a', 'b']);
     expect(rememberedAccounts('c2', s)).toBeNull();
   });
-  it('starts with remembered accounts that can take the clip, else all', () => {
-    expect(startingAccounts(['a', 'b', 'c'], ['b', 'x'])).toEqual(['b']);
-    expect(startingAccounts(['a', 'b'], ['x'])).toEqual(['a', 'b']);
-    expect(startingAccounts(['a'], null)).toEqual(['a']);
+  it('starts with remembered accounts that can take the clip, else one per platform', () => {
+    const yt = (id: string) => ({ id, platform: 'YOUTUBE_SHORTS' });
+    const all = [yt('a'), yt('b'), yt('c'), { id: 't', platform: 'TIKTOK' }];
+    expect(startingAccounts(all, ['b', 'x'])).toEqual(['b']);
+    expect(startingAccounts(all, ['a', 'b'])).toEqual(['a', 'b']);
+    expect(startingAccounts(all, ['x'])).toEqual(['a', 't']);
+    expect(startingAccounts(all, null)).toEqual(['a', 't']);
+    // Out on another YouTube channel already: no second one is picked for the person.
+    expect(startingAccounts(all, null, [{ socialAccountId: 'z', platform: 'YOUTUBE_SHORTS', handle: '@z', live: true }])).toEqual(['t']);
   });
   it('keeps "future clips too" on until turned off', () => {
     const s = memory();

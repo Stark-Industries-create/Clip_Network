@@ -10,8 +10,10 @@ import { useAuth } from '@/components/providers/AuthProvider';
 import { humanize } from '@/lib/humanize';
 import { apiRequest, type SocialAccount } from '@/lib/saas-types';
 import { futureDefault, rememberAccounts, rememberedAccounts, rememberFuture, startingAccounts } from '@/lib/post-memory';
+import { onePerPlatform, type RepeatPost } from '@/lib/repeat-posts';
 import { cn } from '@/lib/utils';
 import { AWAITING } from './post-label';
+import { RepeatNotice } from './RepeatNotice';
 
 export type BulkPostClip = { id: string; title: string; approvalStatus: string; creatorId?: string | null };
 
@@ -40,6 +42,8 @@ export function BulkPostDialog({ clips, open, onClose, onDone }: {
   const [error, setError] = useState('');
   const creators = [...new Set(clips.map((clip) => clip.creatorId).filter((id): id is string => Boolean(id)))];
   const creatorsKey = creators.join(',');
+  const [repeats, setRepeats] = useState<Record<string, RepeatPost[]>>({});
+  const clipsKey = clips.map((clip) => clip.id).join(',');
 
   useEffect(() => {
     if (!open || !token) return;
@@ -53,14 +57,28 @@ export function BulkPostDialog({ clips, open, onClose, onDone }: {
       if (!res.ok) { setLoadFailed(true); return; }
       const list = res.json.data ?? [];
       setAccounts(list);
-      const usable = list.filter((a) => (a.status ?? 'CONNECTED') === 'CONNECTED').map((a) => a.id);
+      const usable = list.filter((a) => (a.status ?? 'CONNECTED') === 'CONNECTED');
       const remembered = creatorsKey ? creatorsKey.split(',').flatMap((id) => rememberedAccounts(id) ?? []) : [];
       setPicked(new Set(startingAccounts(usable, remembered.length ? remembered : null)));
     }).catch(() => { if (live) setLoadFailed(true); });
     return () => { live = false; };
   }, [open, token, creatorsKey]);
 
-  const pickedIds = (accounts ?? []).filter((a) => picked.has(a.id)).map((a) => a.id);
+  // Which of these clips are on some account already, for the warning about repeats only.
+  useEffect(() => {
+    if (!open || !token || !clipsKey) return;
+    let live = true;
+    setRepeats({});
+    const ids = clipsKey.split(',');
+    for (let at = 0; at < ids.length; at += 50) {
+      void apiRequest<Record<string, RepeatPost[]>>(`/api/v1/clips/repeats?ids=${ids.slice(at, at + 50).join(',')}`, { token })
+        .then((res) => { if (live && res.ok) setRepeats((now) => ({ ...now, ...res.json.data })); }).catch(() => undefined);
+    }
+    return () => { live = false; };
+  }, [open, token, clipsKey]);
+
+  const pickedAccounts = (accounts ?? []).filter((a) => picked.has(a.id));
+  const pickedIds = pickedAccounts.map((a) => a.id);
 
   function toggle(id: string) {
     setPicked((current) => {
@@ -160,6 +178,8 @@ export function BulkPostDialog({ clips, open, onClose, onDone }: {
               <span className="block text-xs text-muted-foreground">They still wait for approval unless Autopilot is on.</span>
             </span>
           </label>
+          <RepeatNotice picked={pickedAccounts} repeatsByClip={clips.map((clip) => repeats[clip.id] ?? [])} disabled={busy}
+            onKeepOne={() => setPicked(new Set(onePerPlatform(pickedAccounts).map((a) => a.id)))} />
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </div>
       )}

@@ -26,6 +26,7 @@ import { REVOKE_HELP, revokeStoredToken } from '../../integrations/token-revoke.
 import { SOCIAL_PLATFORM_NAMES, validatePostForPlatform } from '../../integrations/publishing.js';
 import { getPipelineOutcomes, getPipelineStatus } from './pipeline.js';
 import { clipDestinations, pipelineSpeed } from './destinations.js';
+import { repeatPosts } from './repeat-posts.js';
 import { campaignHashtagsForClip } from '../campaign/service.js';
 import { clipTrends, creatorTrends, isHashtag, postCaption } from '../trends/index.js';
 import { SAFE_SOCIAL_ACCOUNT, scheduleProblem, type ExecutePublishPost, type LogAudit } from '../shared.js';
@@ -867,6 +868,15 @@ export function registerDistributionRoutes(app: FastifyInstance, prisma: PrismaC
     const { ids } = request.query as { ids?: string };
     const clipIds = (ids ?? '').split(',').map((id) => id.trim()).filter((id) => /^[\w-]{1,64}$/.test(id));
     return { success: true, data: clipIds.length ? await clipDestinations(prisma, ctx.workspaceId, clipIds) : [] };
+  });
+
+  /** For each clip (`ids`, up to 50): accounts that already have it, or the same moment, or will get it. */
+  app.get('/api/v1/clips/repeats', async (request, reply) => {
+    const ctx = await requireAuth(prisma, request, reply, 'VIEWER');
+    if (!ctx) return;
+    const { ids } = request.query as { ids?: string };
+    const clipIds = (ids ?? '').split(',').map((id) => id.trim()).filter((id) => /^[\w-]{1,64}$/.test(id));
+    return { success: true, data: clipIds.length ? Object.fromEntries(await repeatPosts(prisma, ctx.workspaceId, clipIds)) : {} };
   });
 
   /** Outcome of recordings that just finished: clips ready for review, or why none were made. */

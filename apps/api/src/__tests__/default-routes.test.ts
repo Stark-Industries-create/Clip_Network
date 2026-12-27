@@ -36,8 +36,8 @@ async function workspace(slug: string) {
 async function creator(workspaceId: string, handle: string) {
   return prisma.creatorAccount.create({ data: { workspaceId, handle, displayName: handle, platform: 'TWITCH', channelUrl: `https://www.twitch.tv/${handle}` } });
 }
-async function account(workspaceId: string, handle: string) {
-  return prisma.socialAccount.create({ data: { workspaceId, platform: 'TIKTOK', accountName: handle, accountHandle: handle } });
+async function account(workspaceId: string, handle: string, platform = 'TIKTOK') {
+  return prisma.socialAccount.create({ data: { workspaceId, platform, accountName: handle, accountHandle: handle } });
 }
 
 describe('Posting rules made for the user', () => {
@@ -60,12 +60,17 @@ describe('Posting rules made for the user', () => {
     expect(await linkNewAccount(prisma, ws.id, a.id)).toBe(0);
   });
 
-  it('links the first creator to every connected account, but not a later one once rules exist', async () => {
+  it('links the first creator to one account of each platform, but not a later one once rules exist', async () => {
     const ws = await workspace('setup');
-    await account(ws.id, '@one');
+    const tiktok = await account(ws.id, '@one');
     await account(ws.id, '@two');
+    const youtube = await account(ws.id, '@three', 'YOUTUBE_SHORTS');
     const first = await creator(ws.id, 'first');
     expect(await linkNewCreator(prisma, ws.id, first.id)).toBe(2);
+    const rules = await prisma.creatorRouteRule.findMany({ where: { workspaceId: ws.id } });
+    expect(rules.map((rule) => rule.socialAccountId).sort()).toEqual([tiktok.id, youtube.id].sort());
+    // A second channel of a platform would repeat every clip: that is for a person to choose.
+    expect(await linkNewAccount(prisma, ws.id, (await account(ws.id, '@four', 'YOUTUBE_SHORTS')).id)).toBe(0);
     const second = await creator(ws.id, 'second');
     expect(await linkNewCreator(prisma, ws.id, second.id)).toBe(0);
   });
